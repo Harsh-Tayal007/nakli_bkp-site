@@ -1,0 +1,63 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Light Mode: Warm off-white backgrounds with deep crimson headers and golden-amber highlights */
+    --background: #FAFAF9; /* Warm off-white */
+    --foreground: #1c1917; /* Deep stone */
+    
+    --primary: #E11D48; /* Crimson Red */
+    --primary-foreground: #ffffff;
+    
+    --secondary: #F59E0B; /* Amber Yellow */
+    --secondary-foreground: #1c1917;
+    
+    --accent: #f43f5e; /* Rose / lighter crimson */
+    --accent-foreground: #ffffff;
+    
+    --muted: #f5f5f4;
+    --muted-foreground: #78716c;
+    
+    --card: #ffffff;
+    --card-foreground: #1c1917;
+    
+    --border: #e7e5e4;
+  }
+
+  .dark {
+    /* Dark Mode: Sleek Obsidian/Charcoal base with vibrant Crimson Red and Amber Yellow */
+    --background: #09090B; /* Obsidian / Charcoal */
+    --foreground: #fafafa;
+    
+    --primary: #E11D48; /* Crimson Red */
+    --primary-foreground: #ffffff;
+    
+    --secondary: #F59E0B; /* Amber Yellow */
+    --secondary-foreground: #000000;
+    
+    --accent: #be123c; /* Darker crimson for accents */
+    --accent-foreground: #ffffff;
+    
+    --muted: #18181b;
+    --muted-foreground: #a1a1aa;
+    
+    --card: #121214;
+    --card-foreground: #fafafa;
+    
+    --border: #27272a;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-body antialiased transition-colors duration-300;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-heading font-bold tracking-tight;
+  }
+}
