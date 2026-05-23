@@ -1,8 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
+import { useQuery } from "@/hooks/useQuery";
+import { cacheKey } from "@/lib/queryCache";
 import { motion } from "framer-motion";
-import { ExternalLink, Shield, Loader2, Music2, Share2 } from "lucide-react";
+import { ExternalLink, Shield, Loader2, Music2, Share2, Calendar, ShoppingBag, Disc3, ChevronLeft, ChevronRight } from "lucide-react";
 
 /* ─── Brand SVG Icons ─────────────────────────────────────── */
 function SpotifyIcon({ className }) {
@@ -183,36 +185,56 @@ const DEFAULT_LINKS = [
   { $id: "d4", title: "Official Booking Channel",   url: "https://instagram.com/emiway_bantai", platform: "instagram", category: "developer_team", description: "Connect with the official management team" },
 ];
 
+/* ─── Mock Fallbacks for Scraped Data ─────────────────────── */
+const MOCK_SHOWS = [
+  { $id: "s1", title: "Bantai India Tour - Mumbai", date: "2026-08-15T19:00:00.000Z", location: "Jio World Garden, BKC", ticket_url: "https://bookmyshow.com", image_url: "https://images.unsplash.com/photo-1540039155732-d6741b687c08?auto=format&fit=crop&q=80&w=800", status: "Upcoming" },
+  { $id: "s2", title: "Underground Hip Hop Fest", date: "2026-09-02T18:00:00.000Z", location: "Delhi", ticket_url: "https://insider.in", image_url: "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?auto=format&fit=crop&q=80&w=800", status: "Selling Fast" },
+];
+
+const MOCK_MERCH = [
+  { $id: "m1", name: "BKP Classic Black Hoodie", price: 1499, url: "https://bantai.in/collections/merchandise", image_url: "https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&q=80&w=800", in_stock: true },
+  { $id: "m2", name: "Represent Cap", price: 599, url: "https://bantai.in/collections/drvn", image_url: "https://images.unsplash.com/photo-1588850561407-ed78c282e89b?auto=format&fit=crop&q=80&w=800", in_stock: true },
+];
+
+const MOCK_RELEASES = [
+  { $id: "r1", title: "Hard Drive Vol. 1", type: "Album", release_date: "2024-05-10", cover_url: "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&q=80&w=800", listen_url: "https://spotify.com" },
+  { $id: "r2", title: "Machayenge 5", type: "Single", release_date: "2025-01-01", cover_url: "https://images.unsplash.com/photo-1493225457124-a1a2a5f5f9af?auto=format&fit=crop&q=80&w=800", listen_url: "https://youtube.com" },
+];
+
 /* ─── Component ─────────────────────────────────────────────── */
 export function ArtistHub() {
-  const [artist,  setArtist]  = useState(null);
-  const [links,   setLinks]   = useState([]);
-  const [loading, setLoading] = useState(true);
+  // Single batched query — cached for 10 min per session. All 5 sub-fetches
+  // run in parallel on first visit; subsequent navigations render instantly.
+  const { data: hubData, loading } = useQuery(
+    cacheKey("hub", "all"),
+    async () => {
+      const [artistDoc, linksRes, showsRes, merchRes, releasesRes] = await Promise.allSettled([
+        databases.getDocument(DATABASE_ID, ARTIST_COLL, DOC_ID),
+        databases.listDocuments(DATABASE_ID, LINKS_COLL, [Query.orderAsc("order")]),
+        databases.listDocuments(DATABASE_ID, "shows", [Query.limit(5)]),
+        databases.listDocuments(DATABASE_ID, "merch_items", [Query.limit(50)]),
+        databases.listDocuments(DATABASE_ID, "releases", [Query.limit(15)]),
+      ]);
 
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        let artistDoc = null;
-        try { artistDoc = await databases.getDocument(DATABASE_ID, ARTIST_COLL, DOC_ID); }
-        catch (e) { console.warn("Artist profile not in DB, using defaults.", e.message); }
+      return {
+        artist:   artistDoc.status   === "fulfilled" ? artistDoc.value   : null,
+        links:    linksRes.status    === "fulfilled" ? linksRes.value.documents   : [],
+        shows:    showsRes.status    === "fulfilled" && showsRes.value.documents.length > 0
+                    ? showsRes.value.documents : MOCK_SHOWS,
+        merch:    merchRes.status    === "fulfilled" && merchRes.value.documents.length > 0
+                    ? merchRes.value.documents : MOCK_MERCH,
+        releases: releasesRes.status === "fulfilled" && releasesRes.value.documents.length > 0
+                    ? releasesRes.value.documents : MOCK_RELEASES,
+      };
+    },
+    { ttl: 10 * 60 * 1000 }
+  );
 
-        let linksDocs = [];
-        try {
-          const res = await databases.listDocuments(DATABASE_ID, LINKS_COLL, [Query.orderAsc("order")]);
-          linksDocs = res.documents;
-        } catch (e) { console.warn("Community links not in DB, using defaults.", e.message); }
-
-        setArtist(artistDoc);
-        setLinks(linksDocs);
-      } catch (e) {
-        console.error("Failed to load Artist Hub:", e);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, []);
+  const artist   = hubData?.artist   ?? null;
+  const links    = hubData?.links    ?? [];
+  const shows    = hubData?.shows    ?? MOCK_SHOWS;
+  const merch    = hubData?.merch    ?? MOCK_MERCH;
+  const releases = hubData?.releases ?? MOCK_RELEASES;
 
   if (loading) {
     return (
@@ -257,6 +279,9 @@ export function ArtistHub() {
   const activeLinks    = links.length > 0 ? links : DEFAULT_LINKS;
   const fanCommunities = activeLinks.filter(l => l.category === "fan_community");
   const developerTeam  = activeLinks.filter(l => l.category === "developer_team");
+
+  const ebMerch = merch.filter(m => !m.url.includes('drvn'));
+  const drvnMerch = merch.filter(m => m.url.includes('drvn'));
 
   const age = birthDate
     ? Math.floor((Date.now() - birthDate.getTime()) / (365.25 * 24 * 60 * 60 * 1000))
@@ -378,6 +403,73 @@ export function ArtistHub() {
         </div>
       </div>
 
+      {/* ── Scraped Data Slideshows ── */}
+      <div className="space-y-16">
+        
+        {/* Shows Carousel - Toggleable */}
+        {artist?.show_upcoming_shows && (
+          <div className="space-y-5">
+            <div className="flex items-center gap-3 border-b border-border pb-4">
+              <Calendar className="h-8 w-8 text-primary" />
+              <h2 className="text-3xl font-heading font-black">Upcoming Shows</h2>
+            </div>
+            <div className="flex overflow-x-auto gap-6 pb-6 snap-x snap-mandatory scrollbar-hide [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] hover:cursor-grab active:cursor-grabbing">
+              {shows.map((show, idx) => (
+                <motion.div 
+                  key={show.$id || idx}
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: idx * 0.1 }}
+                  className="min-w-[280px] md:min-w-[320px] bg-card border border-border rounded-2xl overflow-hidden snap-start shadow-sm group hover:border-primary/50 transition-colors"
+                >
+                  <div className="h-40 overflow-hidden relative">
+                    <img src={show.image_url} alt={show.title} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
+                    <div className="absolute top-3 right-3 bg-background/90 backdrop-blur text-xs font-bold px-2 py-1 rounded-md border border-border">
+                      {show.status}
+                    </div>
+                  </div>
+                  <div className="p-5 space-y-4">
+                    <div>
+                      <h3 className="font-bold text-lg leading-tight line-clamp-1 group-hover:text-primary transition-colors">{show.title}</h3>
+                      <p className="text-sm text-muted-foreground mt-1 line-clamp-1">{show.location}</p>
+                      <p className="text-xs font-bold text-primary mt-2">
+                        {new Date(show.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                      </p>
+                    </div>
+                    <a href={show.ticket_url} target="_blank" rel="noopener noreferrer" className="block w-full text-center py-2 bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 rounded-lg text-sm font-bold transition-colors">
+                      Get Tickets
+                    </a>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Music Releases Carousel */}
+        <ReleasesCarousel releases={releases} autoPlay={artist?.carousel_autoplay !== false} />
+
+        {/* EB Merchandise Carousel */}
+        {ebMerch.length > 0 && (
+          <MerchCarousel
+            title="EB Merchandise"
+            items={ebMerch}
+            autoPlay={artist?.carousel_autoplay !== false}
+          />
+        )}
+
+        {/* DRVN Carousel */}
+        {drvnMerch.length > 0 && (
+          <MerchCarousel
+            title="DRVN"
+            items={drvnMerch}
+            accentColor="#e11d48"
+            autoPlay={artist?.carousel_autoplay !== false}
+          />
+        )}
+
+      </div>
+
       {/* ── Community Links Grid ── */}
       <div className="grid md:grid-cols-2 gap-12">
         <LinkSection title="Fan Communities" links={fanCommunities} emptyText="No fan communities configured yet." />
@@ -387,8 +479,293 @@ export function ArtistHub() {
   );
 }
 
+/* ─── MerchCarousel subcomponent ────────────────────────────── */
+function MerchCarousel({ title, items, accentColor, autoPlay = true }) {
+  const scrollRef = useRef(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(true);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const isDragging = useRef(false);
+  const isPaused = useRef(false);
+  const startX = useRef(0);
+  const scrollStart = useRef(0);
+  const CARD_W = 336; // card width + gap
+
+  const checkScrollability = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 4);
+    const idx = Math.round(el.scrollLeft / CARD_W);
+    setActiveIdx(idx);
+  }, []);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.addEventListener("scroll", checkScrollability, { passive: true });
+    checkScrollability();
+    return () => el.removeEventListener("scroll", checkScrollability);
+  }, [checkScrollability, items]);
+
+  // Auto-scroll: advance one card every 3s, instant-jump wrap to avoid lag
+  useEffect(() => {
+    if (!autoPlay) return;
+    const tick = setInterval(() => {
+      const el = scrollRef.current;
+      if (!el || isPaused.current || isDragging.current) return;
+      const atEnd = el.scrollLeft >= el.scrollWidth - el.clientWidth - 8;
+      if (atEnd) {
+        // Instant jump — avoids long reverse smooth-scroll animation
+        el.style.scrollBehavior = "auto";
+        el.scrollLeft = 0;
+        void el.offsetWidth; // force reflow
+        el.style.scrollBehavior = "";
+      } else {
+        el.scrollBy({ left: CARD_W, behavior: "smooth" });
+      }
+    }, 3000);
+    return () => clearInterval(tick);
+  }, [items, autoPlay]);
+
+  const scrollBy = (dir) => {
+    scrollRef.current?.scrollBy({ left: dir * CARD_W, behavior: "smooth" });
+  };
+
+  // Mouse drag-to-scroll
+  const onMouseDown = (e) => {
+    isDragging.current = true;
+    startX.current = e.pageX;
+    scrollStart.current = scrollRef.current.scrollLeft;
+    scrollRef.current.style.cursor = "grabbing";
+  };
+  const onMouseMove = (e) => {
+    if (!isDragging.current) return;
+    const dx = e.pageX - startX.current;
+    scrollRef.current.scrollLeft = scrollStart.current - dx;
+  };
+  const onMouseUp = () => {
+    isDragging.current = false;
+    if (scrollRef.current) scrollRef.current.style.cursor = "grab";
+  };
+
+  const totalDots = Math.max(1, Math.ceil(items.length - 2));
+
+  return (
+    <div className="space-y-4">
+      {/* Header with title + arrow buttons */}
+      <div className="flex items-center justify-between border-b border-border pb-4">
+        <div className="flex items-center gap-3">
+          <ShoppingBag className="h-8 w-8 text-primary" />
+          <h2 className="text-3xl font-heading font-black">{title}</h2>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => scrollBy(-1)}
+            disabled={!canScrollLeft}
+            className="w-9 h-9 rounded-full border border-border flex items-center justify-center transition-all duration-200 hover:border-primary hover:bg-primary/10 disabled:opacity-30 disabled:cursor-not-allowed"
+            aria-label="Scroll left"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <button
+            onClick={() => scrollBy(1)}
+            disabled={!canScrollRight}
+            className="w-9 h-9 rounded-full border border-border flex items-center justify-center transition-all duration-200 hover:border-primary hover:bg-primary/10 disabled:opacity-30 disabled:cursor-not-allowed"
+            aria-label="Scroll right"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable track */}
+      <div
+        ref={scrollRef}
+        onMouseDown={onMouseDown}
+        onMouseMove={onMouseMove}
+        onMouseUp={onMouseUp}
+        onMouseEnter={() => { isPaused.current = true; }}
+        onMouseLeave={() => { isPaused.current = false; onMouseUp(); }}
+        className="flex overflow-x-auto gap-6 pb-2 snap-x snap-mandatory select-none"
+        style={{ scrollbarWidth: "none", msOverflowStyle: "none", cursor: "grab", scrollBehavior: "smooth" }}
+      >
+        {items.map((item, idx) => (
+          <motion.div
+            key={item.$id || idx}
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: Math.min(idx * 0.05, 0.4) }}
+            className="min-w-[280px] md:min-w-[320px] bg-card border border-border rounded-2xl overflow-hidden snap-start shadow-sm group hover:border-primary/50 hover:shadow-lg hover:shadow-primary/10 transition-all duration-300 flex flex-col shrink-0"
+          >
+            <div className="h-48 bg-muted relative shrink-0 overflow-hidden">
+              <img
+                src={item.image_url}
+                alt={item.name}
+                draggable={false}
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+              />
+              {!item.in_stock && (
+                <div className="absolute inset-0 bg-background/60 backdrop-blur-sm flex items-center justify-center">
+                  <span className="font-bold text-white bg-black/80 px-3 py-1 rounded-full text-sm tracking-wide">Sold Out</span>
+                </div>
+              )}
+            </div>
+            <div className="p-5 flex flex-col flex-1 space-y-4">
+              <div className="flex-1">
+                <h3 className="font-bold text-base leading-snug group-hover:text-primary transition-colors line-clamp-2">{item.name}</h3>
+                <p className="text-xs text-muted-foreground mt-1">Apparel</p>
+                <p className="text-base font-black mt-2" style={accentColor ? { color: accentColor } : {}}>
+                  ₹{item.price?.toLocaleString("en-IN")}
+                </p>
+              </div>
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="block w-full text-center py-2.5 bg-foreground text-background hover:bg-primary hover:text-primary-foreground rounded-xl text-sm font-bold transition-all duration-200 active:scale-95"
+              >
+                Shop Now →
+              </a>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Dot indicators */}
+      <div className="flex items-center justify-center gap-1.5 pt-1">
+        {Array.from({ length: totalDots }).map((_, i) => (
+          <button
+            key={i}
+            onClick={() => scrollRef.current?.scrollTo({ left: i * CARD_W, behavior: "smooth" })}
+            className={`rounded-full transition-all duration-300 ${
+              activeIdx === i ? "w-6 h-2 bg-primary" : "w-2 h-2 bg-border hover:bg-primary/50"
+            }`}
+            aria-label={`Go to item ${i + 1}`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ─── ReleasesCarousel subcomponent ─────────────────────────── */
+function ReleasesCarousel({ releases, autoPlay = true }) {
+  const scrollRef = useRef(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(true);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const isDragging = useRef(false);
+  const isPaused = useRef(false);
+  const startX = useRef(0);
+  const scrollStart = useRef(0);
+  const CARD_W = 336;
+
+  const checkScrollability = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 4);
+    setActiveIdx(Math.round(el.scrollLeft / CARD_W));
+  }, []);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.addEventListener("scroll", checkScrollability, { passive: true });
+    checkScrollability();
+    return () => el.removeEventListener("scroll", checkScrollability);
+  }, [checkScrollability, releases]);
+
+  // Auto-scroll: advance one card every 3.5s, instant-jump wrap to avoid lag
+  useEffect(() => {
+    if (!autoPlay) return;
+    const tick = setInterval(() => {
+      const el = scrollRef.current;
+      if (!el || isPaused.current || isDragging.current) return;
+      const atEnd = el.scrollLeft >= el.scrollWidth - el.clientWidth - 8;
+      if (atEnd) {
+        // Instant jump — avoids long reverse smooth-scroll animation
+        el.style.scrollBehavior = "auto";
+        el.scrollLeft = 0;
+        void el.offsetWidth;
+        el.style.scrollBehavior = "";
+      } else {
+        el.scrollBy({ left: CARD_W, behavior: "smooth" });
+      }
+    }, 3500);
+    return () => clearInterval(tick);
+  }, [releases, autoPlay]);
+
+  const scrollBy = (dir) => scrollRef.current?.scrollBy({ left: dir * CARD_W, behavior: "smooth" });
+
+  const onMouseDown = (e) => { isDragging.current = true; startX.current = e.pageX; scrollStart.current = scrollRef.current.scrollLeft; scrollRef.current.style.cursor = "grabbing"; };
+  const onMouseMove = (e) => { if (!isDragging.current) return; scrollRef.current.scrollLeft = scrollStart.current - (e.pageX - startX.current); };
+  const onMouseUp = () => { isDragging.current = false; if (scrollRef.current) scrollRef.current.style.cursor = "grab"; };
+
+  const totalDots = Math.max(1, releases.length - 2);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between border-b border-border pb-4">
+        <div className="flex items-center gap-3">
+          <Disc3 className="h-8 w-8 text-primary" />
+          <h2 className="text-3xl font-heading font-black">Latest Releases</h2>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={() => scrollBy(-1)} disabled={!canScrollLeft} className="w-9 h-9 rounded-full border border-border flex items-center justify-center transition-all duration-200 hover:border-primary hover:bg-primary/10 disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Scroll left">
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <button onClick={() => scrollBy(1)} disabled={!canScrollRight} className="w-9 h-9 rounded-full border border-border flex items-center justify-center transition-all duration-200 hover:border-primary hover:bg-primary/10 disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Scroll right">
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+      <div ref={scrollRef} onMouseDown={onMouseDown} onMouseMove={onMouseMove} onMouseUp={onMouseUp}
+        onMouseEnter={() => { isPaused.current = true; }}
+        onMouseLeave={() => { isPaused.current = false; onMouseUp(); }}
+        className="flex overflow-x-auto gap-6 pb-2 snap-x snap-mandatory select-none"
+        style={{ scrollbarWidth: "none", msOverflowStyle: "none", cursor: "grab", scrollBehavior: "smooth" }}
+      >
+        {releases.map((rel, idx) => (
+          <motion.div key={rel.$id || idx} initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(idx * 0.05, 0.4) }}
+            className="min-w-[280px] md:min-w-[320px] bg-card border border-border rounded-2xl overflow-hidden snap-start shadow-sm group hover:border-primary/50 hover:shadow-lg hover:shadow-primary/10 transition-all duration-300 flex flex-col shrink-0"
+          >
+            <a href={rel.listen_url} target="_blank" rel="noopener noreferrer" className="block h-48 overflow-hidden relative bg-muted shrink-0">
+              <img src={rel.cover_url} alt={rel.title} draggable={false} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
+              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-300">
+                <Music2 className="h-10 w-10 text-white" />
+              </div>
+            </a>
+            <div className="p-5 flex flex-col flex-1 space-y-4">
+              <div className="flex-1">
+                <h3 className="font-bold text-base leading-snug line-clamp-1 group-hover:text-primary transition-colors">{rel.title}</h3>
+                <p className="text-xs text-muted-foreground mt-1">{rel.type}</p>
+                <p className="text-xs font-bold text-primary mt-2">{new Date(rel.release_date).getFullYear()}</p>
+              </div>
+              <a href={rel.listen_url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="block w-full text-center py-2.5 bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 rounded-xl text-sm font-bold transition-all duration-200 active:scale-95">
+                Listen Now →
+              </a>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+      <div className="flex items-center justify-center gap-1.5 pt-1">
+        {Array.from({ length: totalDots }).map((_, i) => (
+          <button key={i} onClick={() => scrollRef.current?.scrollTo({ left: i * CARD_W, behavior: "smooth" })}
+            className={`rounded-full transition-all duration-300 ${activeIdx === i ? "w-6 h-2 bg-primary" : "w-2 h-2 bg-border hover:bg-primary/50"}`}
+            aria-label={`Go to item ${i + 1}`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /* ─── LinkSection subcomponent ──────────────────────────────── */
 function LinkSection({ title, links, emptyText }) {
+
   return (
     <div className="space-y-5">
       <h2 className="text-3xl font-heading font-black border-b border-border pb-4">{title}</h2>

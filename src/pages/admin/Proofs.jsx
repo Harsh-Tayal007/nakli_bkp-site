@@ -9,6 +9,7 @@ import {
   Loader2, Edit2, X, Hash,
 } from "lucide-react";
 import { useToast } from "@/context/ToastContext";
+import { clearCache } from "@/lib/queryCache";
 
 // lucide-react doesn't export Youtube - use inline SVG
 function YoutubeIcon({ className }) {
@@ -162,6 +163,10 @@ export function Proofs() {
         setProofs(prev => [created, ...prev]);
         showSuccess("Proof published successfully!");
       }
+      // Bust public-facing caches so Archive/Home re-fetch on next visit
+      clearCache("archive");
+      clearCache("home");
+      clearCache("proof");
       resetForm();
     } catch (err) {
       console.error("Failed to save proof:", err);
@@ -177,6 +182,10 @@ export function Proofs() {
     try {
       await databases.deleteDocument(DATABASE_ID, COLLECTION_ID, proof.$id);
       setProofs(prev => prev.filter(p => p.$id !== proof.$id));
+      // Bust public caches
+      clearCache("archive");
+      clearCache("home");
+      clearCache(`proof::${proof.$id}`);
       showSuccess("Proof deleted.");
     } catch (err) {
       console.error("Failed to delete proof:", err);

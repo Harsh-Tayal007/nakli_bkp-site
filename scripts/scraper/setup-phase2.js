@@ -1,0 +1,98 @@
+/**
+ * setup-phase2.js — Create Phase 2 Appwrite collections
+ * Run: node scripts/scraper/setup-phase2.js
+ */
+import { Client, Databases } from "node-appwrite";
+import dotenv from "dotenv";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+dotenv.config({ path: path.resolve(__dirname, "../../.env") });
+
+const client = new Client()
+  .setEndpoint(process.env.VITE_APPWRITE_ENDPOINT)
+  .setProject(process.env.VITE_APPWRITE_PROJECT_ID)
+  .setKey(process.env.APPWRITE_API_KEY);
+
+const databases = new Databases(client);
+const DB_ID = process.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
+
+async function createAttr(collId, attr) {
+  try {
+    if (attr.type === "string") {
+      await databases.createStringAttribute(DB_ID, collId, attr.key, attr.size, attr.required ?? false, attr.default ?? null, attr.array ?? false);
+    } else if (attr.type === "integer") {
+      await databases.createIntegerAttribute(DB_ID, collId, attr.key, attr.required ?? false, attr.min ?? 0, attr.max ?? 9999999, attr.default ?? 0);
+    } else if (attr.type === "boolean") {
+      await databases.createBooleanAttribute(DB_ID, collId, attr.key, attr.required ?? false, attr.default ?? false);
+    }
+    console.log(`  ✅ ${attr.key}`);
+  } catch (err) {
+    if (err.code === 409) console.log(`  ⚠️  ${attr.key} already exists`);
+    else console.error(`  ❌ ${attr.key}: ${err.message}`);
+  }
+}
+
+async function createCollection(id, name) {
+  try {
+    await databases.createCollection(DB_ID, id, name, [
+      `read("any")`,
+      `create("users")`,
+      `update("users")`,
+      `delete("users")`,
+    ]);
+    console.log(`✅ Created collection: ${name} (${id})`);
+  } catch (err) {
+    if (err.code === 409) console.log(`⚠️  Collection ${id} already exists`);
+    else console.error(`❌ ${id}: ${err.message}`);
+  }
+}
+
+async function setup() {
+  console.log("=== Phase 2 DB Setup ===\n");
+
+  // ── artworks ──────────────────────────────────────────────────────
+  console.log("\n[1/3] artworks");
+  await createCollection("artworks", "Artworks");
+  for (const attr of [
+    { type: "string",  key: "user_id",     size: 36,   required: true  },
+    { type: "string",  key: "username",    size: 100,  required: true  },
+    { type: "string",  key: "avatar_url",  size: 1000, required: false, default: "" },
+    { type: "string",  key: "title",       size: 255,  required: true  },
+    { type: "string",  key: "description", size: 500,  required: false, default: "" },
+    { type: "string",  key: "image_url",   size: 1000, required: true  },
+    { type: "string",  key: "tags",        size: 50,   required: false, array: true },
+    { type: "string",  key: "status",      size: 20,   required: false, default: "pending" },
+    { type: "integer", key: "like_count",  required: false, default: 0,  min: 0, max: 9999999 },
+    { type: "string",  key: "created_at",  size: 50,   required: true  },
+  ]) await createAttr("artworks", attr);
+
+  // ── artwork_likes ─────────────────────────────────────────────────
+  console.log("\n[2/3] artwork_likes");
+  await createCollection("artwork_likes", "Artwork Likes");
+  for (const attr of [
+    { type: "string", key: "artwork_id", size: 36, required: true },
+    { type: "string", key: "user_id",   size: 36, required: true },
+  ]) await createAttr("artwork_likes", attr);
+
+  // ── fan_wall_posts ────────────────────────────────────────────────
+  console.log("\n[3/3] fan_wall_posts");
+  await createCollection("fan_wall_posts", "Fan Wall Posts");
+  for (const attr of [
+    { type: "string",  key: "user_id",        size: 36,   required: true  },
+    { type: "string",  key: "username",        size: 100,  required: true  },
+    { type: "string",  key: "avatar_url",      size: 1000, required: false, default: "" },
+    { type: "string",  key: "message",         size: 150,  required: true  },
+    { type: "boolean", key: "is_pinned",       required: false, default: false },
+    { type: "integer", key: "reaction_fire",   required: false, default: 0, min: 0, max: 9999999 },
+    { type: "integer", key: "reaction_heart",  required: false, default: 0, min: 0, max: 9999999 },
+    { type: "boolean", key: "is_approved",     required: false, default: false },
+    { type: "string",  key: "created_at",      size: 50,   required: true  },
+  ]) await createAttr("fan_wall_posts", attr);
+
+  console.log("\n=== Done! Wait 60s for Appwrite to apply attributes before using. ===");
+}
+
+setup();

@@ -1,6 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { databases } from "@/lib/appwrite";
+import { useQuery } from "@/hooks/useQuery";
+import { cacheKey } from "@/lib/queryCache";
 import { motion } from "framer-motion";
 import { Input } from "@/components/ui/input";
 import { Search, Filter, LayoutGrid, List as ListIcon, Shield, ChevronRight, Loader2, ImageIcon } from "lucide-react";
@@ -11,27 +13,21 @@ const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_PROOFS || "proofs
 const ALL_CATEGORIES = ["All", "Achievement", "Social Media", "Charity", "Public Records"];
 
 export function Archive() {
-  const [proofs, setProofs] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState("list");
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
 
-  useEffect(() => {
-    const fetchProofs = async () => {
-      try {
-        setLoading(true);
-        const res = await databases.listDocuments(DATABASE_ID, COLLECTION_ID);
-        // Only show published proofs on the public side
-        setProofs(res.documents.filter(p => p.status === "published" || !p.status));
-      } catch (err) {
-        console.error("Failed to fetch proofs:", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchProofs();
-  }, []);
+  // Fetch proofs once per session — cached on first visit, instant on re-navigation
+  const { data: proofsRaw, loading } = useQuery(
+    cacheKey("archive", "proofs"),
+    async () => {
+      const res = await databases.listDocuments(DATABASE_ID, COLLECTION_ID);
+      return res.documents.filter(p => p.status === "published" || !p.status);
+    },
+    { ttl: 5 * 60 * 1000 }
+  );
+
+  const proofs = proofsRaw ?? [];
 
   // Derive unique tag categories from the actual data
   const dbCategories = Array.from(

@@ -1,0 +1,15 @@
+{
+  "name": "bantai-scraper",
+  "version": "1.0.0",
+  "description": "Scraper for Bantai data",
+  "main": "bantai-scraper.js",
+  "type": "module",
+  "scripts": {
+    "start": "node bantai-scraper.js"
+  },
+  "dependencies": {
+    "playwright": "^1.40.0",
+    "dotenv": "^16.3.1",
+    "node-appwrite": "^11.1.1"
+  }
+}

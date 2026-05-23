@@ -1,6 +1,7 @@
-import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { databases } from "@/lib/appwrite";
+import { useQuery } from "@/hooks/useQuery";
+import { cacheKey } from "@/lib/queryCache";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,25 +24,15 @@ const CATEGORY_LABELS = {
 
 export function ProofDetail() {
   const { id } = useParams();
-  const [proof, setProof] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
-  useEffect(() => {
-    const fetchProof = async () => {
-      try {
-        setLoading(true);
-        const doc = await databases.getDocument(DATABASE_ID, COLLECTION_ID, id);
-        setProof(doc);
-      } catch (err) {
-        console.error("Failed to fetch proof:", err);
-        setError(err.message || "Failed to load proof.");
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchProof();
-  }, [id]);
+  // Cache each proof by its ID — cached on first open, instant on revisit
+  const { data: proof, loading, error: fetchError } = useQuery(
+    cacheKey("proof", id),
+    () => databases.getDocument(DATABASE_ID, COLLECTION_ID, id),
+    { ttl: 5 * 60 * 1000, deps: [id] }
+  );
+
+  const error = fetchError ?? "";
 
   const handleShare = async () => {
     if (navigator.share) {
@@ -66,8 +57,8 @@ export function ProofDetail() {
         <div className="p-4 rounded-full bg-red-500/10 border border-red-500/20 text-red-500">
           <ShieldAlert className="h-10 w-10" />
         </div>
-        <h1 className="text-3xl font-black font-heading">Proof Not Found</h1>
-        <p className="text-muted-foreground max-w-md">{error || "This proof does not exist or has been removed."}</p>
+        <h1 className="text-3xl font-black font-heading">Milestone Not Found</h1>
+        <p className="text-muted-foreground max-w-md">{error || "This milestone does not exist or has been removed."}</p>
         <Button variant="outline" asChild>
           <Link to="/archive"><ArrowLeft className="mr-2 h-4 w-4" /> Back to Archive</Link>
         </Button>
@@ -120,7 +111,7 @@ export function ProofDetail() {
         </div>
 
         <Button variant="outline" className="shrink-0" onClick={handleShare}>
-          <Share2 className="mr-2 h-4 w-4" /> Share Proof
+          <Share2 className="mr-2 h-4 w-4" /> Share Milestone
         </Button>
       </div>
 
@@ -197,7 +188,7 @@ export function ProofDetail() {
         {images.length === 0 && youtubeIds.length === 0 && (
           <div className="py-12 text-center border border-dashed border-border rounded-2xl text-muted-foreground">
             <ImageIcon className="h-10 w-10 mx-auto mb-3 opacity-30" />
-            <p>No media evidence attached to this proof.</p>
+            <p>No media evidence attached to this milestone.</p>
           </div>
         )}
       </div>

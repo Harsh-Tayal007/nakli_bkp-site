@@ -67,6 +67,30 @@ export function PublicLayout() {
             >
               Explore Archive
             </Link>
+            <Link 
+              to="/leaderboard"
+              className={`text-sm font-medium transition-colors hover:text-primary ${
+                location.pathname === "/leaderboard" ? "text-primary" : "text-muted-foreground"
+              }`}
+            >
+              Leaderboard
+            </Link>
+            <Link 
+              to="/gallery"
+              className={`text-sm font-medium transition-colors hover:text-primary ${
+                location.pathname === "/gallery" ? "text-primary" : "text-muted-foreground"
+              }`}
+            >
+              Gallery
+            </Link>
+            <Link 
+              to="/wall"
+              className={`text-sm font-medium transition-colors hover:text-primary ${
+                location.pathname === "/wall" ? "text-primary" : "text-muted-foreground"
+              }`}
+            >
+              Fan Wall
+            </Link>
             
             {user && (
               <>
@@ -90,6 +114,13 @@ export function PublicLayout() {
                   <Link to="/quiz">Are you NAKLI?</Link>
                 </Button>
               </>
+            )}
+
+            {user && (
+              <Link to={`/profile/${profile?.username}`} className="flex items-center gap-1.5 px-3 py-1 bg-orange-500/10 border border-orange-500/20 hover:border-orange-500/40 text-orange-500 rounded-full font-black text-sm select-none transition-colors" title={`${profile?.streak_days || 0} Day Login Streak`}>
+                <span className="animate-flame">🔥</span>
+                <span>{profile?.streak_days || 0}</span>
+              </Link>
             )}
 
             {user ? (
@@ -192,13 +223,21 @@ export function PublicLayout() {
             )}
           </nav>
 
-          {/* Mobile Menu Toggle */}
-          <button 
-            className="md:hidden text-foreground p-2"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          >
-            {mobileMenuOpen ? <X /> : <Menu />}
-          </button>
+          {/* Mobile Streak & Toggle */}
+          <div className="flex items-center gap-2 md:hidden">
+            {user && (
+              <Link to={`/profile/${profile?.username}`} className="flex items-center gap-1.5 px-2.5 py-0.5 bg-orange-500/10 border border-orange-500/20 text-orange-500 rounded-full font-black text-xs select-none" title={`${profile?.streak_days || 0} Day Login Streak`}>
+                <span className="animate-flame">🔥</span>
+                <span>{profile?.streak_days || 0}</span>
+              </Link>
+            )}
+            <button 
+              className="text-foreground p-2"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            >
+              {mobileMenuOpen ? <X /> : <Menu />}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -209,21 +248,40 @@ export function PublicLayout() {
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="fixed inset-0 z-40 bg-background/95 backdrop-blur-xl pt-24 px-6 md:hidden flex flex-col gap-6"
+            className="fixed inset-0 z-40 bg-background/95 backdrop-blur-xl pt-24 px-6 md:hidden flex flex-col gap-5 overflow-y-auto pb-10"
           >
             <Link to="/archive" onClick={() => setMobileMenuOpen(false)} className="text-2xl font-heading font-bold">
               Explore Archive
+            </Link>
+            <Link to="/leaderboard" onClick={() => setMobileMenuOpen(false)} className="text-2xl font-heading font-bold">
+              Leaderboard
+            </Link>
+            <Link to="/gallery" onClick={() => setMobileMenuOpen(false)} className="text-2xl font-heading font-bold">
+              Gallery
+            </Link>
+            <Link to="/wall" onClick={() => setMobileMenuOpen(false)} className="text-2xl font-heading font-bold">
+              Fan Wall
             </Link>
             {user ? (
               <>
                 <Link to="/hub" onClick={() => setMobileMenuOpen(false)} className="text-2xl font-heading font-bold">Artist Hub</Link>
                 <Link to="/quiz" onClick={() => setMobileMenuOpen(false)} className="text-2xl font-heading font-bold">Quiz</Link>
-                <Link to="/dashboard" onClick={() => setMobileMenuOpen(false)} className="text-2xl font-heading font-bold">Dashboard</Link>
+                <div className="h-px bg-border my-2" />
+                <Link to={`/profile/${profile?.username}`} onClick={() => setMobileMenuOpen(false)} className="text-2xl font-heading font-bold text-primary">
+                  View Profile
+                </Link>
+                <Link to="/dashboard" onClick={() => setMobileMenuOpen(false)} className="text-2xl font-heading font-bold">
+                  Dashboard
+                </Link>
+                <Link to="/dashboard/settings" onClick={() => setMobileMenuOpen(false)} className="text-2xl font-heading font-bold">
+                  Settings
+                </Link>
                 {isAdmin && (
                   <a href="/admin" target="_blank" rel="noopener noreferrer" onClick={() => setMobileMenuOpen(false)} className="text-2xl font-heading font-bold text-amber-500">
                     Admin Dashboard
                   </a>
                 )}
+                <div className="h-px bg-border my-1" />
                 <button onClick={() => { handleLogout(); setMobileMenuOpen(false); }} className="text-2xl font-heading font-bold text-red-500 text-left">
                   Logout
                 </button>
@@ -254,6 +312,7 @@ export function PublicLayout() {
           <p className="max-w-md mx-auto mb-6">The definitive community archive for Emiway Bantai. Documenting history, achievements, and facts.</p>
           <div className="flex justify-center gap-4 text-sm">
             <Link to="/archive" className="hover:text-primary transition-colors">Archive</Link>
+            <Link to="/leaderboard" className="hover:text-primary transition-colors">Leaderboard</Link>
             {user && <Link to="/hub" className="hover:text-primary transition-colors">Artist Hub</Link>}
             <Link to="/login" className="hover:text-primary transition-colors">Admin Login</Link>
           </div>

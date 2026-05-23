@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
+import { useQuery } from "@/hooks/useQuery";
+import { cacheKey } from "@/lib/queryCache";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { 
@@ -54,34 +55,36 @@ const COLLECTION_ID = "users";
 
 export function UserProfile() {
   const { username } = useParams();
-  const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
-  useEffect(() => {
-    const fetchProfile = async () => {
-      try {
-        setLoading(true);
-        setError("");
-        const response = await databases.listDocuments(DATABASE_ID, COLLECTION_ID, [
-          Query.equal("username", username.toLowerCase()),
-        ]);
+  // Cache per-username — distinct entries for different profiles
+  const { data: profile, loading, error: fetchError } = useQuery(
+    cacheKey("profile", username),
+    async () => {
+      const response = await databases.listDocuments(DATABASE_ID, COLLECTION_ID, [
+        Query.equal("username", username.toLowerCase()),
+      ]);
+      if (response.documents.length === 0) throw new Error("User not found");
+      return response.documents[0];
+    },
+    { ttl: 5 * 60 * 1000, enabled: !!username, deps: [username] }
+  );
 
-        if (response.documents.length === 0) {
-          setError("User not found");
-        } else {
-          setProfile(response.documents[0]);
-        }
-      } catch (err) {
-        console.error("Error fetching public profile:", err);
-        setError(err.message || "Failed to load profile.");
-      } finally {
-        setLoading(false);
-      }
-    };
+  const error = fetchError ?? "";
 
-    fetchProfile();
-  }, [username]);
+  // Fetch approved concert proofs (badges)
+  const { data: badges } = useQuery(
+    cacheKey("user_badges", profile?.user_id),
+    async () => {
+      if (!profile?.user_id) return [];
+      const response = await databases.listDocuments(DATABASE_ID, "concert_proofs", [
+        Query.equal("user_id", profile.user_id),
+        Query.equal("status", "approved"),
+        Query.limit(50),
+      ]);
+      return response.documents;
+    },
+    { ttl: 5 * 60 * 1000, enabled: !!profile?.user_id, deps: [profile?.user_id] }
+  );
 
   if (loading) {
     return (
@@ -192,6 +195,21 @@ export function UserProfile() {
             <Calendar className="h-3.5 w-3.5" /> Joined {formattedJoinDate}
           </p>
 
+          {/* Stats Grid */}
+          <div className="grid grid-cols-2 gap-4 w-full pt-2">
+            <div className="p-4 bg-muted/20 border border-border rounded-2xl flex flex-col items-center justify-center">
+              <span className="text-2xl font-black text-primary">{profile.xp || 0}</span>
+              <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider mt-1">XP Points</span>
+            </div>
+            <div className="p-4 bg-muted/20 border border-border rounded-2xl flex flex-col items-center justify-center">
+              <span className="text-2xl font-black text-orange-500 flex items-center gap-1">
+                <span>🔥</span>
+                <span>{profile.streak_days || 0}</span>
+              </span>
+              <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider mt-1">Day Streak</span>
+            </div>
+          </div>
+
           {/* Biography */}
           {profile.bio ? (
             <p className="text-sm text-foreground/80 bg-muted/30 border border-border/50 rounded-2xl p-4 w-full leading-relaxed italic">
@@ -199,6 +217,27 @@ export function UserProfile() {
             </p>
           ) : (
             <p className="text-sm text-muted-foreground italic">No biography provided.</p>
+          )}
+
+          {/* Concert Badges section */}
+          {badges && badges.length > 0 && (
+            <div className="w-full pt-4 border-t border-border/50 text-center">
+              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-3 flex items-center justify-center gap-1.5">
+                <Award className="h-4 w-4 text-primary animate-pulse" /> Verified Concert Memories
+              </h3>
+              <div className="flex flex-wrap justify-center gap-2.5">
+                {badges.map((badge) => (
+                  <div
+                    key={badge.$id}
+                    className="relative px-3.5 py-1.5 bg-gradient-to-r from-primary/10 to-amber-500/10 border border-primary/20 hover:border-primary/40 hover:shadow-[0_0_15px_rgba(245,158,11,0.2)] text-primary text-xs font-black rounded-xl transition-all duration-300 flex items-center gap-1.5"
+                    title={`Verified attendee of ${badge.show_name}`}
+                  >
+                    <span className="w-1.5 h-1.5 bg-primary rounded-full animate-ping shrink-0" />
+                    <span className="truncate max-w-[150px]">{badge.show_name}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
 
           {/* Social icons Grid */}

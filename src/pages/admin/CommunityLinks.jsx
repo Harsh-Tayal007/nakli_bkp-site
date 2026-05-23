@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Plus, Trash2, Link as LinkIcon, Loader2, ArrowUp, ArrowDown, ExternalLink } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { clearCache } from "@/lib/queryCache";
 
 const DATABASE_ID = "nakli_bkp_db";
 const COLLECTION_ID = "community_links";
@@ -60,6 +61,7 @@ export function CommunityLinks() {
 
       const newDoc = await databases.createDocument(DATABASE_ID, COLLECTION_ID, "unique()", data);
       setLinks([...links, newDoc].sort((a, b) => a.order - b.order));
+      clearCache("hub"); // bust public Artist Hub cache
       
       // Reset Form
       setIsCreating(false);
@@ -81,6 +83,7 @@ export function CommunityLinks() {
     try {
       await databases.deleteDocument(DATABASE_ID, COLLECTION_ID, docId);
       setLinks(links.filter((l) => l.$id !== docId));
+      clearCache("hub"); // bust public Artist Hub cache
     } catch (err) {
       console.error("Failed to delete link:", err);
       alert("Failed to delete link.");

@@ -1,14 +1,21 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { databases } from "@/lib/appwrite";
+import { useQuery } from "@/hooks/useQuery";
+import { cacheKey } from "@/lib/queryCache";
+import { useAuthStore } from "@/store/useAuthStore";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import { ArrowRight, ChevronRight, Shield, Award, Users, Zap, ImageIcon, Loader2 } from "lucide-react";
+import {
+  ArrowRight, ChevronRight, Shield, Award, Users, Zap,
+  ImageIcon, Loader2, LayoutDashboard, LogIn, Database,
+  MessageSquare, Trophy, CheckSquare, Flame
+} from "lucide-react";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const PROOFS_COLL = import.meta.env.VITE_APPWRITE_COLLECTION_PROOFS || "proofs";
 
-/* ─── Defaults (overridden by HomepageBuilder settings) ── */
+/* ─── Config ─────────────────────────────────────────────────── */
 const DEFAULT_CONFIG = {
   hero: {
     badge: "Archiving Community Truth",
@@ -18,16 +25,11 @@ const DEFAULT_CONFIG = {
     ctaSecondary: { text: "Take the Quiz", href: "/quiz" },
   },
   stats: [
-    { id: "s1", value: "500+", label: "Verified Proofs", icon: "shield" },
+    { id: "s1", value: "500+", label: "Verified Milestones", icon: "shield" },
     { id: "s2", value: "50M+", label: "Streams Tracked", icon: "award" },
     { id: "s3", value: "10k+", label: "Community Members", icon: "users" },
   ],
-  sections: {
-    hero: true,
-    stats: true,
-    featured: true,
-    quiz_cta: true,
-  },
+  sections: { hero: true, stats: true, featured: true, quiz_cta: true },
 };
 
 function loadConfig() {
@@ -38,142 +40,214 @@ function loadConfig() {
   return DEFAULT_CONFIG;
 }
 
+/* ─── Icons & palette ─────────────────────────────────────────── */
 function StatIcon({ name, className }) {
-  if (name === "shield")  return <Shield className={className} />;
-  if (name === "award")   return <Award className={className} />;
-  if (name === "users")   return <Users className={className} />;
-  if (name === "zap")     return <Zap className={className} />;
+  if (name === "shield") return <Shield className={className} />;
+  if (name === "award") return <Award className={className} />;
+  if (name === "users") return <Users className={className} />;
+  if (name === "zap") return <Zap className={className} />;
   return <Shield className={className} />;
 }
 
 const STAT_COLORS = ["text-primary", "text-amber-400", "text-sky-400", "text-emerald-400"];
-const STAT_BG     = ["bg-primary/10", "bg-amber-400/10", "bg-sky-400/10", "bg-emerald-400/10"];
+const STAT_BG = ["bg-primary/10", "bg-amber-400/10", "bg-sky-400/10", "bg-emerald-400/10"];
 
-const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.1 } } };
-const fadeUp  = { hidden: { opacity: 0, y: 24 }, show: { opacity: 1, y: 0, transition: { duration: 0.5 } } };
+/* ─── Feature pills for "what's inside" strip ───────────────── */
+const FEATURES = [
+  { icon: Database, label: "Verified Collection" },
+  { icon: Trophy, label: "Leaderboard" },
+  { icon: CheckSquare, label: "BKP Quiz" },
+  { icon: MessageSquare, label: "Fan Wall" },
+  { icon: ImageIcon, label: "Fan Gallery" },
+  { icon: Users, label: "Community" },
+];
 
+/* ─── Animation variants ──────────────────────────────────────── */
+const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.08 } } };
+const fadeUp = {
+  hidden: { opacity: 0, y: 16 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: "easeOut" } },
+};
+const fadeIn = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { duration: 0.4 } },
+};
+
+/* ═══════════════════════════════════════════════════════════════ */
 export function Home() {
   const [cfg, setCfg] = useState(loadConfig);
-  const [proofs, setProofs] = useState([]);
-  const [loadingProofs, setLoadingProofs] = useState(true);
+  const { user, profile } = useAuthStore();
 
-  // Re-read config if builder saved a new version
   useEffect(() => {
     const onStorage = () => setCfg(loadConfig());
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  // Fetch 3 featured (published) proofs
-  useEffect(() => {
-    const fetch3 = async () => {
-      try {
-        const res = await databases.listDocuments(DATABASE_ID, PROOFS_COLL);
-        const published = res.documents.filter(p => !p.status || p.status === "published");
-        setProofs(published.slice(0, 3));
-      } catch (e) {
-        console.warn("Could not load proofs for homepage:", e.message);
-      } finally {
-        setLoadingProofs(false);
-      }
-    };
-    fetch3();
-  }, []);
+  const { data: proofsRaw, loading: loadingProofs } = useQuery(
+    cacheKey("home", "proofs"),
+    async () => {
+      const res = await databases.listDocuments(DATABASE_ID, PROOFS_COLL);
+      return res.documents.filter(p => !p.status || p.status === "published").slice(0, 3);
+    },
+    { ttl: 5 * 60 * 1000 }
+  );
 
+  const proofs = proofsRaw ?? [];
   const { hero, stats, sections } = cfg;
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-0">
 
-      {/* ── Hero ── */}
+      {/* ══ HERO ══════════════════════════════════════════════════ */}
       {sections.hero !== false && (
-        <section className="relative min-h-[92vh] flex items-center justify-center overflow-hidden">
-          {/* Radial glow */}
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[900px] h-[900px] bg-primary/15 blur-[140px] rounded-full pointer-events-none" />
-          <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-amber-500/5 blur-[100px] rounded-full pointer-events-none" />
+        <section className="relative min-h-[80vh] flex items-center justify-center overflow-hidden py-16">
+          {/* Subtle ambient glow */}
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-primary/10 blur-[120px] rounded-full pointer-events-none" />
+          <div className="absolute top-0 right-1/4 w-[300px] h-[300px] bg-amber-500/6 blur-[80px] rounded-full pointer-events-none" />
 
-          <div className="container mx-auto px-6 relative z-10 text-center">
-            <motion.div
-              variants={stagger} initial="hidden" animate="show"
-              className="flex flex-col items-center gap-6"
-            >
-              {/* Badge */}
+          <div className="relative z-10 w-full max-w-3xl mx-auto px-6 text-center">
+            <motion.div variants={stagger} initial="hidden" animate="show" className="flex flex-col items-center gap-5">
+
+              {/* Live badge */}
               <motion.div variants={fadeUp}
-                className="inline-flex items-center gap-2.5 px-5 py-2 rounded-full bg-card border border-border text-sm font-semibold text-muted-foreground shadow-sm"
+                className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-card border border-border text-xs font-semibold text-muted-foreground shadow-sm"
               >
-                <span className="relative flex h-2 w-2">
+                <span className="relative flex h-1.5 w-1.5">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary" />
                 </span>
                 {hero.badge}
               </motion.div>
 
-              {/* Heading */}
-              <motion.h1 variants={fadeUp}
-                className="text-6xl md:text-8xl lg:text-[9rem] font-black font-heading tracking-tighter leading-none"
-              >
-                {hero.heading}<br />
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary via-amber-400 to-primary">
-                  <span className="text-primary">H</span>ail<span className="text-primary">B</span>antai
-                </span>
-              </motion.h1>
+              {/* Heading — tightened from 9rem to responsive 3–5rem */}
+              <motion.div variants={fadeUp} className="space-y-1">
+                <p className="text-sm font-bold uppercase tracking-[0.2em] text-muted-foreground">
+                  {hero.heading}
+                </p>
+                <h1 className="text-5xl sm:text-6xl md:text-7xl font-black font-heading tracking-tighter leading-[0.95]">
+                  <span className="text-primary">H</span>ail
+                  <span className="text-primary">B</span>antai
+                </h1>
+              </motion.div>
 
-              {/* Subheading */}
+              {/* Sub */}
               <motion.p variants={fadeUp}
-                className="text-lg md:text-xl text-muted-foreground max-w-2xl mx-auto leading-relaxed"
+                className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto leading-relaxed"
               >
                 {hero.subheading}
               </motion.p>
 
-              {/* CTAs */}
-              <motion.div variants={fadeUp} className="flex flex-col sm:flex-row items-center gap-4 pt-2">
-                <Button size="lg" asChild
-                  className="w-full sm:w-auto h-13 px-8 text-base rounded-full shadow-lg shadow-primary/25 font-bold"
-                >
-                  <Link to={hero.ctaPrimary.href} className="inline-flex items-center gap-2">
-                    {hero.ctaPrimary.text}
-                    <ArrowRight className="h-5 w-5 shrink-0" />
-                  </Link>
-                </Button>
-                <Button size="lg" variant="outline" asChild
-                  className="w-full sm:w-auto h-13 px-8 text-base rounded-full bg-card/60 backdrop-blur-sm font-semibold"
-                >
-                  <Link to={hero.ctaSecondary.href} className="inline-flex items-center gap-2">
-                    {hero.ctaSecondary.text}
-                  </Link>
-                </Button>
+              {/* ── Auth-aware CTAs ── */}
+              <motion.div variants={fadeUp} className="flex flex-col sm:flex-row items-center gap-3 pt-1 w-full sm:w-auto">
+                {user ? (
+                  /* Logged-in: Dashboard + Explore */
+                  <>
+                    <Button size="default" asChild
+                      className="w-full sm:w-auto px-6 rounded-xl shadow-md shadow-primary/20 font-bold"
+                    >
+                      <Link to="/dashboard" className="inline-flex items-center gap-2">
+                        <LayoutDashboard className="h-4 w-4 shrink-0" />
+                        Go to Dashboard
+                        <ArrowRight className="h-4 w-4 shrink-0" />
+                      </Link>
+                    </Button>
+                    <Button size="default" variant="outline" asChild
+                      className="w-full sm:w-auto px-6 rounded-xl font-semibold border-border"
+                    >
+                      <Link to={hero.ctaPrimary.href} className="inline-flex items-center gap-2">
+                        {hero.ctaPrimary.text}
+                        <ChevronRight className="h-4 w-4 shrink-0" />
+                      </Link>
+                    </Button>
+                  </>
+                ) : (
+                  /* Guest: Login + Explore */
+                  <>
+                    <Button size="default" asChild
+                      className="w-full sm:w-auto px-6 rounded-xl shadow-md shadow-primary/20 font-bold"
+                    >
+                      <Link to={hero.ctaPrimary.href} className="inline-flex items-center gap-2">
+                        {hero.ctaPrimary.text}
+                        <ArrowRight className="h-4 w-4 shrink-0" />
+                      </Link>
+                    </Button>
+                    <Button size="default" variant="outline" asChild
+                      className="w-full sm:w-auto px-6 rounded-xl font-semibold border-border"
+                    >
+                      <Link to="/login" className="inline-flex items-center gap-2">
+                        <LogIn className="h-4 w-4 shrink-0" />
+                        Sign In
+                      </Link>
+                    </Button>
+                  </>
+                )}
               </motion.div>
+
+              {/* ── Logged-in welcome strip ── */}
+              {user && (
+                <motion.div variants={fadeIn}
+                  className="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-primary/8 border border-primary/15 text-xs font-medium text-primary"
+                >
+                  {profile?.avatar_url ? (
+                    <img src={profile.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover border border-primary/20" />
+                  ) : (
+                    <div className="w-5 h-5 rounded-full bg-primary/20 flex items-center justify-center text-[10px] font-bold">
+                      {user?.name?.charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <span>Welcome back, <strong>{profile?.username || user?.name}</strong></span>
+                  {profile?.streak_days > 0 && (
+                    <span className="flex items-center gap-1 text-orange-500 font-bold ml-1">
+                      <Flame className="h-3 w-3 fill-orange-500" /> {profile.streak_days}
+                    </span>
+                  )}
+                </motion.div>
+              )}
             </motion.div>
           </div>
 
           {/* Bottom fade */}
-          <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-background to-transparent pointer-events-none" />
+          <div className="absolute bottom-0 left-0 right-0 h-24 bg-gradient-to-t from-background to-transparent pointer-events-none" />
         </section>
       )}
 
-      {/* ── Stats Bar ── */}
+      {/* ══ FEATURE PILLS STRIP ═══════════════════════════════════ */}
+      <section className="py-6 border-y border-border/50 bg-card/20 overflow-x-auto">
+        <div className="flex items-center justify-start sm:justify-center gap-2 px-6 min-w-max sm:min-w-0 mx-auto">
+          {FEATURES.map(({ icon: Icon, label }) => (
+            <span key={label}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-muted/60 border border-border/50 text-xs font-medium text-muted-foreground whitespace-nowrap"
+            >
+              <Icon className="h-3 w-3 shrink-0 text-primary" />
+              {label}
+            </span>
+          ))}
+        </div>
+      </section>
+
+      {/* ══ STATS ═════════════════════════════════════════════════ */}
       {sections.stats !== false && stats?.length > 0 && (
-        <section className="py-16 border-y border-border bg-card/40 backdrop-blur-sm">
-          <div className="container mx-auto px-6">
+        <section className="py-12 border-b border-border bg-card/30">
+          <div className="max-w-4xl mx-auto px-6">
             <motion.div
-              initial="hidden" whileInView="show" viewport={{ once: true }}
+              initial="hidden" whileInView="show" viewport={{ once: true, amount: 0.3 }}
               variants={stagger}
-              className={`grid grid-cols-1 gap-8 ${
-                stats.length === 2 ? "md:grid-cols-2 max-w-xl mx-auto" :
-                stats.length === 3 ? "md:grid-cols-3" :
-                "md:grid-cols-2 lg:grid-cols-4"
-              }`}
+              className={`grid grid-cols-1 gap-4 ${stats.length === 2 ? "sm:grid-cols-2 max-w-sm mx-auto" :
+                stats.length === 3 ? "sm:grid-cols-3" :
+                  "sm:grid-cols-2 lg:grid-cols-4"
+                }`}
             >
               {stats.map((stat, i) => (
                 <motion.div key={stat.id} variants={fadeUp}
-                  className="flex flex-col items-center text-center gap-4 p-6 rounded-2xl hover:bg-card transition-colors group"
+                  className="flex items-center gap-4 p-5 rounded-2xl bg-card border border-border hover:border-primary/30 transition-colors group"
                 >
-                  <div className={`w-14 h-14 rounded-2xl ${STAT_BG[i % STAT_BG.length]} flex items-center justify-center group-hover:scale-110 transition-transform`}>
-                    <StatIcon name={stat.icon} className={`h-7 w-7 ${STAT_COLORS[i % STAT_COLORS.length]}`} />
+                  <div className={`w-11 h-11 rounded-xl ${STAT_BG[i % STAT_BG.length]} flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform`}>
+                    <StatIcon name={stat.icon} className={`h-5 w-5 ${STAT_COLORS[i % STAT_COLORS.length]}`} />
                   </div>
                   <div>
-                    <p className="text-4xl font-black font-heading">{stat.value}</p>
-                    <p className="text-muted-foreground font-medium mt-0.5">{stat.label}</p>
+                    <p className="text-2xl font-black font-heading leading-none">{stat.value}</p>
+                    <p className="text-xs text-muted-foreground font-medium mt-0.5">{stat.label}</p>
                   </div>
                 </motion.div>
               ))}
@@ -182,87 +256,90 @@ export function Home() {
         </section>
       )}
 
-      {/* ── Featured Proofs ── */}
+      {/* ══ FEATURED PROOFS ═══════════════════════════════════════ */}
       {sections.featured !== false && (
-        <section className="py-28">
-          <div className="container mx-auto px-6">
-            <div className="flex flex-col sm:flex-row justify-between sm:items-end gap-4 mb-12">
-              <motion.div initial={{ opacity: 0, x: -20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }}>
-                <h2 className="text-4xl md:text-5xl font-black font-heading mb-3">Latest Additions</h2>
-                <p className="text-lg text-muted-foreground">Recently verified community milestones.</p>
+        <section className="py-14">
+          <div className="max-w-5xl mx-auto px-6">
+
+            {/* Section header */}
+            <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-8">
+              <motion.div initial={{ opacity: 0, x: -12 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }}>
+                <h2 className="text-2xl md:text-3xl font-black font-heading">Latest Additions</h2>
+                <p className="text-sm text-muted-foreground mt-0.5">Recently verified community milestones.</p>
               </motion.div>
-              <Button variant="ghost" asChild className="self-start sm:self-auto shrink-0">
-                <Link to="/archive" className="inline-flex items-center gap-1.5 font-semibold">
-                  View All <ChevronRight className="h-4 w-4 shrink-0" />
+              <Button variant="ghost" size="sm" asChild className="self-start sm:self-auto shrink-0 text-xs font-semibold">
+                <Link to="/archive" className="inline-flex items-center gap-1">
+                  View All <ChevronRight className="h-3.5 w-3.5" />
                 </Link>
               </Button>
             </div>
 
+            {/* Proof cards */}
             {loadingProofs ? (
-              <div className="flex justify-center py-16">
-                <Loader2 className="h-8 w-8 text-primary animate-spin" />
+              <div className="flex justify-center py-12">
+                <Loader2 className="h-6 w-6 text-primary animate-spin" />
               </div>
             ) : proofs.length === 0 ? (
-              <div className="py-20 text-center border border-dashed border-border rounded-3xl text-muted-foreground space-y-3">
-                <ImageIcon className="h-10 w-10 mx-auto opacity-30" />
-                <p className="text-lg">No proofs published yet.</p>
-                <Button asChild variant="outline" size="sm">
+              <div className="py-16 text-center border border-dashed border-border rounded-2xl text-muted-foreground space-y-3">
+                <ImageIcon className="h-8 w-8 mx-auto opacity-25" />
+                <p className="text-sm">No milestones published yet.</p>
+                <Button asChild variant="outline" size="sm" className="rounded-xl">
                   <Link to="/archive">Browse Archive</Link>
                 </Button>
               </div>
             ) : (
               <motion.div
-                initial="hidden" whileInView="show" viewport={{ once: true }}
+                initial="hidden" whileInView="show" viewport={{ once: true, amount: 0.15 }}
                 variants={stagger}
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
               >
                 {proofs.map((proof) => {
                   const thumb = Array.isArray(proof.image_urls) && proof.image_urls[0];
-                  const tag   = Array.isArray(proof.tags) && proof.tags[0];
-                  const date  = proof.created_at
+                  const tag = Array.isArray(proof.tags) && proof.tags[0];
+                  const date = proof.created_at
                     ? new Date(proof.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
                     : null;
                   return (
                     <motion.div key={proof.$id} variants={fadeUp}>
                       <Link
                         to={`/archive/${proof.$id}`}
-                        className="group flex flex-col rounded-3xl border border-border bg-card overflow-hidden hover:border-primary/50 hover:shadow-xl hover:shadow-primary/8 transition-all duration-300"
+                        className="group flex flex-col rounded-2xl border border-border bg-card overflow-hidden hover:border-primary/40 hover:shadow-lg hover:shadow-primary/6 transition-all duration-250"
                       >
                         {/* Thumbnail */}
-                        <div className="relative h-52 bg-muted overflow-hidden">
+                        <div className="relative h-44 bg-muted overflow-hidden">
                           {thumb ? (
                             <img src={thumb} alt={proof.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-400"
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-muted to-card">
-                              <ImageIcon className="h-10 w-10 text-muted-foreground/30" />
+                            <div className="w-full h-full flex items-center justify-center bg-muted">
+                              <ImageIcon className="h-8 w-8 text-muted-foreground/20" />
                             </div>
                           )}
-                          <div className="absolute inset-0 bg-gradient-to-t from-card/90 via-transparent to-transparent" />
+                          <div className="absolute inset-0 bg-gradient-to-t from-card/80 via-transparent to-transparent" />
                           {tag && (
-                            <div className="absolute bottom-4 left-4">
-                              <span className="px-3 py-1 bg-primary text-primary-foreground text-xs font-bold uppercase tracking-wider rounded-full">
+                            <div className="absolute bottom-3 left-3">
+                              <span className="px-2.5 py-1 bg-primary text-primary-foreground text-[10px] font-bold uppercase tracking-wider rounded-full">
                                 {tag}
                               </span>
                             </div>
                           )}
                         </div>
 
-                        {/* Content */}
-                        <div className="p-6 flex-1 flex flex-col gap-3">
-                          <h3 className="text-xl font-bold leading-snug group-hover:text-primary transition-colors line-clamp-2">
+                        {/* Body */}
+                        <div className="p-4 flex-1 flex flex-col gap-2">
+                          <h3 className="text-sm font-bold leading-snug group-hover:text-primary transition-colors line-clamp-2">
                             {proof.title}
                           </h3>
                           {proof.description && (
-                            <p className="text-muted-foreground text-sm line-clamp-2 leading-relaxed">
+                            <p className="text-muted-foreground text-xs line-clamp-2 leading-relaxed">
                               {proof.description}
                             </p>
                           )}
                           {date && (
-                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-auto pt-2">
-                              <Shield className="h-3.5 w-3.5 text-primary shrink-0" />
-                              Verified on {date}
+                            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground mt-auto pt-1">
+                              <Shield className="h-3 w-3 text-primary shrink-0" />
+                              Verified {date}
                             </div>
                           )}
                         </div>
@@ -276,35 +353,133 @@ export function Home() {
         </section>
       )}
 
-      {/* ── Quiz CTA Banner ── */}
+      {/* ══ QUIZ CTA BANNER ═══════════════════════════════════════ */}
       {sections.quiz_cta !== false && (
-        <section className="py-24 relative overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-br from-primary/10 via-background to-background pointer-events-none" />
-          <div className="absolute top-0 left-1/4 w-[500px] h-[300px] bg-primary/8 blur-[100px] rounded-full pointer-events-none" />
-
+        <section className="py-12 px-6">
           <motion.div
-            initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-            className="container mx-auto px-6 relative z-10"
+            initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.3 }}
+            className="max-w-2xl mx-auto"
           >
-            <div className="max-w-3xl mx-auto text-center bg-card/60 backdrop-blur-md border border-border rounded-3xl p-12 shadow-xl">
-              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-bold uppercase tracking-widest mb-6">
-                <Zap className="h-3.5 w-3.5" /> Test Your Knowledge
+            <div className="relative overflow-hidden rounded-2xl border border-border bg-card/60 backdrop-blur-md p-8 text-center shadow-sm">
+              {/* Glow */}
+              <div className="absolute inset-0 bg-gradient-to-br from-primary/8 via-transparent to-amber-500/5 pointer-events-none" />
+
+              <div className="relative z-10 space-y-4">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-[10px] font-bold uppercase tracking-widest">
+                  <Zap className="h-3 w-3" /> Test Your Knowledge
+                </div>
+                <h2 className="text-2xl md:text-3xl font-black font-heading leading-tight">
+                  Are You a Real <span className="text-primary">Bantai</span>?
+                </h2>
+                <p className="text-muted-foreground text-sm leading-relaxed max-w-md mx-auto">
+                  Take the official BKP knowledge quiz and earn your badge. Prove you&apos;re not nakli.
+                </p>
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+                  <Button size="default" asChild className="px-7 rounded-xl font-bold shadow-md shadow-primary/20">
+                    <Link to="/quiz" className="inline-flex items-center gap-2">
+                      Take the Quiz <ArrowRight className="h-4 w-4 shrink-0" />
+                    </Link>
+                  </Button>
+                  {!user && (
+                    <Button size="default" variant="outline" asChild className="px-6 rounded-xl font-semibold border-border">
+                      <Link to="/register" className="inline-flex items-center gap-2">
+                        Create Account
+                      </Link>
+                    </Button>
+                  )}
+                </div>
               </div>
-              <h2 className="text-4xl md:text-5xl font-black font-heading mb-4 leading-tight">
-                Are You a Real <span className="text-primary">Bantai</span>?
-              </h2>
-              <p className="text-muted-foreground text-lg mb-8 leading-relaxed">
-                Take the official BKP knowledge quiz and earn your badge. Prove you&apos;re not nakli.
-              </p>
-              <Button size="lg" asChild className="h-13 px-10 text-base rounded-full font-bold shadow-lg shadow-primary/25">
-                <Link to="/quiz" className="inline-flex items-center gap-2">
-                  Take the Quiz <ArrowRight className="h-5 w-5 shrink-0" />
-                </Link>
-              </Button>
             </div>
           </motion.div>
         </section>
       )}
+
+      {/* ══ GUEST-ONLY JOIN SECTION ════════════════════════════════ */}
+      {!user && (
+        <section className="py-12 px-6">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.3 }}
+            className="max-w-2xl mx-auto"
+          >
+            <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-8 text-center">
+              <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent pointer-events-none" />
+              <div className="relative z-10 space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto">
+                  <Users className="h-5 w-5 text-primary" />
+                </div>
+                <h2 className="text-xl font-black font-heading">Join the Community</h2>
+                <p className="text-sm text-muted-foreground max-w-sm mx-auto leading-relaxed">
+                  Sign up free to take quizzes, post on the Fan Wall, climb the leaderboard, and unlock the full HailBantai experience.
+                </p>
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+                  <Button size="default" asChild className="px-7 rounded-xl font-bold">
+                    <Link to="/register" className="inline-flex items-center gap-2">
+                      Create Free Account <ArrowRight className="h-4 w-4 shrink-0" />
+                    </Link>
+                  </Button>
+                  <Button size="default" variant="ghost" asChild className="px-5 rounded-xl text-sm font-medium text-muted-foreground hover:text-foreground">
+                    <Link to="/login" className="inline-flex items-center gap-2">
+                      <LogIn className="h-4 w-4 shrink-0" /> Already have an account
+                    </Link>
+                  </Button>
+                </div>
+                {/* Trust row */}
+                <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+                  {["Free forever", "No ads", "Fan-built", "Open archive"].map(t => (
+                    <span key={t} className="flex items-center gap-1.5 text-[10px] text-muted-foreground font-medium">
+                      <span className="w-1 h-1 rounded-full bg-primary/60" />
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        </section>
+      )}
+
+      {/* ══ LOGGED-IN: QUICK LINKS CARD ═══════════════════════════ */}
+      {user && (
+        <section className="py-12 px-6">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.3 }}
+            className="max-w-2xl mx-auto"
+          >
+            <div className="rounded-2xl border border-border bg-card p-6">
+              <div className="flex items-center gap-3 mb-5">
+                <div className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0">
+                  <LayoutDashboard className="h-4 w-4 text-primary" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold">Your Hub</p>
+                  <p className="text-xs text-muted-foreground">Jump back in, {profile?.username || user?.name}</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {[
+                  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+                  { label: "Take Quiz", href: "/quiz", icon: CheckSquare },
+                  { label: "Leaderboard", href: "/leaderboard", icon: Trophy },
+                  { label: "Fan Wall", href: "/wall", icon: MessageSquare },
+                  { label: "Gallery", href: "/gallery", icon: ImageIcon },
+                  { label: "Archive", href: "/archive", icon: Database },
+                ].map(({ label, href, icon: Icon }) => (
+                  <Link key={href} to={href}
+                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-border bg-muted/30 hover:bg-muted/60 hover:border-primary/30 transition-colors text-xs font-semibold text-muted-foreground hover:text-foreground group"
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:text-primary transition-colors" />
+                    {label}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </motion.div>
+        </section>
+      )}
+
     </div>
   );
 }

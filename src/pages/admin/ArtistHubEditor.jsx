@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { motion } from "framer-motion";
 import { Save, Loader2, Image as ImageIcon, Camera, AlertCircle, CheckCircle2 } from "lucide-react";
+import { clearCache } from "@/lib/queryCache";
 
 const DATABASE_ID = "nakli_bkp_db";
 const COLLECTION_ID = "artist_profile";
@@ -26,9 +27,15 @@ export function ArtistHubEditor() {
   const [instagram, setInstagram] = useState("");
   const [twitter, setTwitter] = useState("");
 
+  // Config Flags
+  const [showUpcomingShows, setShowUpcomingShows] = useState(false);
+  const [carouselAutoPlay, setCarouselAutoPlay] = useState(true);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [syncingMerch, setSyncingMerch] = useState(false);
+  const [syncingReleases, setSyncingReleases] = useState(false);
   const [message, setMessage] = useState({ type: "", text: "" });
 
   useEffect(() => {
@@ -40,6 +47,12 @@ export function ArtistHubEditor() {
         setDescription(doc.description || "");
         setBirthDate(doc.birth_date ? doc.birth_date.split("T")[0] : "");
         setAvatarUrl(doc.avatar_url || "");
+        setShowUpcomingShows(doc.show_upcoming_shows === true);
+        // Appwrite may return null for newly-added boolean attrs on old docs;
+        // treat null/undefined as true (default on), only explicit false = off
+        const rawAutoPlay = doc.carousel_autoplay;
+        console.log("[ArtistHubEditor] carousel_autoplay from Appwrite:", rawAutoPlay, typeof rawAutoPlay);
+        setCarouselAutoPlay(rawAutoPlay === false ? false : true);
 
         // Parse streaming links
         if (doc.streaming_links) {
@@ -140,7 +153,10 @@ export function ArtistHubEditor() {
       avatar_url: avatarUrl,
       streaming_links,
       social_links,
+      show_upcoming_shows: Boolean(showUpcomingShows),
+      carousel_autoplay: Boolean(carouselAutoPlay),
     };
+    console.log("[ArtistHubEditor] Saving carousel_autoplay:", Boolean(carouselAutoPlay));
 
     try {
       try {
@@ -155,11 +171,74 @@ export function ArtistHubEditor() {
         }
       }
       setMessage({ type: "success", text: "Artist Hub configuration updated successfully!" });
+      clearCache("hub"); // bust public Artist Hub cache
     } catch (error) {
       console.error("Failed to save artist config:", error);
       setMessage({ type: "error", text: error.message || "Failed to save configuration." });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSyncMerch = async () => {
+    const workerUrl = import.meta.env.VITE_WORKER_MERCH_URL;
+    if (!workerUrl) {
+      setMessage({ type: "error", text: "Merch Worker URL (VITE_WORKER_MERCH_URL) is missing in .env" });
+      return;
+    }
+
+    setSyncingMerch(true);
+    setMessage({ type: "", text: "" });
+
+    try {
+      const response = await fetch(workerUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+      });
+      const data = await response.json();
+      
+      if (data.success) {
+        setMessage({ type: "success", text: `Merch Sync Complete! Saved ${data.total_saved} items to database.` });
+        clearCache("hub"); // bust hub cache — merch data changed
+      } else {
+        throw new Error(data.error || "Unknown error during sync");
+      }
+    } catch (err) {
+      console.error("Merch sync failed:", err);
+      setMessage({ type: "error", text: "Failed to trigger merch sync worker. Check console for details." });
+    } finally {
+      setSyncingMerch(false);
+    }
+  };
+
+  const handleSyncReleases = async () => {
+    const workerUrl = import.meta.env.VITE_WORKER_RELEASES_URL;
+    if (!workerUrl) {
+      setMessage({ type: "error", text: "Releases Worker URL (VITE_WORKER_RELEASES_URL) is missing in .env" });
+      return;
+    }
+
+    setSyncingReleases(true);
+    setMessage({ type: "", text: "" });
+
+    try {
+      const response = await fetch(workerUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+      });
+      const data = await response.json();
+      
+      if (data.success) {
+        setMessage({ type: "success", text: `Releases Sync Complete! Saved ${data.total_saved} releases to database.` });
+        clearCache("hub"); // bust hub cache — releases data changed
+      } else {
+        throw new Error(data.error || "Unknown error during sync");
+      }
+    } catch (err) {
+      console.error("Releases sync failed:", err);
+      setMessage({ type: "error", text: "Failed to trigger releases sync worker. Check console for details." });
+    } finally {
+      setSyncingReleases(false);
     }
   };
 
@@ -297,6 +376,80 @@ export function ArtistHubEditor() {
               <Label>Official Twitter / X Link</Label>
               <Input value={twitter} onChange={(e) => setTwitter(e.target.value)} type="url" placeholder="https://twitter.com/..." />
             </div>
+          </div>
+        </div>
+
+        {/* Visibility Config */}
+        <div className="space-y-4 pt-4 border-t border-border">
+          <h2 className="text-xl font-heading text-primary border-b border-border pb-2">Visibility Settings</h2>
+          <div className="flex items-center justify-between p-4 border border-border rounded-lg bg-background">
+            <div className="space-y-0.5">
+              <Label className="text-base">Upcoming Shows Section</Label>
+              <p className="text-xs text-muted-foreground">Toggle whether the Upcoming Shows carousel is visible on the Artist Hub.</p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" className="sr-only peer" checked={showUpcomingShows} onChange={(e) => setShowUpcomingShows(e.target.checked)} disabled={saving} />
+              <div className="w-11 h-6 bg-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+            </label>
+          </div>
+
+          {/* Carousel Auto-Play */}
+          <div className="flex items-center justify-between p-4 border border-border rounded-lg bg-background">
+            <div className="space-y-0.5">
+              <Label className="text-base">Carousel Auto-Play</Label>
+              <p className="text-xs text-muted-foreground">When enabled, the Merch and Releases carousels will scroll automatically every few seconds.</p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" className="sr-only peer" checked={carouselAutoPlay} onChange={(e) => setCarouselAutoPlay(e.target.checked)} disabled={saving} />
+              <div className="w-11 h-6 bg-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+            </label>
+          </div>
+        </div>
+
+        {/* Integrations & Sync */}
+        <div className="space-y-4 pt-4 border-t border-border">
+          <h2 className="text-xl font-heading text-primary border-b border-border pb-2">Integrations & Sync</h2>
+          
+          {/* Merch Sync */}
+          <div className="flex items-center justify-between p-4 border border-border rounded-lg bg-background">
+            <div className="space-y-1">
+              <Label className="text-base">Sync / Flush Merch Data</Label>
+              <p className="text-xs text-muted-foreground max-w-sm">Manually trigger the Cloudflare Worker to scrape bantai.in and update the Appwrite database instantly. Useful if you don't want to wait for the next cron job.</p>
+            </div>
+            <Button 
+              type="button" 
+              variant="outline" 
+              onClick={handleSyncMerch} 
+              disabled={syncingMerch || saving}
+              className="border-primary/50 text-primary hover:bg-primary hover:text-primary-foreground"
+            >
+              {syncingMerch ? (
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Syncing...</>
+              ) : (
+                "Trigger Sync"
+              )}
+            </Button>
+          </div>
+
+          {/* Releases Sync */}
+          <div className="flex items-center justify-between p-4 border border-border rounded-lg bg-background">
+            <div className="space-y-1">
+              <Label className="text-base">Sync / Flush Spotify Releases</Label>
+              <p className="text-xs text-muted-foreground max-w-sm">Manually trigger the Cloudflare Worker to fetch Emiway Bantai's latest albums & singles from Spotify Web API and sync them to Appwrite.</p>
+            </div>
+            <Button 
+              type="button" 
+              variant="outline" 
+              onClick={handleSyncReleases} 
+              disabled={syncingReleases || saving}
+              className="border-primary/50 text-primary hover:bg-primary hover:text-primary-foreground"
+            >
+              {syncingReleases ? (
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Syncing...</>
+              ) : (
+                "Trigger Sync"
+              )}
+            </Button>
           </div>
         </div>
 

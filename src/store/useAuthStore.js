@@ -115,5 +115,9 @@ export const useAuthStore = create((set, get) => ({
     set({ user: null, profile: null, isLoading: false, sessionChecked: true });
   },
 
-  setProfile: (profile) => set({ profile }),
+  setProfile: (profile) => {
+    const { user } = get();
+    writeCache(user, profile);
+    set({ profile });
+  },
 }));

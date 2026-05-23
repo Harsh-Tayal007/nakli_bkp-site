@@ -1,240 +1,225 @@
-import { useState, useEffect } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { useAuthStore } from "@/store/useAuthStore";
-import { Button } from "@/components/ui/button";
 import { 
-  LayoutDashboard, 
-  LogOut, 
-  FileText, 
-  Users, 
-  Link as LinkIcon, 
-  Settings, 
-  UserCircle, 
-  HelpCircle, 
-  User, 
-  Menu, 
-  X, 
-  Lock 
+  ShieldAlert, LayoutDashboard, Database, 
+  Users, Settings, Image as ImageIcon,
+  Menu, X, Pin, PinOff, LogOut, Link2, CheckSquare, Trophy,
+  Palette, MessageSquare, Award, ArrowLeft, Megaphone
 } from "lucide-react";
-import { PageSpinner } from "@/components/ui/PageSpinner";
+import { useAuthStore } from "@/store/useAuthStore";
+import { useSidebar } from "@/context/SidebarContext";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/context/ToastContext";
 
-export function AdminLayout() {
-  const { user, profile, isLoading, logout } = useAuthStore();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+function AdminSidebarContent() {
+  const { 
+    isOpen, setIsOpen, isPinned, isMobile, 
+    toggleSidebar, togglePin, handleSidebarLeave 
+  } = useSidebar();
+  
+  const { user, profile, logout } = useAuthStore();
   const location = useLocation();
   const navigate = useNavigate();
+  const { showSuccess } = useToast();
+
+  const currentPath = location.pathname;
+  const expanded = isOpen || isPinned;
 
   const handleLogout = async () => {
     await logout();
-    navigate("/");
+    showSuccess("Logged out successfully");
+    navigate("/login");
   };
 
-  const isAdmin = profile?.role === "super_admin" || profile?.role === "admin" || profile?.role === "moderator";
-
-  const navItems = [
-    { name: "Dashboard", path: "/admin", icon: LayoutDashboard },
-    ...(isAdmin ? [
-      { name: "Proofs Archive", path: "/admin/proofs", icon: FileText },
-      { name: "Quiz Manager", path: "/admin/quizzes", icon: HelpCircle },
-      { name: "User Roles", path: "/admin/users", icon: Users },
-      { name: "Artist Hub", path: "/admin/artist", icon: UserCircle },
-      { name: "Community Links", path: "/admin/links", icon: LinkIcon },
-      { name: "Home Builder", path: "/admin/builder", icon: Settings },
-    ] : []),
-    { name: "Profile Settings", path: "/admin/settings", icon: User },
+  const adminLinks = [
+    { name: "Admin Home", path: "/admin", icon: ShieldAlert },
+    { name: "Verified Milestones", path: "/admin/milestones", icon: Database },
+    { name: "Quizzes", path: "/admin/quizzes", icon: CheckSquare },
+    { name: "Users", path: "/admin/users", icon: Users },
+    { name: "Artist Hub", path: "/admin/artist", icon: ImageIcon },
+    { name: "Fan Artworks", path: "/admin/artworks", icon: Palette },
+    { name: "Fan Wall", path: "/admin/wall", icon: MessageSquare },
+    { name: "Leaderboard", path: "/admin/leaderboard", icon: Trophy },
+    { name: "Concert Badges", path: "/admin/concerts", icon: Award },
+    { name: "Update Logs", path: "/admin/updates", icon: Megaphone },
+    { name: "Links", path: "/admin/links", icon: Link2 },
+    { name: "Home Builder", path: "/admin/builder", icon: Settings },
   ];
 
-  // Restrict Admin paths from non-admin users
-  const adminOnlyPaths = [
-    "/admin/proofs",
-    "/admin/quizzes",
-    "/admin/users",
-    "/admin/artist",
-    "/admin/links",
-    "/admin/builder"
-  ];
-  const isTryingToAccessAdminRoute = adminOnlyPaths.some(path => location.pathname.startsWith(path));
-
-  // Close mobile sidebar on route change
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMobileMenuOpen(false);
-  }, [location.pathname]);
-
-  if (isLoading) {
-    return <PageSpinner />;
-  }
-
-  // Render Sidebar Content (shared between mobile drawer and desktop side panel)
-  const renderSidebarContent = () => (
-    <div className="flex flex-col h-full bg-card text-card-foreground">
-      {/* Header Logo */}
-      <div className="h-16 flex items-center justify-between px-6 border-b border-border">
-        <Link to="/" className="text-xl font-heading font-bold text-primary flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full overflow-hidden border border-border">
-            <img src="/logo.png" alt="HailBantai Logo" className="w-full h-full object-cover" />
+  return (
+    <motion.aside
+      initial={false}
+      animate={{
+        width: expanded ? 272 : isMobile ? 0 : 68,
+        x: isMobile && !isOpen ? -288 : 0
+      }}
+      transition={{ type: "spring", stiffness: 320, damping: 32 }}
+      onMouseEnter={() => { if (!isMobile && !isPinned) setIsOpen(true); }}
+      onMouseLeave={handleSidebarLeave}
+      className="fixed inset-y-0 left-0 z-50 bg-card border-r border-border flex flex-col shadow-2xl md:shadow-none overflow-hidden whitespace-nowrap"
+    >
+      {/* Header */}
+      <div className="h-[68px] flex items-center shrink-0 px-4 border-b border-border gap-3">
+        <Link to="/" className="flex items-center gap-3 shrink-0" onClick={() => isMobile && toggleSidebar()}>
+          <div className="w-8 h-8 rounded-full overflow-hidden border border-border shrink-0 bg-muted">
+            <img src="/logo.png" alt="Logo" className="w-full h-full object-cover" />
           </div>
-          <span className="text-lg font-heading font-black text-foreground">
-            <span className="text-primary font-black">H</span>ail<span className="text-primary font-black">B</span>antai
-          </span>
-          {profile?.role && (
-            <span className="text-[9px] bg-primary/10 text-primary border border-primary/20 px-1 py-0.5 rounded font-bold uppercase">
-              {profile.role.replace("_", " ")}
-            </span>
-          )}
         </Link>
-        <button 
-          className="md:hidden p-1 rounded-md hover:bg-muted text-muted-foreground"
-          onClick={() => setMobileMenuOpen(false)}
+        <motion.div
+          animate={{ opacity: expanded ? 1 : 0, width: expanded ? "auto" : 0 }}
+          transition={{ duration: 0.15 }}
+          className="flex flex-col overflow-hidden flex-1 min-w-0"
         >
-          <X className="h-5 w-5" />
-        </button>
+          <span className="font-heading font-black text-base tracking-tight leading-none whitespace-nowrap">
+            <span className="text-primary">H</span>ail<span className="text-primary">B</span>antai
+          </span>
+          <span className="text-[9px] font-bold text-red-500 uppercase tracking-[0.15em] mt-0.5 whitespace-nowrap">
+            Admin Console
+          </span>
+        </motion.div>
+        
+        {/* Desktop Pin Button */}
+        {!isMobile && expanded && (
+          <button onClick={togglePin} className="text-muted-foreground hover:text-foreground">
+            {isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+          </button>
+        )}
+        {/* Mobile Close */}
+        {isMobile && (
+          <button onClick={toggleSidebar} className="text-muted-foreground hover:text-foreground">
+            <X className="h-5 w-5" />
+          </button>
+        )}
       </div>
 
-      {/* Nav Menu */}
-      <div className="flex-1 overflow-y-auto py-6 px-4 space-y-1">
-        {navItems.map((item) => {
-          const isActive = location.pathname === item.path;
+      {/* Navigation */}
+      <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar py-4 px-2 space-y-0.5">
+        {adminLinks.map(link => {
+          const active = currentPath === link.path;
           return (
             <Link
-              key={item.name}
-              to={item.path}
-              className={`flex items-center px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
-                isActive
-                  ? "bg-primary text-primary-foreground font-semibold shadow-lg shadow-primary/10"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              key={link.name}
+              to={link.path}
+              onClick={() => isMobile && toggleSidebar()}
+              className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm transition-all group ${
+                active 
+                  ? "bg-amber-500/10 text-amber-500 border border-amber-500/20 font-semibold shadow-sm" 
+                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
               }`}
+              title={!expanded ? link.name : undefined}
             >
-              <item.icon className="mr-3 h-5 w-5 shrink-0" />
-              {item.name}
+              <link.icon className={`h-4 w-4 shrink-0 transition-colors ${active ? "text-amber-500" : "text-muted-foreground group-hover:text-foreground"}`} />
+              <motion.span animate={{ opacity: expanded ? 1 : 0, width: expanded ? "auto" : 0 }} className="truncate">
+                {link.name}
+              </motion.span>
             </Link>
           );
         })}
       </div>
 
-      {/* Sidebar Footer with user info & logout */}
-      <div className="p-4 border-t border-border bg-muted/20">
-        <div className="flex items-center gap-3 mb-4 px-2">
-          <div className="w-10 h-10 rounded-xl overflow-hidden border border-border bg-muted shrink-0 flex items-center justify-center">
-            {profile?.avatar_url ? (
-              <img src={profile.avatar_url} alt="Profile Avatar" className="w-full h-full object-cover" />
-            ) : (
-              <span className="font-heading font-bold text-sm text-muted-foreground">
-                {user?.name?.[0]?.toUpperCase() || "U"}
-              </span>
-            )}
+      {/* User Footer */}
+      {user && (
+        <div className="p-3 border-t border-border shrink-0">
+          <div className={`flex items-center gap-3 px-2 py-2 rounded-xl transition-colors ${expanded ? "bg-muted/40" : ""}`}>
+            <div className="w-8 h-8 rounded-full overflow-hidden border border-border shrink-0 bg-muted flex items-center justify-center text-xs font-bold text-primary">
+              {profile?.avatar_url
+                ? <img src={profile.avatar_url} alt="" className="w-full h-full object-cover" />
+                : user?.name?.charAt(0).toUpperCase()
+              }
+            </div>
+            <motion.div
+              animate={{ opacity: expanded ? 1 : 0, width: expanded ? "auto" : 0 }}
+              transition={{ duration: 0.15 }}
+              className="flex-1 min-w-0 overflow-hidden"
+            >
+              <p className="font-semibold text-xs truncate">{profile?.username || user?.name}</p>
+              <p className="text-[10px] text-muted-foreground truncate">{user?.email}</p>
+            </motion.div>
           </div>
-          <div className="text-sm truncate min-w-0 flex-1">
-            <p className="font-bold text-foreground truncate">{user?.name}</p>
-            <p className="text-[11px] text-muted-foreground/60 truncate tracking-wide select-all">{user?.email}</p>
-          </div>
+
+          {/* Navigation Helpers */}
+          <motion.div animate={{ opacity: expanded ? 1 : 0, height: expanded ? "auto" : 0 }} className="overflow-hidden mt-2 space-y-1">
+            <Link
+              to="/dashboard"
+              className="flex items-center w-full px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-all"
+            >
+              <ArrowLeft className="mr-2.5 h-4 w-4 shrink-0" />
+              User Dashboard
+            </Link>
+            
+            <Link
+              to="/"
+              className="flex items-center w-full px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-all"
+            >
+              <ArrowLeft className="mr-2.5 h-4 w-4 shrink-0" />
+              Back to Site
+            </Link>
+
+            <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-red-500 hover:text-red-400 hover:bg-red-500/10 h-9 px-3 rounded-xl">
+              <LogOut className="mr-2.5 h-4 w-4 shrink-0" /> Sign Out
+            </Button>
+          </motion.div>
         </div>
-        
-        <Button 
-          variant="outline" 
-          className="w-full justify-start text-red-500 hover:text-red-600 hover:bg-red-500/10 border-red-500/20" 
-          onClick={handleLogout}
-        >
-          <LogOut className="mr-2 h-4 w-4 shrink-0" />
-          Sign Out
-        </Button>
-      </div>
-    </div>
+      )}
+    </motion.aside>
   );
+}
+
+export function AdminLayout() {
+  const { isMobile, isOpen, isPinned, toggleSidebar, handleEdgeHover } = useSidebar();
+  const sidebarWidth = isMobile ? 0 : (isPinned ? 272 : 68);
 
   return (
-    <div className="min-h-screen bg-background flex">
-      {/* ─── DESKTOP PERSISTENT SIDEBAR ─── */}
-      <aside className="w-64 border-r border-border hidden md:block shrink-0 h-screen sticky top-0">
-        {renderSidebarContent()}
-      </aside>
+    <div className="min-h-screen bg-background text-foreground flex overflow-hidden">
+      {/* Edge hover trigger for desktop */}
+      {!isMobile && !isPinned && (
+        <div 
+          className="fixed inset-y-0 left-0 w-2.5 z-40 bg-transparent hover:bg-primary/5 transition-colors cursor-e-resize"
+          onMouseEnter={handleEdgeHover}
+        />
+      )}
 
-      {/* ─── MOBILE DRAWER (ANIMATED) ─── */}
+      {/* Mobile Backdrop */}
       <AnimatePresence>
-        {mobileMenuOpen && (
-          <div className="fixed inset-0 z-50 flex md:hidden">
-            {/* Backdrop Overlay */}
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 0.5 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setMobileMenuOpen(false)}
-              className="fixed inset-0 bg-black/60 backdrop-blur-sm"
-            />
-            {/* Slide-out Sidebar Drawer */}
-            <motion.aside 
-              initial={{ x: "-100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "-100%" }}
-              transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className="relative w-72 max-w-[80vw] h-full shadow-2xl z-50 shrink-0"
-            >
-              {renderSidebarContent()}
-            </motion.aside>
-          </div>
+        {isMobile && isOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={toggleSidebar}
+            className="fixed inset-0 z-40 bg-background/80 backdrop-blur-sm"
+          />
         )}
       </AnimatePresence>
 
-      {/* ─── MAIN PANEL ─── */}
-      <main className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
-        {/* Mobile Header Bar */}
-        <header className="h-16 border-b border-border flex items-center justify-between px-6 md:hidden shrink-0 bg-card">
-          <button 
-            onClick={() => setMobileMenuOpen(true)}
-            className="p-2 -ml-2 rounded-md hover:bg-muted text-foreground"
-          >
-            <Menu className="h-6 w-6" />
-          </button>
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-full overflow-hidden border border-border">
-              <img src="/logo.png" alt="HailBantai Logo" className="w-full h-full object-cover" />
-            </div>
-            <span className="font-heading font-black text-foreground text-sm">
-              <span className="text-primary font-black">H</span>ail<span className="text-primary font-black">B</span>antai
-            </span>
-          </div>
-          <div className="w-6" /> {/* spacer */}
-        </header>
+      <AdminSidebarContent />
 
-        {/* Content Body Container */}
-        <div className="flex-1 overflow-y-auto p-6 md:p-10">
-          <AnimatePresence mode="wait">
-            {isTryingToAccessAdminRoute && !isAdmin ? (
-              <motion.div 
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="max-w-md mx-auto my-12 text-center bg-card border border-border p-8 rounded-3xl space-y-6 shadow-xl"
-              >
-                <div className="w-16 h-16 bg-red-500/10 border border-red-500/30 rounded-2xl flex items-center justify-center mx-auto text-red-500">
-                  <Lock className="h-8 w-8" />
-                </div>
-                <div className="space-y-2">
-                  <h2 className="text-2xl font-black font-heading">Access Denied</h2>
-                  <p className="text-muted-foreground text-sm">
-                    This section requires Admin or Moderator privileges. Your current role is <span className="text-primary font-bold">{profile?.role || "user"}</span>.
-                  </p>
-                </div>
-                <Button onClick={() => navigate("/admin/settings")} className="w-full">
-                  Go to Profile Settings
-                </Button>
-              </motion.div>
-            ) : (
-              <motion.div
-                key={location.pathname}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-                className="h-full"
-              >
-                <Outlet />
-              </motion.div>
-            )}
-          </AnimatePresence>
+      {/* Main Content Area */}
+      <motion.main 
+        initial={false}
+        animate={{ 
+          marginLeft: sidebarWidth
+        }}
+        transition={{ type: "spring", stiffness: 320, damping: 32 }}
+        className="flex-1 flex flex-col min-h-screen overflow-hidden"
+      >
+        {/* Mobile Header */}
+        {isMobile && (
+          <header className="h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center px-4 shrink-0 sticky top-0 z-30">
+            <button onClick={toggleSidebar} className="p-2 -ml-2 text-foreground">
+              <Menu className="h-6 w-6" />
+            </button>
+            <span className="font-heading font-black text-xl ml-2">Admin Console</span>
+          </header>
+        )}
+
+        {/* Page Content */}
+        <div className="flex-1 overflow-y-auto p-4 md:p-8 scrollbar-hide">
+          <div className="max-w-6xl mx-auto">
+            <Outlet />
+          </div>
         </div>
-      </main>
+      </motion.main>
     </div>
   );
 }
