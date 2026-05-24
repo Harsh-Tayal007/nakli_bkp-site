@@ -133,6 +133,30 @@ async function setup() {
     }
   }
 
+  // 6. Homepage Config collection setup
+  const HOMEPAGE_COLL = "homepage_config";
+  console.log(`\nCreating ${HOMEPAGE_COLL} collection...`);
+  try {
+    await databases.createCollection(DB_ID, HOMEPAGE_COLL, "Homepage Config", [
+      `read("any")`,
+      `create("users")`,
+      `update("users")`,
+      `delete("users")`,
+    ]);
+    console.log(`✅ Created collection: Homepage Config (${HOMEPAGE_COLL})`);
+  } catch (err) {
+    if (err.code === 409) console.log(`⚠️ Collection ${HOMEPAGE_COLL} already exists.`);
+    else console.error(`❌ Failed to create collection:`, err.message);
+  }
+
+  try {
+    await databases.createStringAttribute(DB_ID, HOMEPAGE_COLL, "config", 9999, true);
+    console.log("✅ Created attribute: config");
+  } catch (err) {
+    if (err.code === 409) console.log("⚠️ Attribute config already exists.");
+    else console.error("❌ Failed to create attribute config:", err.message);
+  }
+
   console.log("\nSetup complete! Note: You might need to wait 1-2 minutes for Appwrite to apply the new attributes.");
 }
 

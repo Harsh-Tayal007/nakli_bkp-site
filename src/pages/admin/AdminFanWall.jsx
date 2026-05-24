@@ -5,11 +5,10 @@ import { Query } from "appwrite";
 import { useQuery } from "@/hooks/useQuery";
 import { cacheKey, clearCache, setCache } from "@/lib/queryCache";
 import { useToast } from "@/context/ToastContext";
-import { motion } from "framer-motion";
-import { Button } from "@/components/ui/button";
+import { motion, AnimatePresence } from "framer-motion";
 import { 
   Check, X, Trash2, ShieldAlert, Clock, Pin, PinOff,
-  User, MessageSquare, Loader2, Sparkles, CheckCircle2
+  User, MessageSquare, Loader2, CheckCircle2
 } from "lucide-react";
 import { awardXP } from "@/lib/xp";
 
@@ -21,6 +20,7 @@ export function AdminFanWall() {
   const [updatingId, setUpdatingId] = useState(null);
   const [pinningId, setPinningId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [filter, setFilter] = useState("all"); // 'all', 'pending', 'approved', 'pinned'
 
   // Fetch ALL fan wall posts
@@ -106,7 +106,6 @@ export function AdminFanWall() {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("Are you sure you want to permanently delete this message?")) return;
     setDeletingId(id);
 
     // Optimistic UI cache update
@@ -134,29 +133,59 @@ export function AdminFanWall() {
   };
 
   return (
-    <div className="space-y-8">
+    <div style={{ maxWidth: "1000px", marginLeft: "auto", marginRight: "auto", display: "flex", flexDirection: "column", gap: "24px", paddingBottom: "40px" }}>
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 border-b border-border pb-6">
-        <div>
-          <h1 className="text-3xl font-heading font-black tracking-tight flex items-center gap-3">
-            <ShieldAlert className="h-8 w-8 text-primary animate-pulse" /> Moderate Fan Wall
+      <div style={{ display: "flex", flexDirection: "column", mdDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", borderBottom: "1px solid rgba(255,255,255,0.07)", paddingBottom: "24px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <h1 style={{
+            fontFamily: "'Instrument Serif', serif",
+            fontStyle: "italic",
+            fontSize: "36px",
+            fontWeight: 400,
+            color: "#fff",
+            margin: 0,
+            lineHeight: 1.1,
+            display: "flex",
+            alignItems: "center",
+            gap: "10px"
+          }}>
+            <ShieldAlert style={{ height: "30px", width: "30px", color: "#E8B84B" }} /> Moderate Fan Wall
           </h1>
-          <p className="text-muted-foreground text-sm mt-1">
+          <p style={{ margin: 0, fontSize: "14px", color: "rgba(255,255,255,0.45)" }}>
             Review and moderate fan messages on the Fan Wall. Promote, pin, or reject posts to maintain high quality.
           </p>
         </div>
 
         {/* Filters */}
-        <div className="flex gap-2 bg-card border border-border p-1 rounded-xl shrink-0 self-start md:self-auto">
+        <div 
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+            padding: "4px",
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.07)",
+            borderRadius: "12px",
+            alignSelf: "flex-start"
+          }}
+        >
           {["all", "pending", "approved", "pinned"].map(tab => (
             <button
               key={tab}
               onClick={() => setFilter(tab)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${
-                filter === tab
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
+              style={{
+                padding: "6px 14px",
+                borderRadius: "8px",
+                fontSize: "12px",
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+                border: "none",
+                cursor: "pointer",
+                transition: "all 0.15s",
+                background: filter === tab ? "#E8B84B" : "transparent",
+                color: filter === tab ? "#111113" : "rgba(255, 255, 255, 0.45)"
+              }}
             >
               {tab}
             </button>
@@ -166,151 +195,353 @@ export function AdminFanWall() {
 
       {/* List */}
       {loading && posts.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-32 space-y-4">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">Loading wall posts...</p>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "100px 0", gap: "12px" }}>
+          <Loader2 style={{ height: "24px", width: "24px", color: "#E8B84B", animation: "spin 1s linear infinite" }} />
+          <p style={{ fontSize: "12px", color: "rgba(255,255,255,0.45)", fontFamily: "'DM Mono', monospace" }}>Loading wall posts...</p>
         </div>
       ) : filteredPosts.length === 0 ? (
-        <div className="py-20 text-center bg-card border border-border rounded-2xl p-8 space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mx-auto text-muted-foreground">
-            <MessageSquare className="h-8 w-8" />
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "80px 0", gap: "16px", background: "rgba(255,255,255,0.01)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "16px" }}>
+          <div style={{ width: "56px", height: "56px", borderRadius: "16px", background: "rgba(255,255,255,0.02)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <MessageSquare style={{ height: "24px", width: "24px", color: "rgba(255,255,255,0.25)" }} />
           </div>
-          <h2 className="text-xl font-bold">No posts found</h2>
-          <p className="text-muted-foreground text-sm max-w-xs mx-auto">
-            {filter === "all" 
-              ? "There are no fan wall posts written yet." 
-              : `There are no wall posts currently matching the "${filter}" filter.`}
-          </p>
+          <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: "4px" }}>
+            <p style={{ margin: 0, fontWeight: 600, fontSize: "14px", color: "#fff" }}>No posts found</p>
+            <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.35)", maxWidth: "260px" }}>
+              {filter === "all" 
+                ? "There are no fan wall posts written yet." 
+                : `There are no wall posts currently matching the "${filter}" filter.`}
+            </p>
+          </div>
         </div>
       ) : (
-        <div className="grid gap-6 md:grid-cols-2">
+        <div 
+          style={{
+            display: "grid",
+            gap: "20px",
+            gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))"
+          }}
+        >
           {filteredPosts.map((post) => {
             const isUpdating = updatingId === post.$id;
             const isPinning = pinningId === post.$id;
             const isDeleting = deletingId === post.$id;
+            const isBusy = isUpdating || isPinning || isDeleting;
 
             return (
               <motion.div
                 key={post.$id}
                 layout
-                className={`p-6 rounded-2xl bg-card border transition-all duration-300 flex flex-col justify-between ${
-                  post.is_pinned
-                    ? "border-amber-500/40 bg-gradient-to-b from-card to-amber-950/5 shadow-md shadow-amber-500/5"
-                    : "border-border hover:border-primary/20"
-                }`}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  padding: "20px",
+                  borderRadius: "10px",
+                  border: post.is_pinned ? "1px solid rgba(232, 184, 75, 0.3)" : "1px solid rgba(255, 255, 255, 0.07)",
+                  borderLeft: "3px solid #E8B84B",
+                  background: post.is_pinned 
+                    ? "linear-gradient(to bottom, rgba(255,255,255,0.025), rgba(232,184,75,0.01))" 
+                    : "rgba(255, 255, 255, 0.025)",
+                  boxShadow: post.is_pinned ? "0 8px 32px rgba(232,184,75,0.03)" : "none"
+                }}
               >
                 <div>
                   {/* Info Header */}
-                  <div className="flex items-center justify-between gap-4 mb-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full overflow-hidden border border-border shrink-0 bg-muted flex items-center justify-center">
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "16px", marginBottom: "16px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                      <div 
+                        style={{
+                          width: "36px",
+                          height: "36px",
+                          borderRadius: "50%",
+                          overflow: "hidden",
+                          border: "1px solid rgba(255,255,255,0.1)",
+                          flexShrink: 0,
+                          background: "rgba(255,255,255,0.03)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center"
+                        }}
+                      >
                         {post.avatar_url ? (
-                          <img src={post.avatar_url} alt="" className="w-full h-full object-cover" />
+                          <img src={post.avatar_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                         ) : (
-                          <User className="h-5 w-5 text-muted-foreground" />
+                          <User style={{ height: "16px", width: "16px", color: "rgba(255,255,255,0.4)" }} />
                         )}
                       </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
+                      <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
                           <Link 
                             to={`/profile/${post.username}`} 
-                            className="font-bold text-sm truncate hover:text-primary transition-colors underline"
+                            style={{
+                              fontWeight: "bold",
+                              fontSize: "13px",
+                              color: "#fff",
+                              textDecoration: "underline",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap"
+                            }}
                           >
                             {post.username}
                           </Link>
-                          <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                          <CheckCircle2 style={{ height: "14px", width: "14px", color: "#E8B84B", flexShrink: 0 }} />
                         </div>
-                        <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-                          <Clock className="h-3 w-3" /> {new Date(post.created_at).toLocaleString()}
+                        <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.3)", display: "flex", alignItems: "center", gap: "4px", marginTop: "2px" }}>
+                          <Clock style={{ height: "10px", width: "10px" }} /> {new Date(post.created_at).toLocaleString()}
                         </span>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
                       {/* Pinned Badge */}
                       {post.is_pinned && (
-                        <span className="text-[9px] bg-amber-500/10 border border-amber-500/30 text-amber-500 font-black uppercase px-2 py-0.5 rounded-full tracking-wider">
+                        <span 
+                          style={{
+                            fontSize: "9px",
+                            fontFamily: "'DM Mono', monospace",
+                            fontWeight: "bold",
+                            textTransform: "uppercase",
+                            letterSpacing: "0.05em",
+                            padding: "2px 8px",
+                            borderRadius: "20px",
+                            background: "rgba(232,184,75,0.1)",
+                            border: "1px solid rgba(232,184,75,0.25)",
+                            color: "#E8B84B"
+                          }}
+                        >
                           Pinned
                         </span>
                       )}
 
                       {/* Approval Badge */}
-                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full border tracking-wider ${
-                        post.is_approved
-                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-500"
-                          : "bg-amber-500/10 border-amber-500/30 text-amber-500"
-                      }`}>
+                      <span 
+                        style={{
+                          fontSize: "9px",
+                          fontFamily: "'DM Mono', monospace",
+                          fontWeight: "bold",
+                          textTransform: "uppercase",
+                          letterSpacing: "0.05em",
+                          padding: "2px 8px",
+                          borderRadius: "20px",
+                          border: post.is_approved ? "1px solid rgba(16,185,129,0.2)" : "1px solid rgba(232,184,75,0.2)",
+                          background: post.is_approved ? "rgba(16,185,129,0.08)" : "rgba(232,184,75,0.08)",
+                          color: post.is_approved ? "#10B981" : "#E8B84B"
+                        }}
+                      >
                         {post.is_approved ? "Approved" : "Pending"}
                       </span>
                     </div>
                   </div>
 
                   {/* Message body */}
-                  <p className="text-foreground text-sm leading-relaxed mb-6 italic font-medium break-words">
+                  <p style={{ margin: "0 0 24px", fontSize: "14px", color: "#fff", lineHeight: "1.6", fontStyle: "italic", fontWeight: 500, breakWords: "break-all" }}>
                     "{post.message}"
                   </p>
                 </div>
 
                 {/* Footer Controls */}
-                <div className="flex items-center justify-between gap-3 pt-3 border-t border-border/60">
-                  <div className="flex gap-2">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", paddingTop: "12px", borderTop: "1px solid rgba(255,255,255,0.05)" }}>
+                  <div style={{ display: "flex", gap: "8px" }}>
                     {/* Approve / Reject */}
                     {post.is_approved ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
+                      <button
                         onClick={() => handleApproveUpdate(post.$id, false)}
-                        disabled={isUpdating || isPinning || isDeleting}
-                        className="border-amber-500/20 text-amber-500 hover:bg-amber-500/10 font-bold"
+                        disabled={isBusy}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "6px 12px",
+                          borderRadius: "8px",
+                          background: "rgba(232,184,75,0.08)",
+                          border: "1px solid rgba(232,184,75,0.2)",
+                          color: "#E8B84B",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          transition: "all 0.15s ease",
+                          opacity: isBusy ? 0.5 : 1
+                        }}
+                        onMouseEnter={(e) => { if (!isBusy) e.currentTarget.style.background = "rgba(232,184,75,0.15)"; }}
+                        onMouseLeave={(e) => { if (!isBusy) e.currentTarget.style.background = "rgba(232,184,75,0.08)"; }}
                       >
-                        {isUpdating ? <Loader2 className="h-4 w-4 animate-spin" /> : <><X className="mr-1.5 h-4 w-4" /> Reject</>}
-                      </Button>
+                        {isUpdating ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <><X style={{ height: "14px", width: "14px" }} /> Reject</>}
+                      </button>
                     ) : (
-                      <Button
-                        size="sm"
+                      <button
                         onClick={() => handleApproveUpdate(post.$id, true)}
-                        disabled={isUpdating || isPinning || isDeleting}
-                        className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+                        disabled={isBusy}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "6px 12px",
+                          borderRadius: "8px",
+                          background: "#10B981",
+                          border: "none",
+                          color: "#fff",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          transition: "all 0.15s ease",
+                          opacity: isBusy ? 0.5 : 1
+                        }}
+                        onMouseEnter={(e) => { if (!isBusy) e.currentTarget.style.background = "#059669"; }}
+                        onMouseLeave={(e) => { if (!isBusy) e.currentTarget.style.background = "#10B981"; }}
                       >
-                        {isUpdating ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Check className="mr-1.5 h-4 w-4" /> Approve</>}
-                      </Button>
+                        {isUpdating ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <><Check style={{ height: "14px", width: "14px" }} /> Approve</>}
+                      </button>
                     )}
 
                     {/* Pin Toggle */}
                     {post.is_approved && (
                       post.is_pinned ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
+                        <button
                           onClick={() => handlePinToggle(post.$id, false)}
-                          disabled={isUpdating || isPinning || isDeleting}
-                          className="border-amber-500/20 text-amber-500 hover:bg-amber-500/10 font-bold"
+                          disabled={isBusy}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "6px 12px",
+                            borderRadius: "8px",
+                            background: "rgba(232,184,75,0.08)",
+                            border: "1px solid rgba(232,184,75,0.2)",
+                            color: "#E8B84B",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            transition: "all 0.15s ease",
+                            opacity: isBusy ? 0.5 : 1
+                          }}
+                          onMouseEnter={(e) => { if (!isBusy) e.currentTarget.style.background = "rgba(232,184,75,0.15)"; }}
+                          onMouseLeave={(e) => { if (!isBusy) e.currentTarget.style.background = "rgba(232,184,75,0.08)"; }}
                         >
-                          {isPinning ? <Loader2 className="h-4 w-4 animate-spin" /> : <><PinOff className="mr-1.5 h-4 w-4" /> Unpin</>}
-                        </Button>
+                          {isPinning ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <><PinOff style={{ height: "14px", width: "14px" }} /> Unpin</>}
+                        </button>
                       ) : (
-                        <Button
-                          size="sm"
-                          variant="outline"
+                        <button
                           onClick={() => handlePinToggle(post.$id, true)}
-                          disabled={isUpdating || isPinning || isDeleting}
-                          className="border-primary/20 text-primary hover:bg-primary/10 font-bold"
+                          disabled={isBusy}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "6px 12px",
+                            borderRadius: "8px",
+                            background: "transparent",
+                            border: "1px solid rgba(232,184,75,0.2)",
+                            color: "#E8B84B",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            transition: "all 0.15s ease",
+                            opacity: isBusy ? 0.5 : 1
+                          }}
+                          onMouseEnter={(e) => { if (!isBusy) e.currentTarget.style.background = "rgba(232,184,75,0.05)"; }}
+                          onMouseLeave={(e) => { if (!isBusy) e.currentTarget.style.background = "transparent"; }}
                         >
-                          {isPinning ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Pin className="mr-1.5 h-4 w-4" /> Pin</>}
-                        </Button>
+                          {isPinning ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <><Pin style={{ height: "14px", width: "14px" }} /> Pin</>}
+                        </button>
                       )
                     )}
                   </div>
 
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => handleDelete(post.$id)}
-                    disabled={isUpdating || isPinning || isDeleting}
-                    className="text-muted-foreground hover:text-red-500 hover:bg-red-500/10 shrink-0"
-                  >
-                    {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                  </Button>
+                  <div style={{ position: "relative" }}>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(post.$id)}
+                      disabled={isBusy}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        cursor: "pointer",
+                        color: "rgba(255, 255, 255, 0.45)",
+                        padding: "6px",
+                        borderRadius: "8px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        transition: "all 0.15s ease",
+                        flexShrink: 0
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.color = "#ef4444";
+                        e.currentTarget.style.background = "rgba(239,68,68,0.05)";
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.color = "rgba(255, 255, 255, 0.45)";
+                        e.currentTarget.style.background = "transparent";
+                      }}
+                    >
+                      {isDeleting ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <Trash2 style={{ height: "14px", width: "14px" }} />}
+                    </button>
+
+                    <AnimatePresence>
+                      {confirmDeleteId === post.$id && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.92, y: -6 }}
+                          animate={{ opacity: 1, scale: 1, y: 0 }}
+                          exit={{ opacity: 0, scale: 0.92, y: -6 }}
+                          transition={{ duration: 0.12 }}
+                          style={{
+                            position: "absolute",
+                            bottom: "calc(100% + 8px)",
+                            right: 0,
+                            zIndex: 100,
+                            background: "#151518",
+                            border: "1px solid rgba(239,68,68,0.25)",
+                            borderRadius: "8px",
+                            padding: "12px",
+                            width: "200px",
+                            boxShadow: "0 8px 30px rgba(0,0,0,0.6)",
+                            textAlign: "left"
+                          }}
+                        >
+                          <p style={{ margin: "0 0 10px", fontSize: "11px", color: "rgba(255,255,255,0.7)", lineHeight: "1.4", fontFamily: "'Inter', sans-serif" }}>
+                            Permanently delete this wall post?
+                          </p>
+                          <div style={{ display: "flex", gap: "6px" }}>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); }}
+                              style={{
+                                flex: 1,
+                                padding: "5px 0",
+                                borderRadius: "6px",
+                                background: "transparent",
+                                border: "1px solid rgba(255,255,255,0.1)",
+                                color: "rgba(255,255,255,0.6)",
+                                fontSize: "11px",
+                                fontWeight: 500,
+                                cursor: "pointer"
+                              }}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); handleDelete(post.$id); }}
+                              style={{
+                                flex: 1,
+                                padding: "5px 0",
+                                borderRadius: "6px",
+                                background: "rgba(239,68,68,0.12)",
+                                border: "1px solid rgba(239,68,68,0.3)",
+                                color: "#f47373",
+                                fontSize: "11px",
+                                fontWeight: 600,
+                                cursor: "pointer"
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
                 </div>
               </motion.div>
             );

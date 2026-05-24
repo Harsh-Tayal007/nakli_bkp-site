@@ -1,36 +1,14 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { databases, ID } from "@/lib/appwrite";
 import { motion, AnimatePresence } from "framer-motion";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Plus, Search, Image as ImageIcon, Trash2,
-  Loader2, Edit2, X, Hash,
-} from "lucide-react";
 import { useToast } from "@/context/ToastContext";
 import { clearCache } from "@/lib/queryCache";
-
-// lucide-react doesn't export Youtube - use inline SVG
-function YoutubeIcon({ className }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-      <path d="M23.498 6.163a3.003 3.003 0 0 0-2.11-2.11C19.518 3.545 12 3.545 12 3.545s-7.518 0-9.388.508a3.003 3.003 0 0 0-2.11 2.11C0 8.033 0 12 0 12s0 3.967.502 5.837a3.003 3.003 0 0 0 2.11 2.11c1.87.508 9.388.508 9.388.508s7.518 0 9.388-.508a3.003 3.003 0 0 0 2.11-2.11C24 15.967 24 12 24 12s0-3.967-.502-5.837zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
-    </svg>
-  );
-}
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_PROOFS || "proofs";
 
-function generateSlug(title) {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .trim()
-    .replace(/\s+/g, "-")
-    .substring(0, 100);
-}
+const GOLD = "#E8B84B";
+const GOLD_DIM = "rgba(232,184,75,0.12)";
 
 const CATEGORIES = [
   { id: "general", label: "General" },
@@ -42,383 +20,426 @@ const CATEGORIES = [
   { id: "milestones", label: "Milestones" },
 ];
 
-const EMPTY_FORM = {
-  title: "", description: "", tags: "", youtubeIds: "", status: "published", category_id: "general",
-};
+const STATUSES = [
+  { id: "published", label: "Published", color: "#86EFAC", bg: "rgba(134,239,172,0.1)", border: "rgba(134,239,172,0.25)" },
+  { id: "draft", label: "Draft", color: "#E8B84B", bg: "rgba(232,184,75,0.1)", border: "rgba(232,184,75,0.25)" },
+  { id: "pending_review", label: "Pending", color: "#7DD3FC", bg: "rgba(125,211,252,0.1)", border: "rgba(125,211,252,0.25)" },
+];
 
+const EMPTY_FORM = { title: "", description: "", tags: "", youtubeIds: "", status: "published", category_id: "general" };
+
+function generateSlug(t) {
+  return t.toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-").substring(0, 100);
+}
+
+/* ── Font injection ── */
+function useFonts() {
+  useEffect(() => {
+    if (!document.getElementById("proofs-fonts")) {
+      const l = document.createElement("link");
+      l.id = "proofs-fonts";
+      l.rel = "stylesheet";
+      l.href = "https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap";
+      document.head.appendChild(l);
+    }
+  }, []);
+}
+
+/* ── Spinner ── */
+function Spinner({ size = 14, color = GOLD }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={{ animation: "pf-spin 0.75s linear infinite", flexShrink: 0 }}>
+      <style>{`@keyframes pf-spin{to{transform:rotate(360deg)}}`}</style>
+      <circle cx="12" cy="12" r="9" stroke={color} strokeWidth="2.5" strokeDasharray="28 14" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/* ── Status badge ── */
+function StatusBadge({ status }) {
+  const s = STATUSES.find(x => x.id === status) || STATUSES[0];
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "2px 9px", borderRadius: 20, background: s.bg, border: `1px solid ${s.border}`, fontSize: 10, fontFamily: "'DM Mono', monospace", letterSpacing: "0.06em", color: s.color, whiteSpace: "nowrap" }}>
+      <span style={{ width: 4, height: 4, borderRadius: "50%", background: s.color }} />
+      {s.label}
+    </span>
+  );
+}
+
+/* ── Category chip ── */
+function CatChip({ label }) {
+  return (
+    <span style={{ display: "inline-flex", padding: "2px 8px", borderRadius: 20, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", fontSize: 10, fontFamily: "'DM Mono', monospace", color: "rgba(255,255,255,0.4)", letterSpacing: "0.04em" }}>{label}</span>
+  );
+}
+
+/* ── Input ── */
+const inputBase = { width: "100%", boxSizing: "border-box", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "9px 12px", color: "#fff", fontSize: 13, fontFamily: "'Inter', sans-serif", outline: "none", transition: "border-color 0.15s" };
+
+function FInput({ value, onChange, placeholder, required, type = "text", style: extra }) {
+  const [f, setF] = useState(false);
+  return <input type={type} value={value} onChange={onChange} placeholder={placeholder} required={required} onFocus={() => setF(true)} onBlur={() => setF(false)} style={{ ...inputBase, borderColor: f ? GOLD : "rgba(255,255,255,0.1)", ...extra }} />;
+}
+
+function FTextarea({ value, onChange, placeholder }) {
+  const [f, setF] = useState(false);
+  return <textarea value={value} onChange={onChange} placeholder={placeholder} onFocus={() => setF(true)} onBlur={() => setF(false)} style={{ ...inputBase, minHeight: 88, resize: "vertical", lineHeight: 1.6, borderColor: f ? GOLD : "rgba(255,255,255,0.1)" }} />;
+}
+
+/* ── Custom dropdown ── */
+function Dropdown({ value, options, onChange, disabled }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef();
+  const current = options.find(o => o.id === value) || options[0];
+  useEffect(() => {
+    const fn = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", fn);
+    return () => document.removeEventListener("mousedown", fn);
+  }, []);
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <div onClick={() => !disabled && setOpen(p => !p)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "9px 12px", borderRadius: 8, cursor: disabled ? "not-allowed" : "pointer", background: "rgba(255,255,255,0.05)", border: `1px solid ${open ? GOLD : "rgba(255,255,255,0.1)"}`, color: "rgba(255,255,255,0.75)", fontSize: 13, fontFamily: "'Inter', sans-serif", transition: "border-color 0.15s", userSelect: "none", opacity: disabled ? 0.5 : 1 }}>
+        <span>{current.label}</span>
+        <svg width="8" height="5" viewBox="0 0 8 5" fill="none" style={{ transition: "transform 0.15s", transform: open ? "rotate(180deg)" : "none", opacity: 0.4, flexShrink: 0 }}>
+          <path d="M1 1l3 3 3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
+      <AnimatePresence>
+        {open && (
+          <motion.div initial={{ opacity: 0, y: -4, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4, scale: 0.97 }} transition={{ duration: 0.1 }}
+            style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, right: 0, zIndex: 300, background: "#18181b", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, boxShadow: "0 12px 40px rgba(0,0,0,0.7)", padding: 4, minWidth: "100%" }}>
+            {options.map(o => (
+              <div key={o.id} onClick={() => { onChange(o.id); setOpen(false); }}
+                style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderRadius: 7, cursor: "pointer", background: o.id === value ? "rgba(255,255,255,0.06)" : "transparent", color: "rgba(255,255,255,0.7)", fontSize: 13 }}
+                onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.07)"}
+                onMouseLeave={e => e.currentTarget.style.background = o.id === value ? "rgba(255,255,255,0.06)" : "transparent"}>
+                <span>{o.label}</span>
+                {o.id === value && <span style={{ color: GOLD, fontSize: 11 }}>✓</span>}
+              </div>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/* ── Field wrapper ── */
+function Field({ label, children }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <span style={{ fontSize: 11, fontWeight: 500, color: "rgba(255,255,255,0.4)", letterSpacing: "0.05em", textTransform: "uppercase" }}>{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/* ── Confirm popover ── */
+function ConfirmPopover({ message, onConfirm, onCancel }) {
+  const ref = useRef();
+  useEffect(() => {
+    const fn = e => { if (ref.current && !ref.current.contains(e.target)) onCancel(); };
+    document.addEventListener("mousedown", fn);
+    return () => document.removeEventListener("mousedown", fn);
+  }, [onCancel]);
+  return (
+    <motion.div ref={ref} initial={{ opacity: 0, scale: 0.93, y: -4 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.93, y: -4 }} transition={{ duration: 0.11 }}
+      style={{ position: "absolute", right: 0, top: "calc(100% + 8px)", zIndex: 400, background: "#18181b", border: "1px solid rgba(220,60,60,0.3)", borderRadius: 10, padding: "13px 15px", width: 220, boxShadow: "0 10px 40px rgba(0,0,0,0.7)" }}>
+      <p style={{ margin: "0 0 10px", fontSize: 12, color: "rgba(255,255,255,0.5)", lineHeight: 1.5 }}>{message}</p>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button onClick={onCancel} style={{ flex: 1, padding: "6px 0", borderRadius: 7, cursor: "pointer", background: "transparent", border: "1px solid rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.45)", fontSize: 12 }}>Cancel</button>
+        <button onClick={onConfirm} style={{ flex: 1, padding: "6px 0", borderRadius: 7, cursor: "pointer", background: "rgba(220,60,60,0.15)", border: "1px solid rgba(220,60,60,0.3)", color: "#f47373", fontSize: 12, fontWeight: 600 }}>Delete</button>
+      </div>
+    </motion.div>
+  );
+}
+
+/* ── Proof row card ── */
+function ProofRow({ proof, onEdit, onDelete }) {
+  const [hovered, setHovered] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const cat = CATEGORIES.find(c => c.id === proof.category_id);
+
+  return (
+    <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.2 }}
+      onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+      style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 16px", borderBottom: "1px solid rgba(255,255,255,0.05)", background: hovered ? "rgba(255,255,255,0.02)" : "transparent", transition: "background 0.12s" }}>
+
+      {/* Thumbnail */}
+      <div style={{ width: 52, height: 52, borderRadius: 9, overflow: "hidden", flexShrink: 0, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {proof.image_urls?.length > 0
+          ? <img src={proof.image_urls[0]} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          : <span style={{ fontSize: 20, opacity: 0.2 }}>🖼</span>}
+      </div>
+
+      {/* Info */}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+          <span style={{ fontSize: 13, fontWeight: 600, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 300 }}>{proof.title}</span>
+          <StatusBadge status={proof.status} />
+          {cat && <CatChip label={cat.label} />}
+        </div>
+        {proof.description && <p style={{ margin: 0, fontSize: 12, color: "rgba(255,255,255,0.3)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 480 }}>{proof.description}</p>}
+        {Array.isArray(proof.tags) && proof.tags.length > 0 && (
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 5 }}>
+            {proof.tags.slice(0, 4).map(t => (
+              <span key={t} style={{ fontSize: 10, fontFamily: "'DM Mono', monospace", color: "rgba(255,255,255,0.25)", padding: "1px 7px", borderRadius: 20, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.07)" }}>#{t}</span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Actions */}
+      <div style={{ display: "flex", gap: 7, alignItems: "center", flexShrink: 0, opacity: hovered || confirmDelete ? 1 : 0.2, transition: "opacity 0.15s" }}>
+        <button onClick={() => onEdit(proof)} style={{ padding: "5px 12px", borderRadius: 7, cursor: "pointer", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.5)", fontSize: 11, fontFamily: "'DM Mono', monospace" }}>edit</button>
+        <div style={{ position: "relative" }}>
+          <button onClick={() => setConfirmDelete(true)} style={{ padding: "5px 12px", borderRadius: 7, cursor: "pointer", background: "rgba(220,60,60,0.07)", border: "1px solid rgba(220,60,60,0.15)", color: "#f47373", fontSize: 11, fontFamily: "'DM Mono', monospace" }}>del</button>
+          <AnimatePresence>
+            {confirmDelete && <ConfirmPopover message={`Delete "${proof.title}"? This cannot be undone.`} onConfirm={() => { setConfirmDelete(false); onDelete(proof); }} onCancel={() => setConfirmDelete(false)} />}
+          </AnimatePresence>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+/* ══════════════════════════════════════════
+   MAIN
+══════════════════════════════════════════ */
 export function Proofs() {
+  useFonts();
+  const { showSuccess, showError } = useToast();
+
   const [proofs, setProofs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [editingProof, setEditingProof] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("all");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const { showSuccess, showError } = useToast();
-
-  // Form state
   const [form, setForm] = useState(EMPTY_FORM);
   const [imageUrls, setImageUrls] = useState([]);
 
-  /* ─── Fetch all proofs ─── */
-  const fetchProofs = async () => {
-    try {
-      setLoading(true);
-      const res = await databases.listDocuments(DATABASE_ID, COLLECTION_ID);
-      setProofs(res.documents);
-    } catch (err) {
-      console.error("Failed to fetch proofs:", err);
-      showError("Failed to load proofs: " + err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchProofs();
+    (async () => {
+      try {
+        const res = await databases.listDocuments(DATABASE_ID, COLLECTION_ID);
+        setProofs(res.documents);
+      } catch (err) { showError("Failed to load proofs: " + err.message); }
+      finally { setLoading(false); }
+    })();
   }, []);
 
-  // (Removed showMessage definition)
-
-  /* ─── Image upload via Cloudflare Worker ─── */
   const handleImageUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const workerUrl = import.meta.env.VITE_WORKER_UPLOAD_URL;
-    if (!workerUrl) { alert("Cloudflare Worker URL is missing in .env"); return; }
-
+    if (!workerUrl) { showError("Cloudflare Worker URL is missing in .env"); return; }
     setUploading(true);
-    const formData = new FormData();
-    formData.append("file", file);
+    const fd = new FormData(); fd.append("file", file);
     try {
-      const res = await fetch(workerUrl, { method: "POST", body: formData });
+      const res = await fetch(workerUrl, { method: "POST", body: fd });
       const data = await res.json();
-      if (data.secure_url) {
-        setImageUrls(prev => [...prev, data.secure_url]);
-        showSuccess("Image uploaded successfully!");
-      } else {
-        throw new Error("No URL returned from Cloudinary");
-      }
-    } catch (err) {
-      console.error("Upload failed:", err);
-      showError("Image upload failed: " + err.message);
-    } finally {
-      setUploading(false);
-    }
+      if (data.secure_url) { setImageUrls(p => [...p, data.secure_url]); showSuccess("Image uploaded!"); }
+      else throw new Error("No URL returned");
+    } catch (err) { showError("Upload failed: " + err.message); }
+    finally { setUploading(false); }
   };
 
-  /* ─── Open edit form ─── */
   const handleEdit = (proof) => {
     setEditingProof(proof);
     setForm({
-      title: proof.title || "",
-      description: proof.description || "",
+      title: proof.title || "", description: proof.description || "",
       tags: Array.isArray(proof.tags) ? proof.tags.join(", ") : proof.tags || "",
       youtubeIds: Array.isArray(proof.youtube_ids) ? proof.youtube_ids.join(", ") : proof.youtube_ids || "",
-      status: proof.status || "published",
-      category_id: proof.category_id || "general",
+      status: proof.status || "published", category_id: proof.category_id || "general",
     });
     setImageUrls(Array.isArray(proof.image_urls) ? proof.image_urls : []);
     setIsCreating(true);
+    setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
   };
 
-  const resetForm = () => {
-    setIsCreating(false);
-    setEditingProof(null);
-    setForm(EMPTY_FORM);
-    setImageUrls([]);
-  };
+  const resetForm = () => { setIsCreating(false); setEditingProof(null); setForm(EMPTY_FORM); setImageUrls([]); };
 
-  /* ─── Submit (create or update) ─── */
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.title.trim()) { showError("Title is required."); return; }
-
-    const slug = generateSlug(form.title);
     const tagsArr = form.tags.split(",").map(t => t.trim()).filter(Boolean);
     const youtubeArr = form.youtubeIds.split(",").map(t => t.trim()).filter(Boolean);
-
-    const payload = {
-      title: form.title.trim(),
-      slug,
-      description: form.description.trim(),
-      image_urls: imageUrls,
-      youtube_ids: youtubeArr,
-      tags: tagsArr,
-      category_id: form.category_id || "general",
-      status: form.status,
-      is_featured: false,
-      created_at: editingProof ? editingProof.created_at : new Date().toISOString(),
-    };
-
+    const payload = { title: form.title.trim(), slug: generateSlug(form.title), description: form.description.trim(), image_urls: imageUrls, youtube_ids: youtubeArr, tags: tagsArr, category_id: form.category_id || "general", status: form.status, is_featured: false, created_at: editingProof ? editingProof.created_at : new Date().toISOString() };
     setSaving(true);
     try {
       if (editingProof) {
         const updated = await databases.updateDocument(DATABASE_ID, COLLECTION_ID, editingProof.$id, payload);
-        setProofs(prev => prev.map(p => p.$id === updated.$id ? updated : p));
-        showSuccess("Proof updated successfully!");
+        setProofs(p => p.map(x => x.$id === updated.$id ? updated : x));
+        showSuccess("Proof updated!");
       } else {
         const created = await databases.createDocument(DATABASE_ID, COLLECTION_ID, ID.unique(), payload);
-        setProofs(prev => [created, ...prev]);
-        showSuccess("Proof published successfully!");
+        setProofs(p => [created, ...p]);
+        showSuccess("Proof published!");
       }
-      // Bust public-facing caches so Archive/Home re-fetch on next visit
-      clearCache("archive");
-      clearCache("home");
-      clearCache("proof");
+      clearCache("archive"); clearCache("home"); clearCache("proof");
       resetForm();
-    } catch (err) {
-      console.error("Failed to save proof:", err);
-      showError("Failed to save proof: " + err.message);
-    } finally {
-      setSaving(false);
-    }
+    } catch (err) { showError("Failed to save: " + err.message); }
+    finally { setSaving(false); }
   };
 
-  /* ─── Delete ─── */
   const handleDelete = async (proof) => {
-    if (!confirm(`Delete "${proof.title}"? This cannot be undone.`)) return;
     try {
       await databases.deleteDocument(DATABASE_ID, COLLECTION_ID, proof.$id);
-      setProofs(prev => prev.filter(p => p.$id !== proof.$id));
-      // Bust public caches
-      clearCache("archive");
-      clearCache("home");
-      clearCache(`proof::${proof.$id}`);
+      setProofs(p => p.filter(x => x.$id !== proof.$id));
+      clearCache("archive"); clearCache("home"); clearCache(`proof::${proof.$id}`);
       showSuccess("Proof deleted.");
-    } catch (err) {
-      console.error("Failed to delete proof:", err);
-      showError("Failed to delete: " + err.message);
-    }
+    } catch (err) { showError("Failed to delete: " + err.message); }
   };
 
-  const filteredProofs = proofs.filter(p =>
-    p.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (Array.isArray(p.tags) && p.tags.some(t => t.toLowerCase().includes(searchQuery.toLowerCase())))
-  );
+  const filtered = proofs.filter(p => {
+    const q = searchQuery.toLowerCase();
+    const matchQ = !q || p.title?.toLowerCase().includes(q) || (Array.isArray(p.tags) && p.tags.some(t => t.toLowerCase().includes(q)));
+    const matchS = statusFilter === "all" || p.status === statusFilter;
+    return matchQ && matchS;
+  });
+
+  const statusFilterOptions = [{ id: "all", label: "All" }, ...STATUSES.map(s => ({ id: s.id, label: s.label }))];
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-heading mb-1">Manage Proofs</h1>
-          <p className="text-sm text-muted-foreground">{proofs.length} proof{proofs.length !== 1 ? "s" : ""} in archive</p>
-        </div>
-        <Button onClick={() => { resetForm(); setIsCreating(true); }}>
-          <Plus className="mr-2 h-4 w-4" /> Add Proof
-        </Button>
-      </div>
+    <div style={{ fontFamily: "'Inter', system-ui, sans-serif", color: "#fff", minHeight: "100vh", background: "linear-gradient(160deg, #0e0e10 0%, #111113 100%)", padding: "clamp(20px,4vw,40px) clamp(16px,4vw,32px)" }}>
+      <div style={{ maxWidth: 860, margin: "0 auto" }}>
 
-
-
-      {/* Create / Edit Form */}
-      <AnimatePresence>
-        {isCreating && (
-          <motion.div
-            key="form"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            className="bg-card p-6 rounded-2xl border border-border shadow-sm overflow-hidden"
-          >
-            <div className="flex justify-between items-center mb-5">
-              <h2 className="text-xl font-heading">{editingProof ? "Edit Proof" : "Create New Proof"}</h2>
-              <button onClick={resetForm} className="text-muted-foreground hover:text-foreground transition-colors">
-                <X className="h-5 w-5" />
-              </button>
+        {/* Header */}
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, marginBottom: 28, flexWrap: "wrap" }}>
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+              <div style={{ width: 8, height: 8, borderRadius: "50%", background: GOLD }} />
+              <h1 style={{ margin: 0, fontFamily: "'Instrument Serif', serif", fontSize: "clamp(22px,4vw,30px)", fontWeight: 400 }}>Manage Proofs</h1>
             </div>
+            <p style={{ margin: "0 0 0 18px", fontSize: 12, color: "rgba(255,255,255,0.3)", fontFamily: "'DM Mono', monospace" }}>{proofs.length} proof{proofs.length !== 1 ? "s" : ""} in archive</p>
+          </div>
+          <button
+            onClick={() => { resetForm(); setIsCreating(p => !p); }}
+            style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "9px 20px", borderRadius: 9, cursor: "pointer", background: isCreating ? GOLD_DIM : GOLD, border: `1.5px solid ${GOLD}`, color: isCreating ? GOLD : "#111", fontSize: 13, fontWeight: 600, transition: "all 0.15s" }}>
+            {isCreating ? "✕ Cancel" : "+ Add Proof"}
+          </button>
+        </div>
 
-            <form onSubmit={handleSubmit} className="space-y-5">
-              {/* Title, Category & Status */}
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div className="space-y-2 sm:col-span-1">
-                  <Label htmlFor="proof-title">Title *</Label>
-                  <Input
-                    id="proof-title"
-                    value={form.title}
-                    onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
-                    placeholder="e.g. Global Twitter Trend #1"
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="proof-category">Category</Label>
-                  <select
-                    id="proof-category"
-                    value={form.category_id}
-                    onChange={e => setForm(f => ({ ...f, category_id: e.target.value }))}
-                    className="flex h-9 w-full rounded-md border border-border bg-background px-3 py-1 text-sm outline-none focus:ring-2 focus:ring-primary"
-                  >
-                    {CATEGORIES.map(c => (
-                      <option key={c.id} value={c.id}>{c.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="proof-status">Status</Label>
-                  <select
-                    id="proof-status"
-                    value={form.status}
-                    onChange={e => setForm(f => ({ ...f, status: e.target.value }))}
-                    className="flex h-9 w-full rounded-md border border-border bg-background px-3 py-1 text-sm outline-none focus:ring-2 focus:ring-primary"
-                  >
-                    <option value="published">Published</option>
-                    <option value="draft">Draft</option>
-                    <option value="pending_review">Pending Review</option>
-                  </select>
-                </div>
+        {/* Create / Edit form */}
+        <AnimatePresence>
+          {isCreating && (
+            <motion.div key="form" initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.2 }}
+              style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.08)", borderLeft: `3px solid ${GOLD}`, borderRadius: 12, padding: "20px 22px", marginBottom: 20 }}>
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+                <span style={{ fontSize: 10, fontFamily: "'DM Mono', monospace", letterSpacing: "0.1em", color: GOLD, textTransform: "uppercase" }}>{editingProof ? "Edit Proof" : "New Proof"}</span>
+                <button onClick={resetForm} style={{ background: "none", border: "none", color: "rgba(255,255,255,0.3)", cursor: "pointer", fontSize: 20, lineHeight: 1, padding: 0 }}>×</button>
               </div>
 
-              {/* Description */}
-              <div className="space-y-2">
-                <Label htmlFor="proof-desc">Description</Label>
-                <textarea
-                  id="proof-desc"
-                  value={form.description}
-                  onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
-                  className="flex min-h-[90px] w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary placeholder:text-muted-foreground"
-                  placeholder="Details about this proof..."
-                />
-              </div>
-
-              {/* Tags & YouTube IDs */}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="proof-tags" className="flex items-center gap-1.5">
-                    <Hash className="h-3.5 w-3.5" /> Tags (comma-separated)
-                  </Label>
-                  <Input
-                    id="proof-tags"
-                    value={form.tags}
-                    onChange={e => setForm(f => ({ ...f, tags: e.target.value }))}
-                    placeholder="achievement, milestone, social media"
-                  />
+              <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                {/* Row 1: Title + Category + Status */}
+                <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 12 }}>
+                  <Field label="Title *">
+                    <FInput value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} placeholder="e.g. Global Twitter Trend #1" required />
+                  </Field>
+                  <Field label="Category">
+                    <Dropdown value={form.category_id} options={CATEGORIES.map(c => ({ id: c.id, label: c.label }))} onChange={v => setForm(f => ({ ...f, category_id: v }))} />
+                  </Field>
+                  <Field label="Status">
+                    <Dropdown value={form.status} options={STATUSES.map(s => ({ id: s.id, label: s.label }))} onChange={v => setForm(f => ({ ...f, status: v }))} />
+                  </Field>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="proof-yt" className="flex items-center gap-1.5">
-                    <YoutubeIcon className="h-3.5 w-3.5 text-red-500" /> YouTube IDs (comma-separated)
-                  </Label>
-                  <Input
-                    id="proof-yt"
-                    value={form.youtubeIds}
-                    onChange={e => setForm(f => ({ ...f, youtubeIds: e.target.value }))}
-                    placeholder="dQw4w9WgXcQ, abc123..."
-                  />
-                </div>
-              </div>
 
-              {/* Image Upload */}
-              <div className="space-y-3">
-                <Label>Media (Cloudinary)</Label>
-                <Button type="button" variant="outline" className="relative" disabled={uploading}>
-                  <input
-                    type="file"
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                    accept="image/*"
-                    onChange={handleImageUpload}
-                    disabled={uploading}
-                  />
-                  {uploading
-                    ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Uploading...</>
-                    : <><ImageIcon className="mr-2 h-4 w-4" /> Upload Image</>
-                  }
-                </Button>
-                {imageUrls.length > 0 && (
-                  <div className="flex gap-3 flex-wrap">
+                {/* Description */}
+                <Field label="Description">
+                  <FTextarea value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} placeholder="Details about this proof…" />
+                </Field>
+
+                {/* Tags + YouTube */}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <Field label="Tags (comma-separated)">
+                    <FInput value={form.tags} onChange={e => setForm(f => ({ ...f, tags: e.target.value }))} placeholder="achievement, milestone…" />
+                  </Field>
+                  <Field label="YouTube IDs (comma-separated)">
+                    <FInput value={form.youtubeIds} onChange={e => setForm(f => ({ ...f, youtubeIds: e.target.value }))} placeholder="dQw4w9WgXcQ, abc123…" />
+                  </Field>
+                </div>
+
+                {/* Image upload */}
+                <Field label="Media">
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                    <label style={{
+                      display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 16px",
+                      borderRadius: 8, cursor: uploading ? "not-allowed" : "pointer",
+                      background: "transparent", border: "1px dashed rgba(255,255,255,0.18)",
+                      color: "rgba(255,255,255,0.45)", fontSize: 12, transition: "all 0.15s",
+                    }}>
+                      <input type="file" accept="image/*" onChange={handleImageUpload} disabled={uploading} style={{ display: "none" }} />
+                      {uploading ? <><Spinner size={12} /> uploading…</> : "🖼 upload image"}
+                    </label>
                     {imageUrls.map((url, i) => (
-                      <div key={i} className="relative w-24 h-24 rounded-lg overflow-hidden border border-border group">
-                        <img src={url} alt="" className="object-cover w-full h-full" />
-                        <button
-                          type="button"
-                          onClick={() => setImageUrls(prev => prev.filter((_, idx) => idx !== i))}
-                          className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                      <div key={i} style={{ position: "relative", width: 56, height: 56, borderRadius: 8, overflow: "hidden", border: "1px solid rgba(255,255,255,0.1)", flexShrink: 0 }}>
+                        <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        <button type="button" onClick={() => setImageUrls(p => p.filter((_, x) => x !== i))}
+                          style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.65)", border: "none", cursor: "pointer", color: "#f47373", fontSize: 16, display: "flex", alignItems: "center", justifyContent: "center", opacity: 0, transition: "opacity 0.15s" }}
+                          onMouseEnter={e => e.currentTarget.style.opacity = 1}
+                          onMouseLeave={e => e.currentTarget.style.opacity = 0}>✕</button>
                       </div>
                     ))}
                   </div>
-                )}
-              </div>
+                </Field>
 
-              <Button type="submit" className="w-full" disabled={saving || uploading}>
-                {saving
-                  ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{editingProof ? "Saving..." : "Publishing..."}</>
-                  : editingProof ? "Save Changes" : "Publish Proof"
-                }
-              </Button>
-            </form>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                {/* Submit */}
+                <button type="submit" disabled={saving || uploading}
+                  style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 24px", borderRadius: 9, cursor: saving ? "not-allowed" : "pointer", background: saving ? GOLD_DIM : GOLD, border: `1.5px solid ${GOLD}`, color: saving ? GOLD : "#111", fontSize: 13, fontWeight: 600, opacity: saving || uploading ? 0.8 : 1, transition: "all 0.15s" }}>
+                  {saving ? <><Spinner size={13} color="#111" /> {editingProof ? "Saving…" : "Publishing…"}</> : editingProof ? "Save Changes" : "Publish Proof"}
+                </button>
+              </form>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-      {/* Proofs List */}
-      <div className="bg-card rounded-xl border border-border overflow-hidden">
-        <div className="p-4 border-b border-border">
-          <div className="relative max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              className="pl-9"
-              placeholder="Search proofs..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-            />
+        {/* List card */}
+        <div style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.08)", borderLeft: `3px solid ${GOLD}`, borderRadius: 12, overflow: "visible" }}>
+          {/* Toolbar */}
+          <div style={{ display: "flex", gap: 10, padding: "12px 16px", borderBottom: "1px solid rgba(255,255,255,0.06)", background: "rgba(255,255,255,0.02)", flexWrap: "wrap", alignItems: "center", borderRadius: "9px 9px 0 0" }}>
+            {/* Search */}
+            <div style={{ position: "relative", flex: 1, minWidth: 180 }}>
+              <span style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: searchFocused ? GOLD : "rgba(255,255,255,0.25)", fontSize: 14, pointerEvents: "none", transition: "color 0.15s" }}>⌕</span>
+              <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} placeholder="Search proofs…"
+                style={{ ...inputBase, padding: "7px 12px 7px 30px", borderColor: searchFocused ? GOLD : "rgba(255,255,255,0.1)" }} />
+            </div>
+            {/* Status filter */}
+            <div style={{ width: 130 }}>
+              <Dropdown value={statusFilter} options={statusFilterOptions} onChange={setStatusFilter} />
+            </div>
+            <span style={{ fontSize: 11, fontFamily: "'DM Mono', monospace", color: "rgba(255,255,255,0.2)", whiteSpace: "nowrap" }}>{filtered.length} / {proofs.length}</span>
           </div>
+
+          {/* Column header */}
+          {!loading && filtered.length > 0 && (
+            <div style={{ display: "flex", padding: "7px 16px", background: "rgba(255,255,255,0.015)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+              <span style={{ flex: 1, fontSize: 10, fontFamily: "'DM Mono', monospace", letterSpacing: "0.1em", color: "rgba(255,255,255,0.18)", textTransform: "uppercase" }}>Proof</span>
+              <span style={{ fontSize: 10, fontFamily: "'DM Mono', monospace", letterSpacing: "0.1em", color: "rgba(255,255,255,0.18)", textTransform: "uppercase" }}>Actions</span>
+            </div>
+          )}
+
+          {/* Body */}
+          {loading ? (
+            <div style={{ padding: 56, display: "flex", justifyContent: "center", alignItems: "center", gap: 12 }}>
+              <Spinner size={20} /><span style={{ fontFamily: "'DM Mono', monospace", fontSize: 12, color: "rgba(255,255,255,0.3)", letterSpacing: "0.08em" }}>loading proofs…</span>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div style={{ padding: 56, textAlign: "center" }}>
+              <p style={{ margin: 0, fontSize: 28, opacity: 0.12 }}>◎</p>
+              <p style={{ margin: "10px 0 0", fontSize: 13, color: "rgba(255,255,255,0.3)" }}>{searchQuery || statusFilter !== "all" ? "No proofs match your filters." : "No proofs yet. Add one to get started."}</p>
+            </div>
+          ) : (
+            filtered.map(proof => <ProofRow key={proof.$id} proof={proof} onEdit={handleEdit} onDelete={handleDelete} />)
+          )}
         </div>
 
-        {loading ? (
-          <div className="p-12 flex justify-center">
-            <Loader2 className="h-8 w-8 text-primary animate-spin" />
-          </div>
-        ) : filteredProofs.length === 0 ? (
-          <div className="p-10 text-center text-muted-foreground">
-            {searchQuery ? "No proofs match your search." : "No proofs yet. Create one to get started!"}
-          </div>
-        ) : (
-          <div className="divide-y divide-border">
-            {filteredProofs.map(proof => (
-              <div key={proof.$id} className="p-4 flex items-center justify-between gap-4 hover:bg-muted/30 transition-colors">
-                <div className="flex items-center gap-4 min-w-0">
-                  {proof.image_urls?.length > 0 ? (
-                    <img src={proof.image_urls[0]} alt="" className="w-16 h-16 rounded-lg object-cover border border-border shrink-0" />
-                  ) : (
-                    <div className="w-16 h-16 rounded-lg bg-muted flex items-center justify-center border border-border shrink-0">
-                      <ImageIcon className="h-6 w-6 text-muted-foreground" />
-                    </div>
-                  )}
-                  <div className="min-w-0">
-                    <h3 className="font-semibold truncate">{proof.title}</h3>
-                    <p className="text-sm text-muted-foreground truncate max-w-sm">{proof.description}</p>
-                    <div className="flex gap-1.5 flex-wrap mt-1">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${
-                        proof.status === "published"
-                          ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
-                          : proof.status === "draft"
-                          ? "bg-amber-500/10 border-amber-500/20 text-amber-400"
-                          : "bg-muted border-border text-muted-foreground"
-                      }`}>
-                        {proof.status}
-                      </span>
-                      {Array.isArray(proof.tags) && proof.tags.slice(0, 3).map(tag => (
-                        <span key={tag} className="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-muted border border-border text-muted-foreground">
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex gap-2 shrink-0">
-                  <Button variant="outline" size="sm" onClick={() => handleEdit(proof)}>
-                    <Edit2 className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button variant="destructive" size="sm" onClick={() => handleDelete(proof)}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
+        {!loading && filtered.length > 0 && (
+          <p style={{ marginTop: 12, textAlign: "right", fontSize: 11, fontFamily: "'DM Mono', monospace", color: "rgba(255,255,255,0.13)" }}>hover a row to reveal actions</p>
         )}
       </div>
     </div>

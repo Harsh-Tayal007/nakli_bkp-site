@@ -1,22 +1,90 @@
+import { useState, useEffect } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { 
-  ShieldAlert, LayoutDashboard, Database, 
-  Users, Settings, Image as ImageIcon,
+import {
+  ShieldAlert, Database, Users, ImageIcon,
   Menu, X, Pin, PinOff, LogOut, Link2, CheckSquare, Trophy,
-  Palette, MessageSquare, Award, ArrowLeft, Megaphone
+  Palette, MessageSquare, Award, ArrowLeft, Megaphone,
+  Shield, Settings, Layers
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useSidebar } from "@/context/SidebarContext";
-import { Button } from "@/components/ui/button";
 import { useToast } from "@/context/ToastContext";
 
+function useFonts() {
+  useEffect(() => {
+    if (!document.getElementById("admin-global-fonts")) {
+      const l = document.createElement("link");
+      l.id = "admin-global-fonts";
+      l.rel = "stylesheet";
+      l.href = "https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap";
+      document.head.appendChild(l);
+    }
+  }, []);
+}
+
+function AdminSidebarLink({ link, active, expanded, onClick }) {
+  const [hovered, setHovered] = useState(false);
+
+  const style = {
+    display: "flex",
+    alignItems: "center",
+    gap: "14px",
+    padding: "10px 14px",
+    borderRadius: "10px",
+    fontSize: "13px",
+    fontFamily: "'Inter', sans-serif",
+    textDecoration: "none",
+    transition: "all 0.15s ease",
+    background: active
+      ? "rgba(232, 184, 75, 0.08)"
+      : hovered
+        ? "rgba(255, 255, 255, 0.025)"
+        : "transparent",
+    color: active
+      ? "#E8B84B"
+      : hovered
+        ? "#fff"
+        : "rgba(255, 255, 255, 0.55)",
+    borderLeft: active ? "3px solid #E8B84B" : "3px solid transparent",
+    fontWeight: active ? 600 : 500,
+    cursor: "pointer",
+  };
+
+  return (
+    <Link
+      to={link.path}
+      onClick={onClick}
+      style={style}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      title={!expanded ? link.name : undefined}
+    >
+      <link.icon
+        style={{
+          height: "16px",
+          width: "16px",
+          flexShrink: 0,
+          color: active ? "#E8B84B" : hovered ? "#fff" : "rgba(255,255,255,0.45)",
+          transition: "color 0.15s ease"
+        }}
+      />
+      <motion.span
+        animate={{ opacity: expanded ? 1 : 0, width: expanded ? "auto" : 0 }}
+        style={{ overflow: "hidden", whiteSpace: "nowrap" }}
+      >
+        {link.name}
+      </motion.span>
+    </Link>
+  );
+}
+
 function AdminSidebarContent() {
-  const { 
-    isOpen, setIsOpen, isPinned, isMobile, 
-    toggleSidebar, togglePin, handleSidebarLeave 
+  const {
+    isOpen, setIsOpen, isPinned, isMobile,
+    toggleSidebar, togglePin, handleSidebarLeave
   } = useSidebar();
-  
+
   const { user, profile, logout } = useAuthStore();
   const location = useLocation();
   const navigate = useNavigate();
@@ -43,7 +111,9 @@ function AdminSidebarContent() {
     { name: "Concert Badges", path: "/admin/concerts", icon: Award },
     { name: "Update Logs", path: "/admin/updates", icon: Megaphone },
     { name: "Links", path: "/admin/links", icon: Link2 },
-    { name: "Home Builder", path: "/admin/builder", icon: Settings },
+    { name: "Home Builder", path: "/admin/builder", icon: Shield },
+    { name: "Footer Config", path: "/admin/footer", icon: Settings },
+    { name: "About Builder", path: "/admin/about", icon: Layers },
   ];
 
   return (
@@ -56,108 +126,293 @@ function AdminSidebarContent() {
       transition={{ type: "spring", stiffness: 320, damping: 32 }}
       onMouseEnter={() => { if (!isMobile && !isPinned) setIsOpen(true); }}
       onMouseLeave={handleSidebarLeave}
-      className="fixed inset-y-0 left-0 z-50 bg-card border-r border-border flex flex-col shadow-2xl md:shadow-none overflow-hidden whitespace-nowrap"
+      style={{
+        position: "fixed",
+        top: 0,
+        bottom: 0,
+        left: 0,
+        zIndex: 50,
+        backgroundImage: "linear-gradient(to bottom, #0e0e10, #111113)",
+        borderRight: "1px solid rgba(255, 255, 255, 0.07)",
+        display: "flex",
+        flexDirection: "column",
+        boxShadow: "0 20px 50px rgba(0,0,0,0.5)",
+        overflow: "hidden",
+        whiteSpace: "nowrap"
+      }}
     >
       {/* Header */}
-      <div className="h-[68px] flex items-center shrink-0 px-4 border-b border-border gap-3">
-        <Link to="/" className="flex items-center gap-3 shrink-0" onClick={() => isMobile && toggleSidebar()}>
-          <div className="w-8 h-8 rounded-full overflow-hidden border border-border shrink-0 bg-muted">
-            <img src="/logo.png" alt="Logo" className="w-full h-full object-cover" />
+      <div
+        style={{
+          height: "68px",
+          display: "flex",
+          alignItems: "center",
+          flexShrink: 0,
+          paddingLeft: "16px",
+          paddingRight: "16px",
+          borderBottom: "1px solid rgba(255, 255, 255, 0.07)",
+          gap: "12px"
+        }}
+      >
+        <Link to="/" style={{ display: "flex", alignItems: "center", gap: "12px", flexShrink: 0, textDecoration: "none" }} onClick={() => isMobile && toggleSidebar()}>
+          <div
+            style={{
+              width: "32px",
+              height: "32px",
+              borderRadius: "50%",
+              overflow: "hidden",
+              border: "1px solid rgba(255, 255, 255, 0.1)",
+              flexShrink: 0,
+              background: "rgba(255, 255, 255, 0.03)"
+            }}
+          >
+            <img src="/logo.png" alt="Logo" style={{ width: "100%", height: "100%", objectCover: "cover" }} />
           </div>
         </Link>
         <motion.div
           animate={{ opacity: expanded ? 1 : 0, width: expanded ? "auto" : 0 }}
           transition={{ duration: 0.15 }}
-          className="flex flex-col overflow-hidden flex-1 min-w-0"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+            flex: 1,
+            minWidth: 0
+          }}
         >
-          <span className="font-heading font-black text-base tracking-tight leading-none whitespace-nowrap">
-            <span className="text-primary">H</span>ail<span className="text-primary">B</span>antai
+          <span
+            style={{
+              fontFamily: "'Instrument Serif', serif",
+              fontStyle: "italic",
+              fontSize: "19px",
+              lineHeight: 1,
+              whiteSpace: "nowrap",
+              color: "#fff"
+            }}
+          >
+            <span style={{ color: "#E8B84B" }}>H</span>ail<span style={{ color: "#E8B84B" }}>B</span>antai
           </span>
-          <span className="text-[9px] font-bold text-red-500 uppercase tracking-[0.15em] mt-0.5 whitespace-nowrap">
+          <span
+            style={{
+              fontFamily: "'DM Mono', monospace",
+              fontSize: "9px",
+              fontWeight: 500,
+              color: "#E8B84B",
+              textTransform: "uppercase",
+              letterSpacing: "0.15em",
+              marginTop: "2px",
+              whiteSpace: "nowrap"
+            }}
+          >
             Admin Console
           </span>
         </motion.div>
-        
+
         {/* Desktop Pin Button */}
         {!isMobile && expanded && (
-          <button onClick={togglePin} className="text-muted-foreground hover:text-foreground">
-            {isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+          <button
+            onClick={togglePin}
+            style={{
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              color: "rgba(255,255,255,0.45)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 0
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.color = "#E8B84B"}
+            onMouseLeave={(e) => e.currentTarget.style.color = "rgba(255,255,255,0.45)"}
+          >
+            {isPinned ? <PinOff style={{ height: "16px", width: "16px" }} /> : <Pin style={{ height: "16px", width: "16px" }} />}
           </button>
         )}
         {/* Mobile Close */}
         {isMobile && (
-          <button onClick={toggleSidebar} className="text-muted-foreground hover:text-foreground">
-            <X className="h-5 w-5" />
+          <button
+            onClick={toggleSidebar}
+            style={{
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              color: "rgba(255,255,255,0.45)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 0
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.color = "#fff"}
+            onMouseLeave={(e) => e.currentTarget.style.color = "rgba(255,255,255,0.45)"}
+          >
+            <X style={{ height: "20px", width: "20px" }} />
           </button>
         )}
       </div>
 
       {/* Navigation */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar py-4 px-2 space-y-0.5">
+      <div
+        style={{
+          flex: 1,
+          overflowY: "auto",
+          overflowX: "hidden",
+          paddingTop: "16px",
+          paddingBottom: "16px",
+          paddingLeft: "8px",
+          paddingRight: "8px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "4px"
+        }}
+      >
         {adminLinks.map(link => {
           const active = currentPath === link.path;
           return (
-            <Link
+            <AdminSidebarLink
               key={link.name}
-              to={link.path}
+              link={link}
+              active={active}
+              expanded={expanded}
               onClick={() => isMobile && toggleSidebar()}
-              className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm transition-all group ${
-                active 
-                  ? "bg-amber-500/10 text-amber-500 border border-amber-500/20 font-semibold shadow-sm" 
-                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
-              }`}
-              title={!expanded ? link.name : undefined}
-            >
-              <link.icon className={`h-4 w-4 shrink-0 transition-colors ${active ? "text-amber-500" : "text-muted-foreground group-hover:text-foreground"}`} />
-              <motion.span animate={{ opacity: expanded ? 1 : 0, width: expanded ? "auto" : 0 }} className="truncate">
-                {link.name}
-              </motion.span>
-            </Link>
+            />
           );
         })}
       </div>
 
       {/* User Footer */}
       {user && (
-        <div className="p-3 border-t border-border shrink-0">
-          <div className={`flex items-center gap-3 px-2 py-2 rounded-xl transition-colors ${expanded ? "bg-muted/40" : ""}`}>
-            <div className="w-8 h-8 rounded-full overflow-hidden border border-border shrink-0 bg-muted flex items-center justify-center text-xs font-bold text-primary">
+        <div style={{ padding: "12px", borderTop: "1px solid rgba(255,255,255,0.07)", flexShrink: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "12px",
+              padding: "8px",
+              borderRadius: "10px",
+              background: expanded ? "rgba(255,255,255,0.015)" : "transparent",
+              border: expanded ? "1px solid rgba(255,255,255,0.03)" : "1px solid transparent",
+              transition: "all 0.15s ease"
+            }}
+          >
+            <div
+              style={{
+                width: "32px",
+                height: "32px",
+                borderRadius: "50%",
+                overflow: "hidden",
+                border: "1px solid rgba(232, 184, 75, 0.3)",
+                flexShrink: 0,
+                background: "rgba(232, 184, 75, 0.05)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: "12px",
+                fontWeight: "bold",
+                color: "#E8B84B"
+              }}
+            >
               {profile?.avatar_url
-                ? <img src={profile.avatar_url} alt="" className="w-full h-full object-cover" />
+                ? <img src={profile.avatar_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                 : user?.name?.charAt(0).toUpperCase()
               }
             </div>
             <motion.div
               animate={{ opacity: expanded ? 1 : 0, width: expanded ? "auto" : 0 }}
               transition={{ duration: 0.15 }}
-              className="flex-1 min-w-0 overflow-hidden"
+              style={{
+                flex: 1,
+                minWidth: 0,
+                overflow: "hidden"
+              }}
             >
-              <p className="font-semibold text-xs truncate">{profile?.username || user?.name}</p>
-              <p className="text-[10px] text-muted-foreground truncate">{user?.email}</p>
+              <p style={{ margin: 0, fontWeight: 600, fontSize: "12px", color: "#fff" }}>{profile?.username || user?.name}</p>
+              <p style={{ margin: 0, fontSize: "10px", color: "rgba(255,255,255,0.35)", overflow: "hidden", textOverflow: "ellipsis" }}>{user?.email}</p>
             </motion.div>
           </div>
 
           {/* Navigation Helpers */}
-          <motion.div animate={{ opacity: expanded ? 1 : 0, height: expanded ? "auto" : 0 }} className="overflow-hidden mt-2 space-y-1">
+          <motion.div animate={{ opacity: expanded ? 1 : 0, height: expanded ? "auto" : 0 }} style={{ overflow: "hidden", marginTop: "8px", display: "flex", flexDirection: "column", gap: "4px" }}>
             <Link
               to="/dashboard"
-              className="flex items-center w-full px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-all"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                padding: "8px 12px",
+                fontSize: "11px",
+                fontWeight: 600,
+                color: "rgba(255,255,255,0.45)",
+                textDecoration: "none",
+                borderRadius: "10px",
+                transition: "all 0.15s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "rgba(255,255,255,0.02)";
+                e.currentTarget.style.color = "#fff";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "transparent";
+                e.currentTarget.style.color = "rgba(255,255,255,0.45)";
+              }}
             >
-              <ArrowLeft className="mr-2.5 h-4 w-4 shrink-0" />
+              <ArrowLeft style={{ marginRight: "10px", height: "14px", width: "14px", flexShrink: 0 }} />
               User Dashboard
             </Link>
-            
+
             <Link
               to="/"
-              className="flex items-center w-full px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-all"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                padding: "8px 12px",
+                fontSize: "11px",
+                fontWeight: 600,
+                color: "rgba(255,255,255,0.45)",
+                textDecoration: "none",
+                borderRadius: "10px",
+                transition: "all 0.15s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "rgba(255,255,255,0.02)";
+                e.currentTarget.style.color = "#fff";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "transparent";
+                e.currentTarget.style.color = "rgba(255,255,255,0.45)";
+              }}
             >
-              <ArrowLeft className="mr-2.5 h-4 w-4 shrink-0" />
+              <ArrowLeft style={{ marginRight: "10px", height: "14px", width: "14px", flexShrink: 0 }} />
               Back to Site
             </Link>
 
-            <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-red-500 hover:text-red-400 hover:bg-red-500/10 h-9 px-3 rounded-xl">
-              <LogOut className="mr-2.5 h-4 w-4 shrink-0" /> Sign Out
-            </Button>
+            <button
+              onClick={handleLogout}
+              style={{
+                width: "100%",
+                display: "flex",
+                alignItems: "center",
+                background: "transparent",
+                border: "none",
+                cursor: "pointer",
+                padding: "8px 12px",
+                borderRadius: "10px",
+                fontSize: "11px",
+                fontFamily: "'Inter', sans-serif",
+                fontWeight: 600,
+                color: "#f47373",
+                transition: "all 0.15s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "rgba(220,60,60,0.1)";
+                e.currentTarget.style.color = "#ff8c8c";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "transparent";
+                e.currentTarget.style.color = "#f47373";
+              }}
+            >
+              <LogOut style={{ marginRight: "10px", height: "14px", width: "14px", flexShrink: 0 }} />
+              Sign Out
+            </button>
           </motion.div>
         </div>
       )}
@@ -166,15 +421,34 @@ function AdminSidebarContent() {
 }
 
 export function AdminLayout() {
+  useFonts();
   const { isMobile, isOpen, isPinned, toggleSidebar, handleEdgeHover } = useSidebar();
   const sidebarWidth = isMobile ? 0 : (isPinned ? 272 : 68);
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex overflow-hidden">
+    <div
+      style={{
+        minHeight: "100vh",
+        background: "linear-gradient(160deg, #0e0e10 0%, #111113 100%)",
+        color: "#ffffff",
+        display: "flex",
+        overflow: "hidden",
+        fontFamily: "'Inter', sans-serif"
+      }}
+    >
       {/* Edge hover trigger for desktop */}
       {!isMobile && !isPinned && (
-        <div 
-          className="fixed inset-y-0 left-0 w-2.5 z-40 bg-transparent hover:bg-primary/5 transition-colors cursor-e-resize"
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            bottom: 0,
+            left: 0,
+            width: "10px",
+            zIndex: 40,
+            background: "transparent",
+            cursor: "e-resize"
+          }}
           onMouseEnter={handleEdgeHover}
         />
       )}
@@ -187,7 +461,13 @@ export function AdminLayout() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={toggleSidebar}
-            className="fixed inset-0 z-40 bg-background/80 backdrop-blur-sm"
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 40,
+              background: "rgba(14,14,16,0.8)",
+              backdropFilter: "blur(4px)"
+            }}
           />
         )}
       </AnimatePresence>
@@ -195,27 +475,68 @@ export function AdminLayout() {
       <AdminSidebarContent />
 
       {/* Main Content Area */}
-      <motion.main 
+      <motion.main
         initial={false}
-        animate={{ 
+        animate={{
           marginLeft: sidebarWidth
         }}
         transition={{ type: "spring", stiffness: 320, damping: 32 }}
-        className="flex-1 flex flex-col min-h-screen overflow-hidden"
+        style={{
+          flex: 1,
+          display: "flex",
+          flexDirection: "column",
+          minHeight: "100vh",
+          overflow: "hidden"
+        }}
       >
         {/* Mobile Header */}
         {isMobile && (
-          <header className="h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center px-4 shrink-0 sticky top-0 z-30">
-            <button onClick={toggleSidebar} className="p-2 -ml-2 text-foreground">
-              <Menu className="h-6 w-6" />
+          <header
+            style={{
+              height: "64px",
+              borderBottom: "1px solid rgba(255,255,255,0.07)",
+              background: "rgba(14,14,16,0.8)",
+              backdropFilter: "blur(12px)",
+              display: "flex",
+              alignItems: "center",
+              paddingLeft: "16px",
+              paddingRight: "16px",
+              flexShrink: 0,
+              position: "sticky",
+              top: 0,
+              zIndex: 30
+            }}
+          >
+            <button
+              onClick={toggleSidebar}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "#fff",
+                cursor: "pointer",
+                padding: "8px",
+                marginLeft: "-8px"
+              }}
+            >
+              <Menu style={{ height: "24px", width: "24px" }} />
             </button>
-            <span className="font-heading font-black text-xl ml-2">Admin Console</span>
+            <span
+              style={{
+                fontFamily: "'Instrument Serif', serif",
+                fontStyle: "italic",
+                fontSize: "20px",
+                marginLeft: "8px",
+                color: "#fff"
+              }}
+            >
+              Admin Console
+            </span>
           </header>
         )}
 
         {/* Page Content */}
-        <div className="flex-1 overflow-y-auto p-4 md:p-8 scrollbar-hide">
-          <div className="max-w-6xl mx-auto">
+        <div style={{ flex: 1, overflowY: "auto", padding: isMobile ? "16px" : "32px" }}>
+          <div style={{ maxWidth: "1200px", marginLeft: "auto", marginRight: "auto" }}>
             <Outlet />
           </div>
         </div>

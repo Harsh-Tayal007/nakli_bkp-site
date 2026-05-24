@@ -1331,6 +1331,14 @@ export function Chatroom() {
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
+        /* Remove default browser clear search button */
+        input[type="search"]::-webkit-search-decoration,
+        input[type="search"]::-webkit-search-cancel-button,
+        input[type="search"]::-webkit-search-results-button,
+        input[type="search"]::-webkit-search-results-decoration {
+          display: none;
+        }
+
         /* ── Mobile: true full-screen, keyboard-aware ── */
         @media (max-width: 767px) {
           .chatroom-root {

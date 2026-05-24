@@ -4,7 +4,7 @@ import { PageSpinner } from "@/components/ui/PageSpinner";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Button } from "@/components/ui/button";
 import { useStreak } from "@/hooks/useStreak";
-import { RefreshCw, Loader2 } from "lucide-react";
+import { RefreshCw, Loader2, ShieldAlert } from "lucide-react";
 import { useToast } from "@/context/ToastContext";
 
 function StreakTracker() {
@@ -40,6 +40,7 @@ const Leaderboard = lazy(() => import("@/pages/public/Leaderboard").then(m => ({
 const Chatroom = lazy(() => import("@/pages/public/Chatroom").then(m => ({ default: m.Chatroom })));
 const LyricsAnnotations = lazy(() => import("@/pages/public/LyricsAnnotations").then(m => ({ default: m.LyricsAnnotations })));
 const UpdatesPage = lazy(() => import("@/pages/updates/UpdatesPage").then(m => ({ default: m.UpdatesPage })));
+const About = lazy(() => import("@/pages/public/About").then(m => ({ default: m.About })));
 
 /* Auth Lazy Routes */
 const Login = lazy(() => import("@/pages/auth/Login").then(m => ({ default: m.Login })));
@@ -61,11 +62,14 @@ const Quizzes = lazy(() => import("@/pages/admin/Quizzes").then(m => ({ default:
 const AdminLeaderboard = lazy(() => import("@/pages/admin/Leaderboard").then(m => ({ default: m.AdminLeaderboard })));
 const ConcertProofs = lazy(() => import("@/pages/admin/ConcertProofs").then(m => ({ default: m.ConcertProofs })));
 const AdminUpdates = lazy(() => import("@/pages/admin/AdminUpdates").then(m => ({ default: m.AdminUpdates })));
+const FooterEditor = lazy(() => import("@/pages/admin/FooterEditor").then(m => ({ default: m.FooterEditor })));
+const AboutEditor = lazy(() => import("@/pages/admin/AboutEditor").then(m => ({ default: m.AboutEditor })));
 
 /* Admin Dashboard Home (Only for Admins) */
 function AdminDashboardHome() {
   const { showSuccess, showError } = useToast();
   const [isRunning, setIsRunning] = useState(false);
+  const [isBtnHovered, setIsBtnHovered] = useState(false);
 
   const handleManualCleanup = async () => {
     setIsRunning(true);
@@ -88,61 +92,235 @@ function AdminDashboardHome() {
   };
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-heading font-black mb-6">Admin Overview</h1>
-        <div className="grid gap-6 md:grid-cols-3">
-          <div className="p-6 bg-card border border-border rounded-xl shadow-sm">
-            <h3 className="text-lg font-medium text-muted-foreground mb-2">Total Milestones</h3>
-            <p className="text-3xl font-bold">0</p>
-          </div>
-          <div className="p-6 bg-card border border-border rounded-xl shadow-sm">
-            <h3 className="text-lg font-medium text-muted-foreground mb-2">Active Users</h3>
-            <p className="text-3xl font-bold">0</p>
-          </div>
-          <div className="p-6 bg-card border border-border rounded-xl shadow-sm">
-            <h3 className="text-lg font-medium text-muted-foreground mb-2">Pending Reviews</h3>
-            <p className="text-3xl font-bold">0</p>
-          </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: "24px", paddingBottom: "40px" }}>
+      {/* Header */}
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <ShieldAlert style={{ height: "16px", width: "16px", color: "#E8B84B" }} />
+          <span style={{
+            fontFamily: "'DM Mono', monospace",
+            fontSize: "11px",
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            color: "#E8B84B",
+            fontWeight: 500
+          }}>
+            Admin Console
+          </span>
+        </div>
+        <h1 style={{
+          fontFamily: "'Instrument Serif', serif",
+          fontStyle: "italic",
+          fontSize: "36px",
+          fontWeight: 400,
+          color: "#fff",
+          margin: 0,
+          lineHeight: 1.1
+        }}>
+          Admin Overview
+        </h1>
+        <p style={{ margin: 0, fontSize: "14px", color: "rgba(255,255,255,0.45)", maxWidth: "560px", lineHeight: "1.5" }}>
+          Manage global metrics, cleanup chatroom history, prune inactive users, and monitor backend database operations.
+        </p>
+      </div>
+
+      {/* Grid Stats */}
+      <div style={{
+        display: "grid",
+        gap: "20px",
+        gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))"
+      }}>
+        <div style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "8px",
+          padding: "20px",
+          borderRadius: "10px",
+          border: "1px solid rgba(255,255,255,0.07)",
+          borderLeft: "3px solid #E8B84B",
+          background: "rgba(255,255,255,0.025)"
+        }}>
+          <span style={{
+            fontFamily: "'DM Mono', monospace",
+            fontSize: "11px",
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            color: "rgba(255,255,255,0.4)"
+          }}>
+            Total Milestones
+          </span>
+          <span style={{
+            fontFamily: "'Inter', sans-serif",
+            fontWeight: 600,
+            fontSize: "32px",
+            color: "#fff"
+          }}>
+            0
+          </span>
+        </div>
+
+        <div style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "8px",
+          padding: "20px",
+          borderRadius: "10px",
+          border: "1px solid rgba(255,255,255,0.07)",
+          borderLeft: "3px solid #E8B84B",
+          background: "rgba(255,255,255,0.025)"
+        }}>
+          <span style={{
+            fontFamily: "'DM Mono', monospace",
+            fontSize: "11px",
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            color: "rgba(255,255,255,0.4)"
+          }}>
+            Active Users
+          </span>
+          <span style={{
+            fontFamily: "'Inter', sans-serif",
+            fontWeight: 600,
+            fontSize: "32px",
+            color: "#fff"
+          }}>
+            0
+          </span>
+        </div>
+
+        <div style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "8px",
+          padding: "20px",
+          borderRadius: "10px",
+          border: "1px solid rgba(255,255,255,0.07)",
+          borderLeft: "3px solid #E8B84B",
+          background: "rgba(255,255,255,0.025)"
+        }}>
+          <span style={{
+            fontFamily: "'DM Mono', monospace",
+            fontSize: "11px",
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            color: "rgba(255,255,255,0.4)"
+          }}>
+            Pending Reviews
+          </span>
+          <span style={{
+            fontFamily: "'Inter', sans-serif",
+            fontWeight: 600,
+            fontSize: "32px",
+            color: "#fff"
+          }}>
+            0
+          </span>
         </div>
       </div>
 
       {/* Manual Database Maintenance Panel */}
-      <div className="p-6 bg-card border border-border rounded-2xl shadow-sm space-y-4 max-w-xl">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
-            <RefreshCw className={`h-5 w-5 ${isRunning ? "animate-spin" : ""}`} />
+      <div style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "16px",
+        padding: "24px",
+        borderRadius: "10px",
+        border: "1px solid rgba(255,255,255,0.07)",
+        borderLeft: "3px solid #E8B84B",
+        background: "rgba(255,255,255,0.025)",
+        maxWidth: "560px",
+        boxSizing: "border-box"
+      }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          <div style={{
+            width: "40px",
+            height: "40px",
+            borderRadius: "8px",
+            background: "rgba(232, 184, 75, 0.08)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "#E8B84B",
+            flexShrink: 0
+          }}>
+            <RefreshCw 
+              style={{ 
+                height: "20px", 
+                width: "20px",
+                animation: isRunning ? "spin 1.5s linear infinite" : "none" 
+              }} 
+            />
           </div>
-          <div>
-            <h3 className="text-lg font-bold font-heading">Database Maintenance</h3>
-            <p className="text-xs text-muted-foreground">Chatroom messages & typing indicator cleanups</p>
+          <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+            <h3 style={{
+              margin: 0,
+              fontFamily: "'Inter', sans-serif",
+              fontWeight: 600,
+              fontSize: "16px",
+              color: "#fff"
+            }}>
+              Database Maintenance
+            </h3>
+            <span style={{
+              fontFamily: "'DM Mono', monospace",
+              fontSize: "10px",
+              letterSpacing: "0.05em",
+              textTransform: "uppercase",
+              color: "rgba(255,255,255,0.45)"
+            }}>
+              Chatroom messages & typing indicators
+            </span>
           </div>
         </div>
 
-        <p className="text-sm text-muted-foreground leading-relaxed">
+        <p style={{
+          margin: 0,
+          fontFamily: "'Inter', sans-serif",
+          fontSize: "13px",
+          color: "rgba(255,255,255,0.45)",
+          lineHeight: "1.6"
+        }}>
           Manually trigger the Cloudflare Worker garbage collection to prune typing indicators older than 30 seconds and delete chat history older than 7 days (or excess past 150 messages).
         </p>
 
-        <div className="pt-2">
-          <Button 
+        <div style={{ paddingTop: "4px" }}>
+          <button 
             onClick={handleManualCleanup} 
             disabled={isRunning}
-            className="flex items-center gap-2 font-semibold active:scale-95 transition-all"
+            onMouseEnter={() => setIsBtnHovered(true)}
+            onMouseLeave={() => setIsBtnHovered(false)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
+              background: isRunning ? "rgba(255,255,255,0.05)" : isBtnHovered ? "#dca93a" : "#E8B84B",
+              border: isRunning ? "1px solid rgba(255,255,255,0.08)" : "none",
+              color: isRunning ? "rgba(255,255,255,0.3)" : "#111113",
+              fontFamily: "'Inter', sans-serif",
+              fontSize: "13px",
+              fontWeight: 600,
+              padding: "10px 20px",
+              borderRadius: "8px",
+              cursor: isRunning ? "not-allowed" : "pointer",
+              transition: "all 0.15s ease",
+            }}
           >
             {isRunning ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 style={{ height: "16px", width: "16px", animation: "spin 1s linear infinite" }} />
                 Executing Cleanup...
               </>
             ) : (
               <>
-                <RefreshCw className="h-4 w-4" />
+                <RefreshCw style={{ height: "14px", width: "14px" }} />
                 Run Chatroom Cleanup
               </>
             )}
-          </Button>
+          </button>
         </div>
       </div>
+      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </div>
   );
 }
@@ -228,6 +406,7 @@ export function AppRoutes() {
           {/* Public Pages Layout (No Sidebar, Top Navbar) */}
           <Route element={<GlobalLayout />}>
             <Route path="/" element={<Home />} />
+            <Route path="/about" element={<About />} />
           </Route>
 
           {/* Site Layout (Collapsible Sidebar, Top Header with avatar & page title) */}
@@ -266,6 +445,8 @@ export function AppRoutes() {
             <Route path="leaderboard" element={<AdminLeaderboard />} />
             <Route path="concerts" element={<ConcertProofs />} />
             <Route path="updates" element={<AdminUpdates />} />
+            <Route path="footer" element={<FooterEditor />} />
+            <Route path="about" element={<AboutEditor />} />
           </Route>
 
 

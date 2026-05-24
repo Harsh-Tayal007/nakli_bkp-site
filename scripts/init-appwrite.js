@@ -288,6 +288,10 @@ async function run() {
     await createStringAttribute("community_links", "description", 500, false);
     await createIntegerAttribute("community_links", "order", false, 0, 1000, 0);
 
+    // 10. HomepageConfig Collection
+    await createCollection("homepage_config", "HomepageConfig", ["read(\"any\")", "write(\"users\")"]);
+    await createStringAttribute("homepage_config", "config", 9999, true);
+
     console.log("⏳ Processing attribute creations. Waiting for completions to build indexes...");
     
     // Wait for critical collections that need indexes

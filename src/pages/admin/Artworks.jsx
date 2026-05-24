@@ -7,19 +7,81 @@ import { cacheKey, clearCache, setCache } from "@/lib/queryCache";
 import { useToast } from "@/context/ToastContext";
 import { useAuthStore } from "@/store/useAuthStore";
 import { motion, AnimatePresence } from "framer-motion";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { 
   Check, X, Trash2, ShieldAlert, Clock, 
   ExternalLink, Eye, Image as ImageIcon, Loader2, 
-  AlertCircle, Upload, Plus, Tag, Heart
+  AlertCircle, Upload 
 } from "lucide-react";
 import { awardXP } from "@/lib/xp";
 
 const DB = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const ART = "artworks";
 const UPLOAD_URL = import.meta.env.VITE_WORKER_UPLOAD_URL;
+
+const STATUS_STYLES = {
+  pending: { color: "#E8B84B", bg: "rgba(232,184,75,0.08)", border: "rgba(232,184,75,0.2)" },
+  approved: { color: "#10B981", bg: "rgba(16,185,129,0.08)", border: "rgba(16,185,129,0.2)" },
+  rejected: { color: "#EF4444", bg: "rgba(239,68,68,0.08)", border: "rgba(239,68,68,0.2)" },
+};
+
+const labelStyle = {
+  display: "block",
+  fontFamily: "'DM Mono', monospace",
+  fontSize: "11px",
+  letterSpacing: "0.1em",
+  textTransform: "uppercase",
+  color: "rgba(255,255,255,0.55)",
+  fontWeight: 500,
+  marginBottom: "6px"
+};
+
+const primaryButtonStyle = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "8px",
+  background: "#E8B84B",
+  border: "none",
+  color: "#111113",
+  fontFamily: "'Inter', sans-serif",
+  fontSize: "12px",
+  fontWeight: 600,
+  padding: "8px 16px",
+  borderRadius: "8px",
+  cursor: "pointer",
+  transition: "all 0.15s ease",
+};
+
+function StatusPill({ status }) {
+  const s = STATUS_STYLES[status] ?? STATUS_STYLES.rejected;
+  return (
+    <span style={{
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "6px",
+      padding: "3px 10px",
+      borderRadius: "20px",
+      border: `1px solid ${s.border}`,
+      background: s.bg,
+      color: s.color,
+      fontSize: "10px",
+      fontWeight: "bold",
+      fontFamily: "'DM Mono', monospace",
+      letterSpacing: "0.1em",
+      textTransform: "uppercase",
+      whiteSpace: "nowrap"
+    }}>
+      <span style={{
+        width: "5px",
+        height: "5px",
+        borderRadius: "50%",
+        background: s.color,
+        flexShrink: 0
+      }} />
+      {status}
+    </span>
+  );
+}
 
 /* ─── Bulk Upload Modal ───────────────────────────────────────── */
 function BulkUploadModal({ onClose, onSuccess }) {
@@ -33,6 +95,7 @@ function BulkUploadModal({ onClose, onSuccess }) {
   const [tags, setTags] = useState("");
   const [uploadingBulk, setUploadingBulk] = useState(false);
   const [uploadProgress, setUploadProgress] = useState({ current: 0, total: 0 });
+  const [focusedField, setFocusedField] = useState(null);
 
   const handleFileChange = (e) => {
     const selected = Array.from(e.target.files);
@@ -98,134 +161,263 @@ function BulkUploadModal({ onClose, onSuccess }) {
     }
   };
 
+  const inputStyle = (id) => ({
+    width: "100%",
+    background: "rgba(255,255,255,0.05)",
+    border: focusedField === id ? "1px solid #E8B84B" : "1px solid rgba(255,255,255,0.08)",
+    borderRadius: "8px",
+    padding: "10px 14px",
+    color: "#fff",
+    fontSize: "13px",
+    fontFamily: "'Inter', sans-serif",
+    outline: "none",
+    boxSizing: "border-box",
+    transition: "border-color 0.15s ease"
+  });
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[9997] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 9997,
+        background: "rgba(0,0,0,0.85)",
+        backdropFilter: "blur(4px)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "16px",
+        overflowY: "auto"
+      }}
       onClick={onClose}
     >
       <motion.div
         initial={{ scale: 0.92, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.92, opacity: 0 }}
-        className="bg-card border border-border rounded-2xl w-full max-w-xl p-6 shadow-2xl my-8"
+        style={{
+          background: "#111113",
+          border: "1px solid rgba(255,255,255,0.07)",
+          borderLeft: "3px solid #E8B84B",
+          borderRadius: "12px",
+          width: "100%",
+          maxWidth: "520px",
+          padding: "24px",
+          boxShadow: "0 20px 40px rgba(0,0,0,0.8)",
+          margin: "32px auto",
+          boxSizing: "border-box"
+        }}
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex justify-between items-center mb-5">
-          <h2 className="text-xl font-heading font-bold flex items-center gap-2">
-            <Upload className="h-5 w-5 text-primary" /> Bulk Upload Fan Artworks
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
+          <h2 style={{
+            margin: 0,
+            fontSize: "22px",
+            fontFamily: "'Instrument Serif', serif",
+            fontStyle: "italic",
+            fontWeight: 400,
+            color: "#fff",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px"
+          }}>
+            <Upload style={{ height: "18px", width: "18px", color: "#E8B84B" }} />
+            Bulk Upload Fan Artworks
           </h2>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
-            <X className="h-5 w-5" />
+          <button 
+            onClick={onClose} 
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "rgba(255,255,255,0.45)",
+              cursor: "pointer",
+              padding: "4px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              transition: "color 0.15s ease"
+            }}
+            onMouseEnter={e => e.currentTarget.style.color = "#fff"}
+            onMouseLeave={e => e.currentTarget.style.color = "rgba(255,255,255,0.45)"}
+          >
+            <X style={{ height: "20px", width: "20px" }} />
           </button>
         </div>
 
         {uploadingBulk ? (
-          <div className="py-12 flex flex-col items-center justify-center space-y-4">
-            <Loader2 className="h-10 w-10 animate-spin text-primary" />
-            <p className="text-sm font-medium">Uploading and registering items...</p>
-            <div className="w-full bg-muted border border-border rounded-full h-3 max-w-md overflow-hidden relative">
+          <div style={{ padding: "40px 0", display: "flex", flexDirection: "column", alignItems: "center", justifyContext: "center", gap: "16px" }}>
+            <Loader2 style={{ height: "32px", width: "32px", color: "#E8B84B", animation: "spin 1s linear infinite" }} />
+            <p style={{ margin: 0, fontSize: "14px", fontWeight: 500, color: "#fff" }}>Uploading and registering items...</p>
+            <div style={{
+              width: "100%",
+              maxWidth: "360px",
+              background: "rgba(255,255,255,0.05)",
+              border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: "999px",
+              height: "10px",
+              overflow: "hidden",
+              position: "relative"
+            }}>
               <div 
-                className="bg-primary h-full transition-all duration-300"
-                style={{ width: `${(uploadProgress.current / uploadProgress.total) * 100}%` }}
+                style={{
+                  background: "#E8B84B",
+                  height: "100%",
+                  transition: "width 0.3s ease",
+                  width: `${(uploadProgress.current / uploadProgress.total) * 100}%`
+                }}
               />
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p style={{ margin: 0, fontSize: "12px", fontFamily: "'DM Mono', monospace", color: "rgba(255,255,255,0.45)" }}>
               Processed {uploadProgress.current} / {uploadProgress.total} files
             </p>
+            <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
           </div>
         ) : (
-          <form onSubmit={handleBulkUploadSubmit} className="space-y-4">
+          <form onSubmit={handleBulkUploadSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             {/* Multi-file input */}
-            <div className="space-y-2">
-              <Label>Select Artworks (Multiple files) *</Label>
-              <label className="flex flex-col items-center justify-center h-32 border-2 border-dashed border-border rounded-xl cursor-pointer hover:border-primary/50 transition-colors">
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <span style={labelStyle}>Select Artworks (Multiple files) *</span>
+              <label 
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  height: "110px",
+                  border: "2px dashed rgba(255,255,255,0.1)",
+                  borderRadius: "10px",
+                  cursor: "pointer",
+                  background: "rgba(255,255,255,0.015)",
+                  transition: "all 0.15s ease",
+                  padding: "12px",
+                  boxSizing: "border-box"
+                }}
+                onMouseEnter={e => {
+                  e.currentTarget.style.borderColor = "rgba(232, 184, 75, 0.4)";
+                  e.currentTarget.style.background = "rgba(232, 184, 75, 0.02)";
+                }}
+                onMouseLeave={e => {
+                  e.currentTarget.style.borderColor = "rgba(255,255,255,0.1)";
+                  e.currentTarget.style.background = "rgba(255,255,255,0.015)";
+                }}
+              >
                 <input 
                   type="file" 
-                  className="hidden" 
+                  style={{ display: "none" }} 
                   accept="image/*" 
                   multiple 
                   onChange={handleFileChange}
                 />
-                <ImageIcon className="h-7 w-7 text-muted-foreground/50 mb-1" />
-                <span className="text-xs text-muted-foreground font-bold">Click to choose images</span>
+                <ImageIcon style={{ height: "24px", width: "24px", color: "rgba(255,255,255,0.3)", marginBottom: "4px" }} />
+                <span style={{ fontSize: "12px", color: "rgba(255,255,255,0.5)", fontWeight: 600 }}>Click to choose images</span>
                 {files.length > 0 && (
-                  <span className="text-xs text-primary font-black mt-1">
+                  <span style={{ fontSize: "11px", color: "#E8B84B", fontFamily: "'DM Mono', monospace", fontWeight: "bold", marginTop: "6px" }}>
                     {files.length} files selected
                   </span>
                 )}
               </label>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
               {/* Artist Username */}
-              <div className="space-y-2">
-                <Label htmlFor="bulk-artist">Artist Username *</Label>
-                <Input
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                <label htmlFor="bulk-artist" style={labelStyle}>Artist Username *</label>
+                <input
                   id="bulk-artist"
                   value={artistUsername}
                   onChange={e => setArtistUsername(e.target.value)}
+                  onFocus={() => setFocusedField("artistUsername")}
+                  onBlur={() => setFocusedField(null)}
                   placeholder="e.g. emiway_fc_2"
                   required
+                  style={inputStyle("artistUsername")}
                 />
               </div>
 
               {/* Artist Social Handle Credit */}
-              <div className="space-y-2">
-                <Label htmlFor="bulk-credit">Insta Handle / OC Credit *</Label>
-                <Input
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                <label htmlFor="bulk-credit" style={labelStyle}>Insta Handle / Credit *</label>
+                <input
                   id="bulk-credit"
                   value={artistCredit}
                   onChange={e => setArtistCredit(e.target.value)}
+                  onFocus={() => setFocusedField("artistCredit")}
+                  onBlur={() => setFocusedField(null)}
                   placeholder="e.g. @emiway_fc_2"
                   required
+                  style={inputStyle("artistCredit")}
                 />
               </div>
             </div>
 
             {/* Base Title */}
-            <div className="space-y-2">
-              <Label htmlFor="bulk-title">Base Title *</Label>
-              <Input
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <label htmlFor="bulk-title" style={labelStyle}>Base Title *</label>
+              <input
                 id="bulk-title"
                 value={baseTitle}
                 onChange={e => setBaseTitle(e.target.value)}
-                placeholder="e.g. Emiway Live Tour (will add #1, #2...)"
+                onFocus={() => setFocusedField("baseTitle")}
+                onBlur={() => setFocusedField(null)}
+                placeholder="e.g. Emiway Live Tour"
                 required
+                style={inputStyle("baseTitle")}
               />
             </div>
 
             {/* Description */}
-            <div className="space-y-2">
-              <Label htmlFor="bulk-desc">Description (applied to all)</Label>
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <label htmlFor="bulk-desc" style={labelStyle}>Description (applied to all)</label>
               <textarea
                 id="bulk-desc"
                 value={description}
                 onChange={e => setDescription(e.target.value)}
-                className="flex min-h-[60px] w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary placeholder:text-muted-foreground"
+                onFocus={() => setFocusedField("description")}
+                onBlur={() => setFocusedField(null)}
+                style={{
+                  ...inputStyle("description"),
+                  minHeight: "60px",
+                  resize: "vertical"
+                }}
                 placeholder="Description details..."
               />
             </div>
 
             {/* Tags */}
-            <div className="space-y-2">
-              <Label htmlFor="bulk-tags">Tags (comma-separated)</Label>
-              <Input
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <label htmlFor="bulk-tags" style={labelStyle}>Tags (comma-separated)</label>
+              <input
                 id="bulk-tags"
                 value={tags}
                 onChange={e => setTags(e.target.value)}
+                onFocus={() => setFocusedField("tags")}
+                onBlur={() => setFocusedField(null)}
                 placeholder="live, bkp, graphic"
+                style={inputStyle("tags")}
               />
             </div>
 
-            <Button type="submit" className="w-full font-bold">
+            <button 
+              type="submit" 
+              style={{
+                ...primaryButtonStyle,
+                width: "100%",
+                height: "38px",
+                marginTop: "4px"
+              }}
+              onMouseEnter={e => e.currentTarget.style.background = "#dca93a"}
+              onMouseLeave={e => e.currentTarget.style.background = "#E8B84B"}
+            >
               Bulk Upload {files.length > 0 && `(${files.length} Files)`}
-            </Button>
-            <div className="flex items-center gap-1.5 justify-center text-[10px] text-muted-foreground">
-              <AlertCircle className="h-3 w-3 text-emerald-500" />
-              <span>Bulk-uploaded artworks will bypass moderation and go live instantly.</span>
+            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", justifyContent: "center", marginTop: "2px" }}>
+              <AlertCircle style={{ height: "12px", width: "12px", color: "#10B981", flexShrink: 0 }} />
+              <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.4)", fontFamily: "'Inter', sans-serif" }}>
+                Bulk-uploaded artworks will bypass moderation and go live instantly.
+              </span>
             </div>
           </form>
         )}
@@ -239,6 +431,7 @@ export function AdminArtworks() {
   const { showSuccess, showError } = useToast();
   const [updatingId, setUpdatingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [filter, setFilter] = useState("all"); // 'all', 'pending', 'approved', 'rejected'
   const [lightboxUrl, setLightboxUrl] = useState(null);
   const [showBulkModal, setShowBulkModal] = useState(false);
@@ -308,7 +501,6 @@ export function AdminArtworks() {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("Are you sure you want to permanently delete this artwork? This action is irreversible.")) return;
     setDeletingId(id);
 
     // Optimistic UI update in Cache
@@ -336,39 +528,93 @@ export function AdminArtworks() {
   };
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 border-b border-border pb-6">
-        <div>
-          <h1 className="text-3xl font-heading font-black tracking-tight flex items-center gap-3">
-            <ShieldAlert className="h-8 w-8 text-primary animate-pulse" /> Moderate Fan Artworks
+    <div style={{ display: "flex", flexDirection: "column", gap: "24px", paddingBottom: "40px" }}>
+      
+      {/* ── Header ── */}
+      <div style={{ display: "flex", flexDirection: "column", gap: "16px", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid rgba(255,255,255,0.08)", paddingBottom: "24px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <ShieldAlert style={{ height: "16px", width: "16px", color: "#E8B84B" }} />
+            <span style={{
+              fontFamily: "'DM Mono', monospace",
+              fontSize: "11px",
+              letterSpacing: "0.1em",
+              textTransform: "uppercase",
+              color: "#E8B84B",
+              fontWeight: 500
+            }}>
+              Admin Console
+            </span>
+          </div>
+          <h1 style={{
+            fontFamily: "'Instrument Serif', serif",
+            fontStyle: "italic",
+            fontSize: "36px",
+            fontWeight: 400,
+            color: "#fff",
+            margin: 0,
+            lineHeight: 1.1
+          }}>
+            Moderate Fan Artworks
           </h1>
-          <p className="text-muted-foreground text-sm mt-1">
+          <p style={{ margin: 0, fontSize: "14px", color: "rgba(255,255,255,0.45)", maxWidth: "560px", lineHeight: "1.5" }}>
             Review and moderate fan submissions for the Artwork Gallery. Keep the collection spam-free and high-quality!
           </p>
         </div>
-        
-        {/* Buttons / Actions */}
-        <div className="flex items-center gap-3 self-start md:self-auto">
-          <Button
+
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px", marginTop: "8px" }}>
+          <button
             onClick={() => setShowBulkModal(true)}
-            variant="default"
-            className="font-bold flex items-center gap-2"
+            style={{
+              ...primaryButtonStyle,
+              height: "32px",
+              padding: "0 16px"
+            }}
+            onMouseEnter={e => e.currentTarget.style.background = "#dca93a"}
+            onMouseLeave={e => e.currentTarget.style.background = "#E8B84B"}
           >
-            <Upload className="h-4 w-4" /> Bulk Upload
-          </Button>
+            <Upload style={{ height: "14px", width: "14px" }} /> Bulk Upload
+          </button>
 
           {/* Filters */}
-          <div className="flex gap-2 bg-card border border-border p-1 rounded-xl shrink-0">
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "4px",
+            padding: "3px",
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.07)",
+            borderRadius: "10px"
+          }}>
             {["all", "pending", "approved", "rejected"].map(tab => (
               <button
                 key={tab}
                 onClick={() => setFilter(tab)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${
-                  filter === tab
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
+                style={{
+                  padding: "5px 12px",
+                  borderRadius: "7px",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.05em",
+                  border: "none",
+                  cursor: "pointer",
+                  transition: "all 0.15s ease",
+                  background: filter === tab ? "#E8B84B" : "transparent",
+                  color: filter === tab ? "#111113" : "rgba(255, 255, 255, 0.45)"
+                }}
+                onMouseEnter={e => {
+                  if (filter !== tab) {
+                    e.currentTarget.style.color = "#fff";
+                    e.currentTarget.style.background = "rgba(255,255,255,0.02)";
+                  }
+                }}
+                onMouseLeave={e => {
+                  if (filter !== tab) {
+                    e.currentTarget.style.color = "rgba(255, 255, 255, 0.45)";
+                    e.currentTarget.style.background = "transparent";
+                  }
+                }}
               >
                 {tab}
               </button>
@@ -377,191 +623,566 @@ export function AdminArtworks() {
         </div>
       </div>
 
-      {/* Grid */}
+      {/* Content */}
       {loading && artworks.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-32 space-y-4">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">Loading submissions...</p>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "100px 0", gap: "12px" }}>
+          <Loader2 style={{ height: "24px", width: "24px", color: "#E8B84B", animation: "spin 1s linear infinite" }} />
+          <p style={{ fontSize: "12px", color: "rgba(255,255,255,0.45)", fontFamily: "'DM Mono', monospace" }}>Loading submissions…</p>
+          <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
         </div>
       ) : filteredArtworks.length === 0 ? (
-        <div className="py-20 text-center bg-card border border-border rounded-2xl p-8 space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mx-auto text-muted-foreground">
-            <ImageIcon className="h-8 w-8" />
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "80px 0",
+            gap: "16px"
+          }}
+        >
+          <div 
+            style={{
+              width: "56px",
+              height: "56px",
+              borderRadius: "16px",
+              background: "rgba(255,255,255,0.02)",
+              border: "1px solid rgba(255,255,255,0.07)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center"
+            }}
+          >
+            <ImageIcon style={{ height: "24px", width: "24px", color: "rgba(255,255,255,0.25)" }} />
           </div>
-          <h2 className="text-xl font-bold">No submissions found</h2>
-          <p className="text-muted-foreground text-sm max-w-xs mx-auto">
-            {filter === "all" 
-              ? "No fan art has been submitted to the platform yet." 
-              : `There are no artworks currently matching the "${filter}" status.`}
-          </p>
-        </div>
+          <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: "4px" }}>
+            <p style={{ margin: 0, fontWeight: 600, fontSize: "14px", color: "#fff" }}>No submissions found</p>
+            <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.35)" }}>
+              {filter === "all" 
+                ? "No fan art has been submitted to the platform yet." 
+                : `There are no artworks currently matching the "${filter}" status.`}
+            </p>
+          </div>
+        </motion.div>
       ) : (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredArtworks.map((art) => {
-            const isUpdating = updatingId === art.$id;
-            const isDeleting = deletingId === art.$id;
+        <motion.div
+          layout
+          style={{
+            display: "grid",
+            gap: "20px",
+            gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))"
+          }}
+        >
+          <AnimatePresence mode="popLayout">
+            {filteredArtworks.map((art, i) => {
+              const isUpdating = updatingId === art.$id;
+              const isDeleting = deletingId === art.$id;
+              const isBusy = isUpdating || isDeleting;
+              const date = new Date(art.created_at || art.$createdAt).toLocaleDateString(undefined, {
+                month: "short", day: "numeric", year: "numeric",
+              });
 
-            return (
-              <motion.div
-                key={art.$id}
-                layout
-                className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm flex flex-col justify-between"
-              >
-                {/* Visual Image */}
-                <div className="relative group overflow-hidden aspect-video bg-muted border-b border-border">
-                  <img
-                    src={art.image_url}
-                    alt={art.title}
-                    className="w-full h-full object-cover bg-muted"
-                  />
-                  <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                    <button 
-                      onClick={() => setLightboxUrl(art.image_url)}
-                      className="p-2 bg-white/10 text-white rounded-full hover:bg-white/20 transition-colors"
-                      title="View Large"
+              return (
+                <motion.div
+                  key={art.$id}
+                  layout
+                  initial={{ opacity: 0, scale: 0.97 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  transition={{ delay: i * 0.02, duration: 0.2 }}
+                  style={{
+                    position: "relative",
+                    display: "flex",
+                    flexDirection: "column",
+                    borderRadius: "10px",
+                    border: "1px solid rgba(255, 255, 255, 0.07)",
+                    borderLeft: "3px solid #E8B84B",
+                    background: "rgba(255, 255, 255, 0.025)",
+                    overflow: "hidden",
+                    opacity: art.status === "rejected" ? 0.6 : 1,
+                    transition: "opacity 0.2s"
+                  }}
+                >
+                  {/* Visual Image */}
+                  <div style={{
+                    position: "relative",
+                    width: "100%",
+                    aspectRatio: "16/9",
+                    overflow: "hidden",
+                    background: "rgba(255,255,255,0.01)",
+                    borderBottom: "1px solid rgba(255, 255, 255, 0.07)"
+                  }}>
+                    <img
+                      src={art.image_url}
+                      alt={art.title}
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "cover"
+                      }}
+                    />
+                    
+                    {/* Hover tools overlay */}
+                    <div 
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        background: "rgba(0,0,0,0.6)",
+                        opacity: 0,
+                        transition: "opacity 0.2s",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "8px"
+                      }}
+                      onMouseEnter={(e) => e.currentTarget.style.opacity = 1}
+                      onMouseLeave={(e) => e.currentTarget.style.opacity = 0}
                     >
-                      <Eye className="h-5 w-5" />
-                    </button>
-                    <a 
-                      href={art.image_url} 
-                      target="_blank" 
-                      rel="noopener noreferrer" 
-                      className="p-2 bg-white/10 text-white rounded-full hover:bg-white/20 transition-colors"
-                      title="Open Original"
-                    >
-                      <ExternalLink className="h-5 w-5" />
-                    </a>
+                      <button 
+                        type="button"
+                        onClick={() => setLightboxUrl(art.image_url)}
+                        style={{
+                          width: "36px",
+                          height: "36px",
+                          borderRadius: "50%",
+                          background: "rgba(255,255,255,0.1)",
+                          border: "none",
+                          color: "#fff",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: "pointer",
+                          transition: "background 0.2s"
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.25)"}
+                        onMouseLeave={e => e.currentTarget.style.background = "rgba(255,255,255,0.1)"}
+                        title="View Large"
+                      >
+                        <Eye style={{ height: "18px", width: "18px" }} />
+                      </button>
+                      <a 
+                        href={art.image_url} 
+                        target="_blank" 
+                        rel="noopener noreferrer" 
+                        style={{
+                          width: "36px",
+                          height: "36px",
+                          borderRadius: "50%",
+                          background: "rgba(255,255,255,0.1)",
+                          border: "none",
+                          color: "#fff",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: "pointer",
+                          transition: "background 0.2s"
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.25)"}
+                        onMouseLeave={e => e.currentTarget.style.background = "rgba(255,255,255,0.1)"}
+                        title="Open Original"
+                      >
+                        <ExternalLink style={{ height: "18px", width: "18px" }} />
+                      </a>
+                    </div>
+
+                    {/* Status Pill */}
+                    <div style={{ position: "absolute", top: "10px", left: "10px" }}>
+                      <StatusPill status={art.status} />
+                    </div>
+
+                    {/* Edited revision badge */}
+                    {art.is_edited && (
+                      <span style={{
+                        position: "absolute",
+                        top: "10px",
+                        right: "10px",
+                        fontSize: "9px",
+                        fontFamily: "'DM Mono', monospace",
+                        fontWeight: "bold",
+                        background: "#F97316",
+                        color: "#fff",
+                        padding: "3px 10px",
+                        borderRadius: "20px",
+                        border: "1px solid rgba(249,115,22,0.3)",
+                        letterSpacing: "0.1em",
+                        textTransform: "uppercase"
+                      }}>
+                        Revision
+                      </span>
+                    )}
                   </div>
 
-                  {/* Status Pill */}
-                  <span className={`absolute top-3 left-3 text-[10px] font-black uppercase px-2 py-0.5 rounded-full border tracking-wider ${
-                    art.status === "pending"
-                      ? "bg-amber-500/10 border-amber-500/30 text-amber-500"
-                      : art.status === "approved"
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-500"
-                      : "bg-red-500/10 border-red-500/30 text-red-500"
-                  }`}>
-                    {art.status}
-                  </span>
+                  {/* Details */}
+                  <div style={{ padding: "16px", display: "flex", flexDirection: "column", gap: "12px", flex: 1 }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                      <h3 
+                        style={{
+                          margin: 0,
+                          fontFamily: "'Inter', sans-serif",
+                          fontWeight: 600,
+                          fontSize: "16px",
+                          color: "#fff",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis"
+                        }} 
+                        title={art.title}
+                      >
+                        {art.title}
+                      </h3>
+                      
+                      <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                        <span style={{
+                          fontSize: "12px",
+                          fontFamily: "'Inter', sans-serif",
+                          color: "rgba(255,255,255,0.45)"
+                        }}>
+                          Submitted by:{" "}
+                          <Link 
+                            to={`/profile/${art.username}`} 
+                            style={{
+                              color: "#E8B84B",
+                              textDecoration: "underline",
+                              fontWeight: 500,
+                              transition: "color 0.15s ease"
+                            }}
+                            onMouseEnter={e => e.currentTarget.style.color = "#dca93a"}
+                            onMouseLeave={e => e.currentTarget.style.color = "#E8B84B"}
+                          >
+                            @{art.username}
+                          </Link>
+                        </span>
+                        {art.artist_credit && (
+                          <span style={{
+                            fontSize: "12px",
+                            fontFamily: "'DM Mono', monospace",
+                            fontWeight: 500,
+                            color: "#E8B84B"
+                          }}>
+                            Credit: {art.artist_credit}
+                          </span>
+                        )}
+                      </div>
 
-                  {/* Edited revision badge */}
-                  {art.is_edited && (
-                    <span className="absolute top-3 right-3 text-[9px] font-black bg-orange-500 text-white uppercase px-2 py-0.5 rounded-full tracking-wider animate-pulse border border-orange-600 shadow-md">
-                      REVISION
-                    </span>
-                  )}
-                </div>
-
-                {/* Details */}
-                <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                  <div className="space-y-2">
-                    <h3 className="font-bold text-base truncate" title={art.title}>{art.title}</h3>
-                    
-                    <div className="flex flex-col gap-0.5">
-                      <p className="text-xs text-muted-foreground truncate">
-                        Submitted by: <Link to={`/profile/${art.username}`} className="hover:text-primary transition-colors underline font-medium">@{art.username}</Link>
-                      </p>
-                      {art.artist_credit && (
-                        <p className="text-xs text-primary font-black truncate">
-                          Credit: {art.artist_credit}
+                      {art.description && (
+                        <p style={{
+                          margin: 0,
+                          fontSize: "12px",
+                          fontFamily: "'Inter', sans-serif",
+                          color: "rgba(255,255,255,0.35)",
+                          lineClamp: 2,
+                          display: "-webkit-box",
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden",
+                          fontStyle: "italic",
+                          lineHeight: "1.4"
+                        }}>
+                          "{art.description}"
                         </p>
+                      )}
+
+                      {art.tags?.length > 0 && (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", pt: "4px" }}>
+                          {art.tags.map(t => (
+                            <span 
+                              key={t} 
+                              style={{
+                                fontSize: "9px",
+                                fontFamily: "'DM Mono', monospace",
+                                textTransform: "uppercase",
+                                padding: "2px 6px",
+                                background: "rgba(255,255,255,0.03)",
+                                border: "1px solid rgba(255,255,255,0.06)",
+                                borderRadius: "4px",
+                                color: "rgba(255,255,255,0.5)"
+                              }}
+                            >
+                              {t}
+                            </span>
+                          ))}
+                        </div>
                       )}
                     </div>
 
-                    {art.description && (
-                      <p className="text-xs text-muted-foreground/80 line-clamp-2 italic">
-                        "{art.description}"
-                      </p>
-                    )}
+                    <div style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      fontSize: "10px",
+                      fontFamily: "'DM Mono', monospace",
+                      color: "rgba(255,255,255,0.3)",
+                      paddingBottom: "8px",
+                      borderBottom: "1px solid rgba(255,255,255,0.05)"
+                    }}>
+                      <Clock style={{ height: "12px", width: "12px" }} />
+                      <span>Submitted {date}</span>
+                    </div>
 
-                    {art.tags?.length > 0 && (
-                      <div className="flex flex-wrap gap-1 pt-1">
-                        {art.tags.map(t => (
-                          <span key={t} className="text-[10px] px-2 py-0.5 bg-muted rounded border border-border text-muted-foreground font-medium">
-                            {t}
+                    {/* Actions */}
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginTop: "auto" }}>
+                      {art.status === "approved" ? (
+                        <div style={{ display: "flex", gap: "8px", flex: 1 }}>
+                          <span style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            color: "#10B981",
+                            fontWeight: 600,
+                            fontSize: "12px",
+                            background: "rgba(16,185,129,0.08)",
+                            border: "1px solid rgba(16,185,129,0.2)",
+                            padding: "4px 10px",
+                            borderRadius: "8px"
+                          }}>
+                            <Check style={{ height: "14px", width: "14px" }} /> Approved
                           </span>
-                        ))}
+                          <button
+                            type="button"
+                            onClick={() => handleStatusUpdate(art.$id, "rejected")}
+                            disabled={isBusy}
+                            style={{
+                              background: "rgba(220,60,60,0.08)",
+                              border: "1px solid rgba(220,60,60,0.25)",
+                              color: "#ff8c8c",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              padding: "4px 10px",
+                              borderRadius: "8px",
+                              cursor: "pointer",
+                              transition: "all 0.15s ease",
+                              opacity: isBusy ? 0.5 : 1
+                            }}
+                            onMouseEnter={e => {
+                              if (!isBusy) {
+                                e.currentTarget.style.background = "rgba(220,60,60,0.15)";
+                                e.currentTarget.style.color = "#ffbaba";
+                              }
+                            }}
+                            onMouseLeave={e => {
+                              if (!isBusy) {
+                                e.currentTarget.style.background = "rgba(220,60,60,0.08)";
+                                e.currentTarget.style.color = "#ff8c8c";
+                              }
+                            }}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      ) : art.status === "rejected" ? (
+                        <div style={{ display: "flex", gap: "8px", flex: 1 }}>
+                          <span style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            color: "#EF4444",
+                            fontWeight: 600,
+                            fontSize: "12px",
+                            background: "rgba(239,68,68,0.08)",
+                            border: "1px solid rgba(239,68,68,0.2)",
+                            padding: "4px 10px",
+                            borderRadius: "8px"
+                          }}>
+                            <X style={{ height: "14px", width: "14px" }} /> Rejected
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleStatusUpdate(art.$id, "approved")}
+                            disabled={isBusy}
+                            style={{
+                              background: "#10B981",
+                              border: "none",
+                              color: "#fff",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              padding: "4px 10px",
+                              borderRadius: "8px",
+                              cursor: "pointer",
+                              transition: "all 0.15s ease",
+                              opacity: isBusy ? 0.5 : 1
+                            }}
+                            onMouseEnter={e => { if (!isBusy) e.currentTarget.style.background = "#059669"; }}
+                            onMouseLeave={e => { if (!isBusy) e.currentTarget.style.background = "#10B981"; }}
+                          >
+                            Approve
+                          </button>
+                        </div>
+                      ) : (
+                        /* Pending buttons */
+                        <div style={{ display: "flex", gap: "8px", flex: 1 }}>
+                          <button
+                            type="button"
+                            onClick={() => handleStatusUpdate(art.$id, "approved")}
+                            disabled={isBusy}
+                            style={{
+                              flex: 1,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: "6px",
+                              height: "32px",
+                              borderRadius: "8px",
+                              background: "#10B981",
+                              border: "none",
+                              color: "#fff",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              transition: "all 0.15s ease",
+                              opacity: isBusy ? 0.5 : 1
+                            }}
+                            onMouseEnter={e => { if (!isBusy) e.currentTarget.style.background = "#059669"; }}
+                            onMouseLeave={e => { if (!isBusy) e.currentTarget.style.background = "#10B981"; }}
+                          >
+                            {isUpdating ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <Check style={{ height: "14px", width: "14px" }} />}
+                            Approve
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleStatusUpdate(art.$id, "rejected")}
+                            disabled={isBusy}
+                            style={{
+                              flex: 1,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: "6px",
+                              height: "32px",
+                              borderRadius: "8px",
+                              background: "rgba(220,60,60,0.08)",
+                              border: "1px solid rgba(220,60,60,0.25)",
+                              color: "#ff8c8c",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              transition: "all 0.15s ease",
+                              opacity: isBusy ? 0.5 : 1
+                            }}
+                            onMouseEnter={e => {
+                              if (!isBusy) {
+                                e.currentTarget.style.background = "rgba(220,60,60,0.15)";
+                                e.currentTarget.style.color = "#ffbaba";
+                              }
+                            }}
+                            onMouseLeave={e => {
+                              if (!isBusy) {
+                                e.currentTarget.style.background = "rgba(220,60,60,0.08)";
+                                e.currentTarget.style.color = "#ff8c8c";
+                              }
+                            }}
+                          >
+                            {isUpdating ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <X style={{ height: "14px", width: "14px" }} />}
+                            Reject
+                          </button>
+                        </div>
+                      )}
+
+                      <div style={{ position: "relative" }}>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(art.$id)}
+                          disabled={isBusy}
+                          style={{
+                            width: "32px",
+                            height: "32px",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            borderRadius: "8px",
+                            border: "1px solid rgba(255, 255, 255, 0.1)",
+                            background: "rgba(255,255,255,0.02)",
+                            color: "rgba(255,255,255,0.45)",
+                            cursor: "pointer",
+                            transition: "all 0.15s ease",
+                            flexShrink: 0
+                          }}
+                          onMouseEnter={e => {
+                            e.currentTarget.style.color = "#ef4444";
+                            e.currentTarget.style.border = "1px solid rgba(239,68,68,0.3)";
+                            e.currentTarget.style.background = "rgba(239,68,68,0.05)";
+                          }}
+                          onMouseLeave={e => {
+                            e.currentTarget.style.color = "rgba(255,255,255,0.45)";
+                            e.currentTarget.style.border = "1px solid rgba(255, 255, 255, 0.1)";
+                            e.currentTarget.style.background = "rgba(255,255,255,0.02)";
+                          }}
+                        >
+                          {isDeleting ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <Trash2 style={{ height: "14px", width: "14px" }} />}
+                        </button>
+
+                        <AnimatePresence>
+                          {confirmDeleteId === art.$id && (
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.92, y: -6 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.92, y: -6 }}
+                              transition={{ duration: 0.12 }}
+                              style={{
+                                position: "absolute",
+                                bottom: "calc(100% + 8px)",
+                                right: 0,
+                                zIndex: 100,
+                                background: "#151518",
+                                border: "1px solid rgba(239,68,68,0.25)",
+                                borderRadius: "8px",
+                                padding: "12px",
+                                width: "200px",
+                                boxShadow: "0 8px 30px rgba(0,0,0,0.6)"
+                              }}
+                            >
+                              <p style={{ margin: "0 0 10px", fontSize: "11px", color: "rgba(255,255,255,0.7)", lineHeight: "1.4", fontFamily: "'Inter', sans-serif" }}>
+                                Permanently delete this artwork?
+                              </p>
+                              <div style={{ display: "flex", gap: "6px" }}>
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); }}
+                                  style={{
+                                    flex: 1,
+                                    padding: "5px 0",
+                                    borderRadius: "6px",
+                                    background: "transparent",
+                                    border: "1px solid rgba(255,255,255,0.1)",
+                                    color: "rgba(255,255,255,0.6)",
+                                    fontSize: "11px",
+                                    fontWeight: 500,
+                                    cursor: "pointer"
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); handleDelete(art.$id); }}
+                                  style={{
+                                    flex: 1,
+                                    padding: "5px 0",
+                                    borderRadius: "6px",
+                                    background: "rgba(239,68,68,0.12)",
+                                    border: "1px solid rgba(239,68,68,0.3)",
+                                    color: "#f47373",
+                                    fontSize: "11px",
+                                    fontWeight: 600,
+                                    cursor: "pointer"
+                                  }}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
-                    )}
+                    </div>
                   </div>
-
-                  <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground pb-2 border-b border-border/50">
-                    <Clock className="h-3 w-3 shrink-0" />
-                    <span>Submitted {new Date(art.$createdAt).toLocaleDateString()}</span>
-                  </div>
-
-                  {/* Actions */}
-                  <div className="flex items-center justify-between gap-3 pt-2">
-                    {/* If Approved, show Approved check badge, but let admin Reject it */}
-                    {art.status === "approved" ? (
-                      <div className="flex items-center gap-2">
-                        <span className="flex items-center gap-1.5 text-emerald-500 font-bold text-xs bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 rounded-lg">
-                          <Check className="h-4 w-4" /> Approved
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleStatusUpdate(art.$id, "rejected")}
-                          disabled={isUpdating || isDeleting}
-                          className="border-red-500/20 text-red-500 hover:bg-red-500/10 text-xs py-1.5 px-2"
-                        >
-                          Reject
-                        </Button>
-                      </div>
-                    ) : art.status === "rejected" ? (
-                      /* If Rejected, show Rejected badge, but let them Approve it */
-                      <div className="flex items-center gap-2">
-                        <span className="flex items-center gap-1.5 text-red-500 font-bold text-xs bg-red-500/10 border border-red-500/30 px-3 py-1.5 rounded-lg">
-                          <X className="h-4 w-4" /> Rejected
-                        </span>
-                        <Button
-                          size="sm"
-                          onClick={() => handleStatusUpdate(art.$id, "approved")}
-                          disabled={isUpdating || isDeleting}
-                          className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs py-1.5 px-2"
-                        >
-                          Approve
-                        </Button>
-                      </div>
-                    ) : (
-                      /* Pending buttons */
-                      <div className="flex gap-2 flex-1">
-                        <Button
-                          size="sm"
-                          onClick={() => handleStatusUpdate(art.$id, "approved")}
-                          disabled={isUpdating || isDeleting}
-                          className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
-                        >
-                          {isUpdating ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Check className="mr-1.5 h-4 w-4" /> Approve</>}
-                        </Button>
-
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleStatusUpdate(art.$id, "rejected")}
-                          disabled={isUpdating || isDeleting}
-                          className="flex-1 border-red-500/20 text-red-500 hover:bg-red-500/10 font-bold"
-                        >
-                          {isUpdating ? <Loader2 className="h-4 w-4 animate-spin" /> : <><X className="mr-1.5 h-4 w-4" /> Reject</>}
-                        </Button>
-                      </div>
-                    )}
-
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => handleDelete(art.$id)}
-                      disabled={isUpdating || isDeleting}
-                      className="text-muted-foreground hover:text-red-500 hover:bg-red-500/10 shrink-0"
-                    >
-                      {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                    </Button>
-                  </div>
-                </div>
-              </motion.div>
-            );
-          })}
-        </div>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
+        </motion.div>
       )}
 
       {/* Bulk Upload Modal */}
@@ -581,26 +1202,64 @@ export function AdminArtworks() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 9999,
+              background: "rgba(0,0,0,0.9)",
+              backdropFilter: "blur(4px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "16px"
+            }}
             onClick={() => setLightboxUrl(null)}
           >
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="max-w-4xl max-h-[90vh] flex items-center justify-center relative"
+              style={{
+                maxWidth: "100%",
+                maxHeight: "90vh",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                position: "relative"
+              }}
               onClick={e => e.stopPropagation()}
             >
               <img
                 src={lightboxUrl}
                 alt="Large View"
-                className="max-h-[85vh] max-w-full object-contain rounded-lg"
+                style={{
+                  maxHeight: "85vh",
+                  maxWidth: "100%",
+                  objectFit: "contain",
+                  borderRadius: "8px"
+                }}
               />
               <button
-                className="absolute top-4 right-4 bg-black/60 text-white rounded-full p-2 hover:bg-black/80 transition-colors"
+                style={{
+                  position: "absolute",
+                  top: "16px",
+                  right: "16px",
+                  background: "rgba(0,0,0,0.6)",
+                  border: "none",
+                  color: "#fff",
+                  borderRadius: "50%",
+                  padding: "8px",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transition: "background 0.2s"
+                }}
                 onClick={() => setLightboxUrl(null)}
+                onMouseEnter={e => e.currentTarget.style.background = "rgba(0,0,0,0.8)"}
+                onMouseLeave={e => e.currentTarget.style.background = "rgba(0,0,0,0.6)"}
               >
-                <X className="h-5 w-5" />
+                <X style={{ height: "20px", width: "20px" }} />
               </button>
             </motion.div>
           </motion.div>

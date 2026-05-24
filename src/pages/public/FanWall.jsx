@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { databases, ID } from "@/lib/appwrite";
+import { client, databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { useQuery } from "@/hooks/useQuery";
 import { cacheKey, clearCache, setCache } from "@/lib/queryCache";
@@ -10,11 +10,62 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { 
   Heart, Flame, Send, MessageSquare, Loader2, 
-  Sparkles, CheckCircle2, User, Clock, AlertCircle
+  Sparkles, CheckCircle2, User, Clock, AlertCircle,
+  Smile, Plus, Search, X, ChevronLeft
 } from "lucide-react";
 
 const DB = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const POSTS = "fan_wall_posts";
+
+/* ── Emoji Frequency & Category Helpers ─────────────────────── */
+const DEFAULT_QUICK_EMOJIS = ["❤️", "😂", "😮", "😢", "😡"];
+
+function getQuickEmojis() {
+  try {
+    const freq = JSON.parse(localStorage.getItem("bkp_emoji_freq") || "{}");
+    const sorted = Object.entries(freq)
+      .sort((a, b) => b[1] - a[1])
+      .map(entry => entry[0]);
+    const list = [...sorted];
+    for (const def of DEFAULT_QUICK_EMOJIS) {
+      if (list.length >= 5) break;
+      if (!list.includes(def)) list.push(def);
+    }
+    return list.slice(0, 5);
+  } catch {
+    return DEFAULT_QUICK_EMOJIS;
+  }
+}
+
+function trackEmojiUsage(emoji) {
+  try {
+    const freq = JSON.parse(localStorage.getItem("bkp_emoji_freq") || "{}");
+    freq[emoji] = (freq[emoji] || 0) + 1;
+    localStorage.setItem("bkp_emoji_freq", JSON.stringify(freq));
+  } catch { }
+}
+
+const EMOJI_KEYWORDS = {
+  "❤️": "heart love like red favorite", "🧡": "heart orange", "💛": "heart yellow",
+  "💚": "heart green", "💙": "heart blue", "💜": "heart purple",
+  "👍": "thumbs up ok yes cool like agree", "👎": "thumbs down no dislike disagree",
+  "👏": "clap hand celebrate congrats", "😂": "laugh cry fun smile happy lol lmfao",
+  "🤣": "laugh lol smile rofl", "😀": "smile happy joy",
+  "🔥": "fire hot lit clean trend warm flame", "✨": "sparkle shine clean star gold",
+  "🌟": "star shine gold celebrity", "💯": "100 percent perfect real true",
+  "💀": "dead skull rip lmfao lol bone", "💩": "poop dump brown crap",
+  "😮": "wow shock surprise oh stunned", "😢": "sad cry teardrop weep",
+  "😡": "angry mad rage furious", "🙏": "pray hand respect thank please namaste",
+  "🎉": "party celebrate pop balloon", "👀": "eyes look see spy alert",
+};
+
+const CATEGORIZED_EMOJIS = [
+  { name: "Smileys", emojis: ["😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇", "🙂", "🙃", "😉", "😌", "😍", "🥰", "😘", "😋", "😛", "😝", "😜", "🤪", "🤨", "🧐", "🤓", "😎", "🤩", "🥳", "😏", "😒", "😞", "😔", "😟", "😕", "🙁", "☹️", "😣", "😖", "😫", "😩", "🥺", "😢", "😭", "😤", "😠", "😡", "🤬", "🤯", "😳", "🥵", "🥶", "😱", "😨", "😰", "😥", "😓", "🤗", "🤔", "🤭", "🤫", "🤥", "😶", "😐", "😑", "😬", "🙄", "😯", "😦", "😧", "😮", "😲", "😴", "🤤", "😪", "😵", "🤐", "🥴", "🤢", "🤮", "🤧", "😷", "🤒", "🤕"] },
+  { name: "Hearts & Hands", emojis: ["❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💔", "❣️", "💕", "💞", "💓", "💗", "💖", "💘", "💝", "💟", "🤝", "👍", "👎", "👊", "✊", "🤛", "🤜", "🤞", "🤟", "🤘", "👌", "🤌", "🤏", "👈", "👉", "👆", "👇", "☝️", "✋", "🤚", "🖐️", "🖖", "👋", "✍️", "👏", "🙌", "👐", "🤲", "🙏"] },
+  { name: "Fire & Life", emojis: ["🔥", "✨", "🌟", "⚡", "💥", "💯", "🎉", "👑", "💀", "👻", "👽", "🤖", "💩", "👀", "🧠", "❤️‍🔥", "❤️‍🩹"] },
+  { name: "Animals", emojis: ["🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯", "🦁", "🐮", "🐷", "🐸", "🐵", "🐔", "🐧", "🐦", "🦆", "🦅", "🦉", "🐺", "🦄", "🐝", "🦋", "🐢", "🐍", "🐙", "🦑", "🐠", "🐟", "🐬", "🐳", "🦈", "🐆", "🦓", "🦍", "🦒"] },
+  { name: "Activities", emojis: ["⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🎱", "🏓", "🏸", "⛳", "🎣", "🥋", "🥊", "🎿", "🏂", "🛹", "🧗", "🚴", "🏋️", "🏊", "🧘"] },
+];
 
 export function FanWall() {
   const { user, profile } = useAuthStore();
@@ -24,30 +75,11 @@ export function FanWall() {
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // Track user reactions in local storage to prevent spam
-  const [reactedFire, setReactedFire] = useState(() => {
-    try {
-      return new Set(JSON.parse(localStorage.getItem("bkp_fanwall_reacted_fire") || "[]"));
-    } catch {
-      return new Set();
-    }
-  });
-
-  const [reactedHeart, setReactedHeart] = useState(() => {
-    try {
-      return new Set(JSON.parse(localStorage.getItem("bkp_fanwall_reacted_heart") || "[]"));
-    } catch {
-      return new Set();
-    }
-  });
-
-  useEffect(() => {
-    localStorage.setItem("bkp_fanwall_reacted_fire", JSON.stringify(Array.from(reactedFire)));
-  }, [reactedFire]);
-
-  useEffect(() => {
-    localStorage.setItem("bkp_fanwall_reacted_heart", JSON.stringify(Array.from(reactedHeart)));
-  }, [reactedHeart]);
+  // Dynamic reactions schema variables
+  const [reactionsMap, setReactionsMap] = useState({});
+  const [activeReactPostId, setActiveReactPostId] = useState(null);
+  const [reactionView, setReactionView] = useState("bar");
+  const [searchQuery, setSearchQuery] = useState("");
 
   // Fetch approved wall posts (cache for 2 minutes)
   const { data: postsRaw, loading, refetch } = useQuery(
@@ -62,6 +94,78 @@ export function FanWall() {
     },
     { ttl: 2 * 60 * 1000 }
   );
+
+  // Reset reaction popover views when target post shifts
+  useEffect(() => {
+    setReactionView("bar");
+    setSearchQuery("");
+  }, [activeReactPostId]);
+
+  // Click outside to collapse active popover safely
+  useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (activeReactPostId && !e.target.closest(".reaction-popover-container")) {
+        setActiveReactPostId(null);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [activeReactPostId]);
+
+  // Fetch reactions relational list from Appwrite (maximum 1000 items)
+  useEffect(() => {
+    const fetchReactions = async () => {
+      try {
+        const res = await databases.listDocuments(DB, "fan_wall_reactions", [Query.limit(1000)]);
+        const map = {};
+        res.documents.forEach((doc) => {
+          if (!map[doc.post_id]) map[doc.post_id] = [];
+          map[doc.post_id].push(doc);
+        });
+        setReactionsMap(map);
+      } catch (err) {
+        console.error("Failed to load reactions:", err);
+      }
+    };
+    fetchReactions();
+  }, [postsRaw]);
+
+  // Real-time server push binding for instant interaction updates
+  useEffect(() => {
+    const unsubReactions = client.subscribe(
+      `databases.${DB}.collections.fan_wall_reactions.documents`,
+      ({ events, payload }) => {
+        if (!events?.length) return;
+        if (events.some(e => e.endsWith(".create"))) {
+          setReactionsMap(prev => {
+            const existing = prev[payload.post_id] || [];
+            if (existing.some(r => r.$id === payload.$id)) return prev;
+            return {
+              ...prev,
+              [payload.post_id]: [...existing, payload],
+            };
+          });
+        } else if (events.some(e => e.endsWith(".delete"))) {
+          setReactionsMap(prev => {
+            const existing = prev[payload.post_id] || [];
+            return {
+              ...prev,
+              [payload.post_id]: existing.filter(r => r.$id !== payload.$id),
+            };
+          });
+        } else if (events.some(e => e.endsWith(".update"))) {
+          setReactionsMap(prev => {
+            const existing = prev[payload.post_id] || [];
+            return {
+              ...prev,
+              [payload.post_id]: existing.map(r => r.$id === payload.$id ? payload : r),
+            };
+          });
+        }
+      }
+    );
+    return () => unsubReactions();
+  }, []);
 
   const rawList = postsRaw ?? [];
 
@@ -110,66 +214,46 @@ export function FanWall() {
     }
   };
 
-  const handleReaction = async (postId, type) => {
+  const handleToggleReaction = async (postId, emoji) => {
     if (!user) {
       navigate("/login");
       return;
     }
 
-    const isFire = type === "fire";
-    const set = isFire ? reactedFire : reactedHeart;
-    const setSetter = isFire ? setReactedFire : setReactedHeart;
-    const hasReacted = set.has(postId);
-
-    const postIdx = posts.findIndex(p => p.$id === postId);
-    if (postIdx === -1) return;
-    const post = posts[postIdx];
-
-    const currentCount = isFire ? (post.reaction_fire ?? 0) : (post.reaction_heart ?? 0);
-    const newCount = hasReacted ? Math.max(0, currentCount - 1) : currentCount + 1;
-
-    // Optimistic state update in hook cache
-    const updatedPost = {
-      ...post,
-      [isFire ? "reaction_fire" : "reaction_heart"]: newCount
-    };
-    
-    // Replace the item in raw list to update UI instantly
-    const cacheHit = postsRaw ?? [];
-    const newCacheList = cacheHit.map(p => p.$id === postId ? updatedPost : p);
-    
-    // Directly inject in the memory cache and re-render
-    setCacheLocal(cacheKey("fanwall", "posts"), newCacheList);
-
-    // Update state to trigger reaction status tracking
-    setSetter(prev => {
-      const next = new Set(prev);
-      if (hasReacted) next.delete(postId);
-      else next.add(postId);
-      return next;
-    });
+    const postReactions = reactionsMap[postId] || [];
+    const myReaction = postReactions.find(r => r.user_id === user.$id);
 
     try {
-      await databases.updateDocument(DB, POSTS, postId, {
-        [isFire ? "reaction_fire" : "reaction_heart"]: newCount
-      });
-      clearCache("fanwall");
+      if (!myReaction) {
+        // Case A: No reaction yet. Create one!
+        const payload = {
+          post_id: postId,
+          user_id: user.$id,
+          username: profile?.username || user.name,
+          avatar_url: profile?.avatar_url || "",
+          emoji,
+          reacted_at: new Date().toISOString(),
+        };
+        await databases.createDocument(DB, "fan_wall_reactions", ID.unique(), payload);
+      } else if (myReaction.emoji === emoji) {
+        // Case B: Same emoji. Toggle off! Delete it!
+        await databases.deleteDocument(DB, "fan_wall_reactions", myReaction.$id);
+      } else {
+        // Case C: Different emoji. Update to the new one!
+        await databases.updateDocument(DB, "fan_wall_reactions", myReaction.$id, {
+          emoji,
+          reacted_at: new Date().toISOString(),
+        });
+      }
     } catch (err) {
-      // Revert optimistic state
-      setSetter(prev => {
-        const next = new Set(prev);
-        if (hasReacted) next.add(postId);
-        else next.delete(postId);
-        return next;
-      });
-      showError("Could not save reaction.");
+      showError("Reaction update failed: " + err.message);
     }
   };
 
-  // Direct, safe ES6 cache setter
-  const setCacheLocal = (key, data) => {
-    setCache(key, data, 2 * 60 * 1000);
-    refetch(); // This will trigger read from cache instantly
+  const formatCount = (num) => {
+    if (num >= 1000000) return (num / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
+    if (num >= 1000) return (num / 1000).toFixed(1).replace(/\.0$/, "") + "K";
+    return num.toString();
   };
 
   const containerVariants = {
@@ -228,8 +312,26 @@ export function FanWall() {
               className="grid gap-6 md:grid-cols-2"
             >
               {posts.map((post) => {
-                const hasFired = reactedFire.has(post.$id);
-                const hasHearted = reactedHeart.has(post.$id);
+                const postReactions = reactionsMap[post.$id] || [];
+                const emojiGroups = {};
+                postReactions.forEach(r => {
+                  if (!emojiGroups[r.emoji]) {
+                    emojiGroups[r.emoji] = {
+                      emoji: r.emoji,
+                      count: 0,
+                      users: []
+                    };
+                  }
+                  emojiGroups[r.emoji].count++;
+                  emojiGroups[r.emoji].users.push(r.user_id);
+                });
+                const sortedGroups = Object.values(emojiGroups).sort((a, b) => b.count - a.count);
+                const top3 = sortedGroups.slice(0, 3);
+                const remainingGroups = sortedGroups.slice(3);
+                const remainingCount = remainingGroups.reduce((sum, g) => sum + g.count, 0);
+                const myReaction = postReactions.find(r => r.user_id === user?.$id);
+                const myReactedEmoji = myReaction?.emoji;
+
                 const formattedDate = new Date(post.created_at).toLocaleDateString(undefined, {
                   month: "short",
                   day: "numeric",
@@ -284,31 +386,190 @@ export function FanWall() {
                       "{post.message}"
                     </p>
 
-                    {/* Footer: Reactions */}
-                    <div className="flex items-center gap-3 pt-3 border-t border-border/60">
-                      <button
-                        onClick={() => handleReaction(post.$id, "fire")}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black transition-all border ${
-                          hasFired
-                            ? "bg-orange-500/10 border-orange-500/30 text-orange-500"
-                            : "bg-muted border-border text-muted-foreground hover:border-orange-500/30 hover:text-orange-500"
-                        }`}
-                      >
-                        <Flame className={`h-4 w-4 ${hasFired ? "fill-orange-500 animate-flame" : ""}`} />
-                        <span>{post.reaction_fire ?? 0}</span>
-                      </button>
+                    {/* Footer: Reactions (Instagram Broadcast style) */}
+                    <div className="flex items-center flex-wrap gap-2 pt-3 border-t border-border/60">
+                      {top3.map((group) => {
+                        const hasReactedThis = myReactedEmoji === group.emoji;
+                        return (
+                          <button
+                            key={group.emoji}
+                            onClick={() => handleToggleReaction(post.$id, group.emoji)}
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all border select-none ${
+                              hasReactedThis
+                                ? "bg-primary/10 border-primary/30 text-primary shadow-[0_0_12px_rgba(239,68,68,0.15)] animate-pulse"
+                                : "bg-muted border-border text-muted-foreground hover:border-primary/30 hover:text-primary transition-all"
+                            }`}
+                          >
+                            <span className="text-sm select-none leading-none">{group.emoji}</span>
+                            <span>{formatCount(group.count)}</span>
+                          </button>
+                        );
+                      })}
 
-                      <button
-                        onClick={() => handleReaction(post.$id, "heart")}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black transition-all border ${
-                          hasHearted
-                            ? "bg-pink-500/10 border-pink-500/30 text-pink-500"
-                            : "bg-muted border-border text-muted-foreground hover:border-pink-500/30 hover:text-pink-500"
-                        }`}
-                      >
-                        <Heart className={`h-4 w-4 ${hasHearted ? "fill-pink-500 animate-pulse" : ""}`} />
-                        <span>{post.reaction_heart ?? 0}</span>
-                      </button>
+                      {remainingCount > 0 && (
+                        <button
+                          onClick={() => setActiveReactPostId(post.$id)}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all border select-none ${
+                            remainingGroups.some(g => g.emoji === myReactedEmoji)
+                              ? "bg-primary/10 border-primary/30 text-primary shadow-[0_0_12px_rgba(239,68,68,0.15)]"
+                              : "bg-muted border-border text-muted-foreground hover:border-primary/30 hover:text-primary transition-all"
+                          }`}
+                        >
+                          <span>+{formatCount(remainingCount)}</span>
+                        </button>
+                      )}
+
+                      {/* Smiley Plus React Trigger */}
+                      <div className="relative reaction-popover-container inline-flex">
+                        <button
+                          onClick={() => setActiveReactPostId(activeReactPostId === post.$id ? null : post.$id)}
+                          className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all ${
+                            activeReactPostId === post.$id
+                              ? "bg-primary/10 border-primary/30 text-primary scale-110"
+                              : "bg-muted border-border text-muted-foreground hover:border-primary/30 hover:text-primary hover:scale-105"
+                          }`}
+                          title="React to post"
+                        >
+                          <Smile className="h-4 w-4" />
+                        </button>
+
+                        {/* Reaction popup overlay */}
+                        <AnimatePresence>
+                          {activeReactPostId === post.$id && (
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.95, y: 8 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+                              transition={{ type: "spring", stiffness: 450, damping: 28 }}
+                              className="absolute bottom-full left-0 mb-2 z-30"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {reactionView === "bar" ? (
+                                <div className="flex items-center gap-0.5 bg-[#18181b]/95 border border-zinc-800 px-1.5 py-1 rounded-full shadow-[0_8px_32px_rgba(0,0,0,0.65)] backdrop-blur-md">
+                                  {getQuickEmojis().map((emoji) => {
+                                    const hasReacted = postReactions.some(r => r.user_id === user?.$id && r.emoji === emoji);
+                                    return (
+                                      <motion.button
+                                        key={emoji}
+                                        type="button"
+                                        whileHover={{ scale: 1.25, y: -2 }}
+                                        whileTap={{ scale: 0.9 }}
+                                        onClick={() => {
+                                          trackEmojiUsage(emoji);
+                                          handleToggleReaction(post.$id, emoji);
+                                          setActiveReactPostId(null);
+                                        }}
+                                        className={`text-lg w-8 h-8 rounded-full flex items-center justify-center select-none transition-all duration-150 ${
+                                          hasReacted
+                                            ? "bg-primary/20 ring-2 ring-primary ring-offset-1 ring-offset-[#18181b] scale-110"
+                                            : "hover:bg-zinc-800"
+                                        }`}
+                                      >
+                                        {emoji}
+                                      </motion.button>
+                                    );
+                                  })}
+
+                                  {/* Plus Button */}
+                                  <motion.button
+                                    type="button"
+                                    whileHover={{ scale: 1.15 }}
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setReactionView("picker");
+                                    }}
+                                    className="w-7 h-7 rounded-full flex items-center justify-center select-none ml-0.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 hover:text-white transition-all animate-pulse"
+                                    title="More emojis"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </motion.button>
+                                </div>
+                              ) : (
+                                <div
+                                  className="bg-zinc-950 border border-zinc-800 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.7)] flex flex-col backdrop-blur-xl"
+                                  style={{ width: 240, height: 220 }}
+                                >
+                                  {/* Back + search */}
+                                  <div className="flex items-center gap-2 px-2.5 pt-2.5 pb-2 shrink-0 border-b border-zinc-900">
+                                    <button
+                                      onClick={() => { setReactionView("bar"); setSearchQuery(""); }}
+                                      className="w-6 h-6 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all shrink-0 border border-zinc-800"
+                                    >
+                                      <ChevronLeft className="w-3.5 h-3.5" />
+                                    </button>
+                                    <div className="relative flex-1 min-w-0">
+                                      <input
+                                        type="text"
+                                        autoFocus
+                                        placeholder="Search..."
+                                        value={searchQuery}
+                                        onChange={(e) => setSearchQuery(e.target.value)}
+                                        className="w-full bg-zinc-900 border border-zinc-800 rounded-lg pl-2 pr-6 py-1 text-[11px] text-white placeholder:text-zinc-600 outline-none focus:border-primary/50 transition-colors"
+                                      />
+                                      {searchQuery && (
+                                        <button
+                                          onClick={() => setSearchQuery("")}
+                                          className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+                                        >
+                                          <X className="w-3 h-3" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Scrollable emoji grid */}
+                                  <div className="flex-1 overflow-y-auto no-scrollbar px-2.5 pb-2.5 pt-2 space-y-2">
+                                    {(() => {
+                                      let totalMatch = 0;
+                                      const q = searchQuery.trim().toLowerCase();
+                                      const rows = CATEGORIZED_EMOJIS.map((cat) => {
+                                        const filtered = cat.emojis.filter(emoji => {
+                                          if (!q) return true;
+                                          return emoji.includes(q) || (EMOJI_KEYWORDS[emoji] || "").toLowerCase().includes(q);
+                                        });
+                                        if (!filtered.length) return null;
+                                        totalMatch += filtered.length;
+                                        return (
+                                          <div key={cat.name}>
+                                            <p className="text-[8px] font-bold text-zinc-600 uppercase tracking-widest mb-1">{cat.name}</p>
+                                            <div className="grid grid-cols-6 gap-[2px] justify-items-center">
+                                              {filtered.map((emoji) => {
+                                                const hasReacted = postReactions.some(r => r.user_id === user?.$id && r.emoji === emoji);
+                                                return (
+                                                  <motion.button
+                                                    key={emoji} type="button"
+                                                    whileHover={{ scale: 1.22 }} whileTap={{ scale: 0.9 }}
+                                                    onClick={() => {
+                                                      trackEmojiUsage(emoji);
+                                                      handleToggleReaction(post.$id, emoji);
+                                                      setActiveReactPostId(null);
+                                                    }}
+                                                    className={`text-base w-7 h-7 rounded-lg flex items-center justify-center select-none transition-all ${
+                                                      hasReacted
+                                                        ? "bg-primary/20 ring-1 ring-primary ring-offset-1 ring-offset-zinc-950 scale-105"
+                                                        : "hover:bg-zinc-800"
+                                                    }`}
+                                                  >
+                                                    {emoji}
+                                                  </motion.button>
+                                                );
+                                              })}
+                                            </div>
+                                          </div>
+                                        );
+                                      });
+                                      return totalMatch === 0
+                                        ? <p className="text-center text-xs text-zinc-600 py-8">No results.</p>
+                                        : rows;
+                                    })()}
+                                  </div>
+                                </div>
+                              )}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
                     </div>
                   </motion.div>
                 );

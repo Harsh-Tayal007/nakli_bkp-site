@@ -78,6 +78,38 @@ export function Home() {
   const [cfg, setCfg] = useState(loadConfig);
   const { user, profile } = useAuthStore();
 
+  const { data: dbCfg } = useQuery(
+    cacheKey("home", "config"),
+    async () => {
+      try {
+        const doc = await databases.getDocument(DATABASE_ID, "homepage_config", "settings");
+        if (doc && doc.config) {
+          const parsed = JSON.parse(doc.config);
+          return {
+            hero: {
+              ...DEFAULT_CONFIG.hero,
+              ...parsed.hero,
+              ctaPrimary: { ...DEFAULT_CONFIG.hero.ctaPrimary, ...parsed.hero?.ctaPrimary },
+              ctaSecondary: { ...DEFAULT_CONFIG.hero.ctaSecondary, ...parsed.hero?.ctaSecondary }
+            },
+            stats: parsed.stats ?? DEFAULT_CONFIG.stats,
+            sections: { ...DEFAULT_CONFIG.sections, ...parsed.sections },
+          };
+        }
+      } catch (e) {
+        console.error("Error loading homepage config from database:", e);
+      }
+      return null;
+    },
+    { ttl: 5 * 60 * 1000 }
+  );
+
+  useEffect(() => {
+    if (dbCfg) {
+      setCfg(dbCfg);
+    }
+  }, [dbCfg]);
+
   useEffect(() => {
     const onStorage = () => setCfg(loadConfig());
     window.addEventListener("storage", onStorage);

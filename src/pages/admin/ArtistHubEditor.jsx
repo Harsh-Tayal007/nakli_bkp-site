@@ -1,468 +1,593 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { databases } from "@/lib/appwrite";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { motion } from "framer-motion";
-import { Save, Loader2, Image as ImageIcon, Camera, AlertCircle, CheckCircle2 } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 import { clearCache } from "@/lib/queryCache";
 
 const DATABASE_ID = "nakli_bkp_db";
 const COLLECTION_ID = "artist_profile";
 const DOC_ID = "emiway_bantai";
 
+/* ─── tiny design primitives ─── */
+const GOLD = "#E8B84B";
+const GOLD_DIM = "rgba(232,184,75,0.15)";
+
+const sectionVariants = {
+  hidden: { opacity: 0, y: 12 },
+  visible: (i) => ({ opacity: 1, y: 0, transition: { delay: i * 0.06, duration: 0.35, ease: "easeOut" } }),
+};
+
+/* ─── Toggle ─── */
+function Toggle({ id, checked, onChange, disabled }) {
+  return (
+    <label htmlFor={id} style={{ display: "inline-flex", alignItems: "center", cursor: disabled ? "not-allowed" : "pointer", gap: 10 }}>
+      <span
+        role="switch"
+        aria-checked={checked}
+        style={{
+          display: "inline-block", position: "relative",
+          width: 44, height: 24, borderRadius: 12,
+          background: checked ? GOLD : "rgba(255,255,255,0.12)",
+          border: `1.5px solid ${checked ? GOLD : "rgba(255,255,255,0.2)"}`,
+          transition: "background 0.2s, border-color 0.2s",
+          flexShrink: 0,
+        }}
+      >
+        <span style={{
+          position: "absolute", top: 2, left: checked ? 20 : 2,
+          width: 16, height: 16, borderRadius: "50%",
+          background: checked ? "#1a1a1a" : "rgba(255,255,255,0.5)",
+          transition: "left 0.2s, background 0.2s",
+        }} />
+      </span>
+      <input id={id} type="checkbox" checked={checked} onChange={onChange} disabled={disabled}
+        style={{ position: "absolute", opacity: 0, width: 0, height: 0 }} />
+    </label>
+  );
+}
+
+/* ─── Section Card ─── */
+function Section({ title, icon, children, index }) {
+  return (
+    <motion.div custom={index} variants={sectionVariants} initial="hidden" animate="visible"
+      style={{
+        background: "rgba(255,255,255,0.03)",
+        border: "1px solid rgba(255,255,255,0.08)",
+        borderLeft: `3px solid ${GOLD}`,
+        borderRadius: 12,
+        overflow: "hidden",
+      }}
+    >
+      <div style={{
+        display: "flex", alignItems: "center", gap: 10,
+        padding: "14px 20px",
+        borderBottom: "1px solid rgba(255,255,255,0.06)",
+        background: "rgba(255,255,255,0.02)",
+      }}>
+        <span style={{ fontSize: 15, color: GOLD }}>{icon}</span>
+        <span style={{ fontFamily: "'DM Mono', monospace", fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: GOLD, fontWeight: 500 }}>{title}</span>
+      </div>
+      <div style={{ padding: "20px 20px" }}>{children}</div>
+    </motion.div>
+  );
+}
+
+/* ─── Field ─── */
+function Field({ label, hint, children }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <label style={{ fontSize: 12, fontWeight: 500, color: "rgba(255,255,255,0.55)", letterSpacing: "0.04em" }}>{label}</label>
+      {children}
+      {hint && <span style={{ fontSize: 11, color: "rgba(255,255,255,0.3)" }}>{hint}</span>}
+    </div>
+  );
+}
+
+const inputStyle = {
+  width: "100%", boxSizing: "border-box",
+  background: "rgba(255,255,255,0.05)",
+  border: "1px solid rgba(255,255,255,0.1)",
+  borderRadius: 8, padding: "10px 13px",
+  color: "#fff", fontSize: 14, fontFamily: "inherit",
+  outline: "none", transition: "border-color 0.15s",
+};
+
+function Input({ ...props }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <input
+      {...props}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={{ ...inputStyle, borderColor: focused ? GOLD : "rgba(255,255,255,0.1)", ...props.style }}
+    />
+  );
+}
+
+function Textarea({ ...props }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <textarea
+      {...props}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={{
+        ...inputStyle, resize: "vertical", minHeight: 96, lineHeight: 1.6,
+        borderColor: focused ? GOLD : "rgba(255,255,255,0.1)",
+        ...props.style,
+      }}
+    />
+  );
+}
+
+/* ─── Toast ─── */
+function Toast({ message, onDismiss }) {
+  useEffect(() => {
+    if (!message.text) return;
+    const t = setTimeout(onDismiss, 5000);
+    return () => clearTimeout(t);
+  }, [message, onDismiss]);
+
+  if (!message.text) return null;
+  const isSuccess = message.type === "success";
+  return (
+    <AnimatePresence>
+      <motion.div
+        initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
+        style={{
+          display: "flex", alignItems: "flex-start", gap: 10,
+          padding: "12px 16px", borderRadius: 10,
+          background: isSuccess ? "rgba(50,180,100,0.12)" : "rgba(220,60,60,0.12)",
+          border: `1px solid ${isSuccess ? "rgba(50,180,100,0.3)" : "rgba(220,60,60,0.3)"}`,
+        }}
+      >
+        <span style={{ fontSize: 16, marginTop: 1 }}>{isSuccess ? "✓" : "!"}</span>
+        <p style={{ margin: 0, fontSize: 13, color: isSuccess ? "#5ce89b" : "#f47373", lineHeight: 1.5 }}>{message.text}</p>
+        <button onClick={onDismiss} style={{ marginLeft: "auto", background: "none", border: "none", color: "rgba(255,255,255,0.3)", cursor: "pointer", fontSize: 18, lineHeight: 1, padding: 0, flexShrink: 0 }}>×</button>
+      </motion.div>
+    </AnimatePresence>
+  );
+}
+
+/* ─── Avatar Upload ─── */
+function AvatarUpload({ avatarUrl, setAvatarUrl, setMessage }) {
+  const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const inputRef = useRef();
+
+  const handleFile = async (file) => {
+    if (!file) return;
+    const workerUrl = import.meta.env.VITE_WORKER_UPLOAD_URL;
+    if (!workerUrl) { setMessage({ type: "error", text: "Cloudflare Worker upload URL is missing in .env" }); return; }
+    setUploading(true);
+    setMessage({ type: "", text: "" });
+    const formData = new FormData();
+    formData.append("file", file);
+    try {
+      const res = await fetch(workerUrl, { method: "POST", body: formData });
+      const data = await res.json();
+      if (data.secure_url) { setAvatarUrl(data.secure_url); setMessage({ type: "success", text: "Image uploaded — click Save to publish." }); }
+      else throw new Error("Upload failed");
+    } catch { setMessage({ type: "error", text: "Failed to upload image." }); }
+    finally { setUploading(false); }
+  };
+
+  return (
+    <div style={{ display: "flex", gap: 20, alignItems: "center", flexWrap: "wrap" }}>
+      {/* Preview */}
+      <div style={{
+        width: 96, height: 96, borderRadius: 12, flexShrink: 0,
+        border: `2px dashed ${dragging ? GOLD : "rgba(255,255,255,0.15)"}`,
+        background: dragging ? GOLD_DIM : "rgba(255,255,255,0.04)",
+        overflow: "hidden", position: "relative",
+        transition: "border-color 0.15s, background 0.15s",
+        display: "flex", alignItems: "center", justifyContent: "center",
+      }}>
+        {avatarUrl
+          ? <img src={avatarUrl} alt="Cover" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          : <span style={{ fontSize: 28, opacity: 0.3 }}>🎵</span>
+        }
+        {uploading && (
+          <div style={{
+            position: "absolute", inset: 0, background: "rgba(0,0,0,0.65)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+          }}>
+            <span style={{ color: GOLD, fontSize: 11, fontFamily: "monospace" }}>uploading…</span>
+          </div>
+        )}
+      </div>
+
+      {/* Drop zone */}
+      <div
+        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => { e.preventDefault(); setDragging(false); handleFile(e.dataTransfer.files[0]); }}
+        onClick={() => inputRef.current?.click()}
+        style={{
+          flex: 1, minWidth: 180, padding: "16px 18px",
+          border: `1.5px dashed ${dragging ? GOLD : "rgba(255,255,255,0.12)"}`,
+          borderRadius: 10, cursor: "pointer",
+          background: dragging ? GOLD_DIM : "transparent",
+          transition: "border-color 0.15s, background 0.15s",
+          textAlign: "center",
+        }}
+      >
+        <input ref={inputRef} type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => handleFile(e.target.files[0])} />
+        <p style={{ margin: 0, fontSize: 13, color: "rgba(255,255,255,0.5)" }}>
+          Drag & drop or <span style={{ color: GOLD, textDecoration: "underline" }}>browse</span>
+        </p>
+        <p style={{ margin: "4px 0 0", fontSize: 11, color: "rgba(255,255,255,0.25)" }}>JPG, PNG, WEBP — Cloudinary CDN</p>
+      </div>
+
+      {avatarUrl && (
+        <button onClick={() => setAvatarUrl("")} style={{
+          background: "rgba(220,60,60,0.1)", border: "1px solid rgba(220,60,60,0.25)",
+          color: "#f47373", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 12,
+        }}>
+          Remove
+        </button>
+      )}
+    </div>
+  );
+}
+
+/* ─── Sync Action Row ─── */
+function SyncRow({ label, description, onSync, syncing, saving }) {
+  return (
+    <div style={{
+      display: "flex", flexWrap: "wrap", gap: 14, alignItems: "flex-start",
+      padding: "14px 16px", borderRadius: 10,
+      background: "rgba(255,255,255,0.02)",
+      border: "1px solid rgba(255,255,255,0.07)",
+    }}>
+      <div style={{ flex: 1, minWidth: 180 }}>
+        <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "rgba(255,255,255,0.85)" }}>{label}</p>
+        <p style={{ margin: "3px 0 0", fontSize: 12, color: "rgba(255,255,255,0.35)", lineHeight: 1.5 }}>{description}</p>
+      </div>
+      <button
+        type="button"
+        onClick={onSync}
+        disabled={syncing || saving}
+        style={{
+          padding: "8px 18px", borderRadius: 8, cursor: syncing || saving ? "not-allowed" : "pointer",
+          background: syncing ? GOLD_DIM : "transparent",
+          border: `1.5px solid ${syncing ? GOLD : "rgba(255,255,255,0.2)"}`,
+          color: syncing ? GOLD : "rgba(255,255,255,0.65)",
+          fontSize: 12, fontFamily: "'DM Mono', monospace", letterSpacing: "0.04em",
+          opacity: saving ? 0.5 : 1, transition: "all 0.15s", whiteSpace: "nowrap",
+          display: "flex", alignItems: "center", gap: 6,
+        }}
+      >
+        {syncing ? <><Spinner size={12} color={GOLD} /> syncing…</> : "↻ trigger sync"}
+      </button>
+    </div>
+  );
+}
+
+function Spinner({ size = 16, color = "#fff" }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={{ animation: "spin 0.8s linear infinite" }}>
+      <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+      <circle cx="12" cy="12" r="9" stroke={color} strokeWidth="2.5" strokeDasharray="28 14" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/* ─── Main Component ─── */
 export function ArtistHubEditor() {
   const [name, setName] = useState("Emiway Bantai");
-  const [description, setDescription] = useState("Independent Hip-Hop Artist from India.");
+  const [description, setDescription] = useState("");
   const [birthDate, setBirthDate] = useState("1995-11-13");
   const [avatarUrl, setAvatarUrl] = useState("");
-  
-  // Streaming URLs
   const [spotify, setSpotify] = useState("");
   const [youtube, setYoutube] = useState("");
   const [appleMusic, setAppleMusic] = useState("");
   const [jioSaavn, setJioSaavn] = useState("");
-
-  // Official Socials
   const [instagram, setInstagram] = useState("");
   const [twitter, setTwitter] = useState("");
-
-  // Config Flags
   const [showUpcomingShows, setShowUpcomingShows] = useState(false);
   const [carouselAutoPlay, setCarouselAutoPlay] = useState(true);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [syncingMerch, setSyncingMerch] = useState(false);
   const [syncingReleases, setSyncingReleases] = useState(false);
   const [message, setMessage] = useState({ type: "", text: "" });
+  const [isDirty, setIsDirty] = useState(false);
 
   useEffect(() => {
-    const fetchArtistData = async () => {
+    (async () => {
       try {
-        setLoading(true);
         const doc = await databases.getDocument(DATABASE_ID, COLLECTION_ID, DOC_ID);
         setName(doc.name || "");
         setDescription(doc.description || "");
         setBirthDate(doc.birth_date ? doc.birth_date.split("T")[0] : "");
         setAvatarUrl(doc.avatar_url || "");
         setShowUpcomingShows(doc.show_upcoming_shows === true);
-        // Appwrite may return null for newly-added boolean attrs on old docs;
-        // treat null/undefined as true (default on), only explicit false = off
-        const rawAutoPlay = doc.carousel_autoplay;
-        console.log("[ArtistHubEditor] carousel_autoplay from Appwrite:", rawAutoPlay, typeof rawAutoPlay);
-        setCarouselAutoPlay(rawAutoPlay === false ? false : true);
-
-        // Parse streaming links
+        setCarouselAutoPlay(doc.carousel_autoplay === false ? false : true);
         if (doc.streaming_links) {
-          try {
-            const streams = JSON.parse(doc.streaming_links);
-            setSpotify(streams.spotify || "");
-            setYoutube(streams.youtube || "");
-            setAppleMusic(streams.apple_music || "");
-            setJioSaavn(streams.jio_saavn || "");
-          } catch (e) {
-            console.error("Failed to parse streaming links", e);
-          }
+          try { const s = JSON.parse(doc.streaming_links); setSpotify(s.spotify || ""); setYoutube(s.youtube || ""); setAppleMusic(s.apple_music || ""); setJioSaavn(s.jio_saavn || ""); } catch { }
         }
-
-        // Parse social links
         if (doc.social_links) {
-          try {
-            const socials = JSON.parse(doc.social_links);
-            setInstagram(socials.instagram || "");
-            setTwitter(socials.twitter || "");
-          } catch (e) {
-            console.error("Failed to parse social links", e);
-          }
+          try { const s = JSON.parse(doc.social_links); setInstagram(s.instagram || ""); setTwitter(s.twitter || ""); } catch { }
         }
-      } catch (error) {
-        if (error.code === 404) {
-          // Document does not exist, we'll create it on the first save.
-          console.log("Artist profile document 'emiway_bantai' not found. Will create on save.");
-        } else {
-          console.error("Failed to load artist data:", error);
-          setMessage({ type: "error", text: "Failed to load artist profile." });
-        }
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchArtistData();
+      } catch (err) {
+        if (err.code !== 404) setMessage({ type: "error", text: "Failed to load artist profile." });
+      } finally { setLoading(false); setIsDirty(false); }
+    })();
   }, []);
 
-  const handleAvatarUpload = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    const workerUrl = import.meta.env.VITE_WORKER_UPLOAD_URL;
-    if (!workerUrl) {
-      setMessage({ type: "error", text: "Cloudflare Worker upload URL is missing in .env" });
-      return;
-    }
-
-    setUploading(true);
-    setMessage({ type: "", text: "" });
-
-    const formData = new FormData();
-    formData.append("file", file);
-
-    try {
-      const response = await fetch(workerUrl, {
-        method: "POST",
-        body: formData,
-      });
-      const data = await response.json();
-      if (data.secure_url) {
-        setAvatarUrl(data.secure_url);
-        setMessage({ type: "success", text: "Profile image uploaded! Click Save to publish." });
-      } else {
-        throw new Error("Upload failed");
-      }
-    } catch (err) {
-      console.error("Avatar upload failed:", err);
-      setMessage({ type: "error", text: "Failed to upload image to Cloudinary." });
-    } finally {
-      setUploading(false);
-    }
-  };
+  const markDirty = () => setIsDirty(true);
 
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
     setMessage({ type: "", text: "" });
-
-    const streaming_links = JSON.stringify({
-      spotify: spotify.trim(),
-      youtube: youtube.trim(),
-      apple_music: appleMusic.trim(),
-      jio_saavn: jioSaavn.trim(),
-    });
-
-    const social_links = JSON.stringify({
-      instagram: instagram.trim(),
-      twitter: twitter.trim(),
-    });
-
     const data = {
       name: name.trim(),
       description: description.trim(),
       birth_date: birthDate ? new Date(birthDate).toISOString() : null,
       avatar_url: avatarUrl,
-      streaming_links,
-      social_links,
+      streaming_links: JSON.stringify({ spotify: spotify.trim(), youtube: youtube.trim(), apple_music: appleMusic.trim(), jio_saavn: jioSaavn.trim() }),
+      social_links: JSON.stringify({ instagram: instagram.trim(), twitter: twitter.trim() }),
       show_upcoming_shows: Boolean(showUpcomingShows),
       carousel_autoplay: Boolean(carouselAutoPlay),
     };
-    console.log("[ArtistHubEditor] Saving carousel_autoplay:", Boolean(carouselAutoPlay));
-
     try {
-      try {
-        // Try updating first
-        await databases.updateDocument(DATABASE_ID, COLLECTION_ID, DOC_ID, data);
-      } catch (err) {
-        if (err.code === 404) {
-          // Create if not found
-          await databases.createDocument(DATABASE_ID, COLLECTION_ID, DOC_ID, data);
-        } else {
-          throw err;
-        }
-      }
-      setMessage({ type: "success", text: "Artist Hub configuration updated successfully!" });
-      clearCache("hub"); // bust public Artist Hub cache
-    } catch (error) {
-      console.error("Failed to save artist config:", error);
-      setMessage({ type: "error", text: error.message || "Failed to save configuration." });
-    } finally {
-      setSaving(false);
-    }
+      try { await databases.updateDocument(DATABASE_ID, COLLECTION_ID, DOC_ID, data); }
+      catch (err) { if (err.code === 404) await databases.createDocument(DATABASE_ID, COLLECTION_ID, DOC_ID, data); else throw err; }
+      setMessage({ type: "success", text: "Artist Hub configuration saved successfully." });
+      clearCache("hub");
+      setIsDirty(false);
+    } catch (err) {
+      setMessage({ type: "error", text: err.message || "Failed to save configuration." });
+    } finally { setSaving(false); }
   };
 
   const handleSyncMerch = async () => {
-    const workerUrl = import.meta.env.VITE_WORKER_MERCH_URL;
-    if (!workerUrl) {
-      setMessage({ type: "error", text: "Merch Worker URL (VITE_WORKER_MERCH_URL) is missing in .env" });
-      return;
-    }
-
-    setSyncingMerch(true);
-    setMessage({ type: "", text: "" });
-
+    const url = import.meta.env.VITE_WORKER_MERCH_URL;
+    if (!url) { setMessage({ type: "error", text: "VITE_WORKER_MERCH_URL missing in .env" }); return; }
+    setSyncingMerch(true); setMessage({ type: "", text: "" });
     try {
-      const response = await fetch(workerUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" }
-      });
-      const data = await response.json();
-      
-      if (data.success) {
-        setMessage({ type: "success", text: `Merch Sync Complete! Saved ${data.total_saved} items to database.` });
-        clearCache("hub"); // bust hub cache — merch data changed
-      } else {
-        throw new Error(data.error || "Unknown error during sync");
-      }
-    } catch (err) {
-      console.error("Merch sync failed:", err);
-      setMessage({ type: "error", text: "Failed to trigger merch sync worker. Check console for details." });
-    } finally {
-      setSyncingMerch(false);
-    }
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" } });
+      const data = await res.json();
+      if (data.success) { setMessage({ type: "success", text: `Merch sync complete — ${data.total_saved} items saved.` }); clearCache("hub"); }
+      else throw new Error(data.error);
+    } catch { setMessage({ type: "error", text: "Merch sync failed. Check console." }); }
+    finally { setSyncingMerch(false); }
   };
 
   const handleSyncReleases = async () => {
-    const workerUrl = import.meta.env.VITE_WORKER_RELEASES_URL;
-    if (!workerUrl) {
-      setMessage({ type: "error", text: "Releases Worker URL (VITE_WORKER_RELEASES_URL) is missing in .env" });
-      return;
-    }
-
-    setSyncingReleases(true);
-    setMessage({ type: "", text: "" });
-
+    const url = import.meta.env.VITE_WORKER_RELEASES_URL;
+    if (!url) { setMessage({ type: "error", text: "VITE_WORKER_RELEASES_URL missing in .env" }); return; }
+    setSyncingReleases(true); setMessage({ type: "", text: "" });
     try {
-      const response = await fetch(workerUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" }
-      });
-      const data = await response.json();
-      
-      if (data.success) {
-        setMessage({ type: "success", text: `Releases Sync Complete! Saved ${data.total_saved} releases to database.` });
-        clearCache("hub"); // bust hub cache — releases data changed
-      } else {
-        throw new Error(data.error || "Unknown error during sync");
-      }
-    } catch (err) {
-      console.error("Releases sync failed:", err);
-      setMessage({ type: "error", text: "Failed to trigger releases sync worker. Check console for details." });
-    } finally {
-      setSyncingReleases(false);
-    }
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" } });
+      const data = await res.json();
+      if (data.success) { setMessage({ type: "success", text: `Releases sync complete — ${data.total_saved} releases saved.` }); clearCache("hub"); }
+      else throw new Error(data.error);
+    } catch { setMessage({ type: "error", text: "Releases sync failed. Check console." }); }
+    finally { setSyncingReleases(false); }
   };
 
-  if (loading) {
-    return (
-      <div className="flex justify-center items-center min-h-[400px]">
-        <Loader2 className="h-8 w-8 text-primary animate-spin" />
+  /* ─── Font injection (Google Fonts) ─── */
+  useEffect(() => {
+    if (!document.getElementById("artist-hub-fonts")) {
+      const link = document.createElement("link");
+      link.id = "artist-hub-fonts";
+      link.rel = "stylesheet";
+      link.href = "https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap";
+      document.head.appendChild(link);
+    }
+  }, []);
+
+  const rootStyle = {
+    fontFamily: "'Inter', system-ui, sans-serif",
+    background: "linear-gradient(160deg, #0e0e10 0%, #111113 100%)",
+    minHeight: "100vh",
+    color: "#fff",
+    padding: "0 0 80px",
+  };
+
+  if (loading) return (
+    <div style={{ ...rootStyle, display: "flex", alignItems: "center", justifyContent: "center", minHeight: "60vh" }}>
+      <div style={{ textAlign: "center", color: "rgba(255,255,255,0.4)" }}>
+        <Spinner size={28} color={GOLD} />
+        <p style={{ marginTop: 12, fontFamily: "'DM Mono', monospace", fontSize: 12, letterSpacing: "0.1em" }}>loading profile</p>
       </div>
-    );
-  }
+    </div>
+  );
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-3xl font-heading mb-2">Artist Hub Editor</h1>
-        <p className="text-muted-foreground">Manage Emiway Bantai's public details, streaming channels, and socials dynamically.</p>
+    <div style={rootStyle}>
+      {/* ── Header ── */}
+      <div style={{
+        position: "sticky", top: 0, zIndex: 50,
+        background: "rgba(14,14,16,0.92)",
+        backdropFilter: "blur(16px)",
+        borderBottom: "1px solid rgba(255,255,255,0.06)",
+        padding: "0 clamp(16px, 4vw, 32px)",
+      }}>
+        <div style={{ maxWidth: 720, margin: "0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 60 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div style={{ width: 8, height: 8, borderRadius: "50%", background: GOLD, flexShrink: 0 }} />
+            <div>
+              <h1 style={{ margin: 0, fontFamily: "'Instrument Serif', serif", fontSize: "clamp(17px, 3vw, 22px)", fontWeight: 400, lineHeight: 1.1, color: "#fff" }}>
+                Artist Hub Editor
+              </h1>
+              <p style={{ margin: 0, fontSize: 11, color: "rgba(255,255,255,0.3)", fontFamily: "'DM Mono', monospace", letterSpacing: "0.06em" }}>
+                emiway_bantai / nakli_bkp_db
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            form="artist-hub-form"
+            onClick={handleSave}
+            disabled={saving}
+            style={{
+              padding: "9px 22px", borderRadius: 9, cursor: saving ? "not-allowed" : "pointer",
+              background: saving ? GOLD_DIM : GOLD,
+              border: `1.5px solid ${GOLD}`,
+              color: saving ? GOLD : "#111",
+              fontSize: 13, fontWeight: 600,
+              display: "flex", alignItems: "center", gap: 7,
+              transition: "all 0.15s", whiteSpace: "nowrap",
+              opacity: saving ? 0.8 : 1,
+            }}
+          >
+            {saving ? <><Spinner size={13} color={GOLD} /> Saving…</> : (isDirty ? "● Save Changes" : "Save")}
+          </button>
+        </div>
       </div>
 
-      {message.text && (
-        <div
-          className={`p-4 rounded-xl border flex items-center gap-2 ${
-            message.type === "success"
-              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-              : "bg-red-500/10 border-red-500/30 text-red-400"
-          }`}
+      {/* ── Body ── */}
+      <div style={{ maxWidth: 720, margin: "0 auto", padding: "28px clamp(16px, 4vw, 32px) 0" }}>
+
+        {/* Toast */}
+        <div style={{ marginBottom: message.text ? 20 : 0 }}>
+          <Toast message={message} onDismiss={() => setMessage({ type: "", text: "" })} />
+        </div>
+
+        <form
+          id="artist-hub-form"
+          onSubmit={handleSave}
+          onChange={markDirty}
+          style={{ display: "flex", flexDirection: "column", gap: 16 }}
         >
-          {message.type === "success" ? <CheckCircle2 className="h-5 w-5 shrink-0" /> : <AlertCircle className="h-5 w-5 shrink-0" />}
-          <p className="text-sm font-medium">{message.text}</p>
-        </div>
-      )}
+          {/* ── Cover Image ── */}
+          <Section title="Cover Image" icon="🖼" index={0}>
+            <AvatarUpload avatarUrl={avatarUrl} setAvatarUrl={(v) => { setAvatarUrl(v); markDirty(); }} setMessage={setMessage} />
+          </Section>
 
-      <motion.form 
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        onSubmit={handleSave} 
-        className="bg-card p-6 md:p-8 rounded-2xl border border-border shadow-md space-y-6"
-      >
-        {/* Banner/Avatar Uploader */}
-        <div className="flex flex-col sm:flex-row items-center gap-6 pb-6 border-b border-border">
-          <div className="relative group">
-            <div className="w-28 h-28 rounded-2xl overflow-hidden border-2 border-primary/20 bg-muted flex items-center justify-center">
-              {avatarUrl ? (
-                <img src={avatarUrl} alt="Emiway Banner" className="w-full h-full object-cover" />
-              ) : (
-                <ImageIcon className="h-10 w-10 text-muted-foreground" />
-              )}
+          {/* ── Basic Info ── */}
+          <Section title="Basic Info" icon="✦" index={1}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+              <Field label="Artist Name">
+                <Input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Artist name" />
+              </Field>
+              <Field label="Birth Date">
+                <Input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)}
+                  style={{ colorScheme: "dark" }} />
+              </Field>
             </div>
-            <label className="absolute inset-0 bg-black/60 rounded-2xl flex items-center justify-center opacity-0 group-hover:opacity-100 cursor-pointer transition-opacity">
-              <input
-                type="file"
-                className="hidden"
-                accept="image/*"
-                onChange={handleAvatarUpload}
-                disabled={uploading}
-              />
-              <Camera className="h-6 w-6 text-white" />
-            </label>
-          </div>
-          <div className="text-center sm:text-left space-y-1">
-            <h3 className="font-heading text-lg">Artist Profile Cover Image</h3>
-            <p className="text-xs text-muted-foreground max-w-xs">
-              Upload a banner or cover photo. Powered by Cloudinary secure worker.
-            </p>
-            {uploading && (
-              <span className="inline-flex items-center text-xs text-primary font-medium animate-pulse gap-1 pt-1">
-                <Loader2 className="h-3 w-3 animate-spin" /> Uploading image...
-              </span>
-            )}
-          </div>
-        </div>
+            <div style={{ marginTop: 14 }}>
+              <Field label="Biography">
+                <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Write biography…" required />
+              </Field>
+            </div>
+          </Section>
 
-        {/* Basic Info */}
-        <div className="space-y-4">
-          <h2 className="text-xl font-heading text-primary border-b border-border pb-2">Basic Info</h2>
-          
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Artist Name</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} required />
+          {/* ── Streaming ── */}
+          <Section title="Streaming Platforms" icon="▶" index={2}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+              <Field label="Spotify URL">
+                <Input value={spotify} onChange={(e) => setSpotify(e.target.value)} type="url" placeholder="https://open.spotify.com/…" />
+              </Field>
+              <Field label="YouTube Channel">
+                <Input value={youtube} onChange={(e) => setYoutube(e.target.value)} type="url" placeholder="https://youtube.com/…" />
+              </Field>
+              <Field label="Apple Music">
+                <Input value={appleMusic} onChange={(e) => setAppleMusic(e.target.value)} type="url" placeholder="https://music.apple.com/…" />
+              </Field>
+              <Field label="JioSaavn">
+                <Input value={jioSaavn} onChange={(e) => setJioSaavn(e.target.value)} type="url" placeholder="https://jiosaavn.com/…" />
+              </Field>
             </div>
-            <div className="space-y-2">
-              <Label>Birth Date</Label>
-              <Input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} />
-            </div>
-          </div>
+          </Section>
 
-          <div className="space-y-2">
-            <Label>Bio / Description</Label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="flex min-h-[100px] w-full rounded-md border border-border bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              placeholder="Write biography..."
-              required
+          {/* ── Socials ── */}
+          <Section title="Official Socials" icon="◎" index={3}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+              <Field label="Instagram">
+                <Input value={instagram} onChange={(e) => setInstagram(e.target.value)} type="url" placeholder="https://instagram.com/…" />
+              </Field>
+              <Field label="Twitter / X">
+                <Input value={twitter} onChange={(e) => setTwitter(e.target.value)} type="url" placeholder="https://twitter.com/…" />
+              </Field>
+            </div>
+          </Section>
+
+          {/* ── Visibility ── */}
+          <Section title="Visibility Settings" icon="◈" index={4}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {[
+                {
+                  id: "toggle-shows",
+                  label: "Upcoming Shows",
+                  desc: "Display the upcoming shows carousel on the Artist Hub.",
+                  checked: showUpcomingShows,
+                  onChange: (e) => { setShowUpcomingShows(e.target.checked); markDirty(); },
+                },
+                {
+                  id: "toggle-autoplay",
+                  label: "Carousel Auto-Play",
+                  desc: "Merch and Releases carousels scroll automatically every few seconds.",
+                  checked: carouselAutoPlay,
+                  onChange: (e) => { setCarouselAutoPlay(e.target.checked); markDirty(); },
+                },
+              ].map(({ id, label, desc, checked, onChange }) => (
+                <div key={id} style={{
+                  display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16,
+                  padding: "12px 14px", borderRadius: 9,
+                  background: checked ? "rgba(232,184,75,0.05)" : "rgba(255,255,255,0.02)",
+                  border: `1px solid ${checked ? "rgba(232,184,75,0.2)" : "rgba(255,255,255,0.07)"}`,
+                  transition: "background 0.2s, border-color 0.2s",
+                }}>
+                  <div>
+                    <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: checked ? "rgba(255,255,255,0.9)" : "rgba(255,255,255,0.6)" }}>{label}</p>
+                    <p style={{ margin: "2px 0 0", fontSize: 11, color: "rgba(255,255,255,0.3)", lineHeight: 1.5 }}>{desc}</p>
+                  </div>
+                  <Toggle id={id} checked={checked} onChange={onChange} disabled={saving} />
+                </div>
+              ))}
+            </div>
+          </Section>
+        </form>
+
+        {/* ── Integrations — outside form, not part of save ── */}
+        <Section title="Integrations & Sync" icon="⟳" index={5}>
+          <p style={{ margin: "0 0 14px", fontSize: 12, color: "rgba(255,255,255,0.3)", lineHeight: 1.6 }}>
+            These actions talk directly to Cloudflare Workers and are independent of the Save button above.
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <SyncRow
+              label="Sync Merch Data"
+              description="Scrapes bantai.in and flushes the Appwrite merch collection. Use if you don't want to wait for the cron."
+              onSync={handleSyncMerch}
+              syncing={syncingMerch}
+              saving={saving}
+            />
+            <SyncRow
+              label="Sync Spotify Releases"
+              description="Fetches latest albums & singles from Spotify Web API and syncs them to Appwrite."
+              onSync={handleSyncReleases}
+              syncing={syncingReleases}
+              saving={saving}
             />
           </div>
+        </Section>
+
+        {/* ── Bottom save (mobile convenience) ── */}
+        <div style={{ marginTop: 24 }}>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            style={{
+              width: "100%", padding: "13px", borderRadius: 10, cursor: saving ? "not-allowed" : "pointer",
+              background: saving ? "rgba(232,184,75,0.1)" : GOLD,
+              border: `1.5px solid ${GOLD}`,
+              color: saving ? GOLD : "#111",
+              fontSize: 14, fontWeight: 700,
+              display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+              letterSpacing: "0.02em",
+              transition: "all 0.15s",
+            }}
+          >
+            {saving ? <><Spinner size={14} color={GOLD} /> Saving Configuration…</> : "Save Configuration"}
+          </button>
         </div>
-
-        {/* Streaming */}
-        <div className="space-y-4 pt-4 border-t border-border">
-          <h2 className="text-xl font-heading text-primary border-b border-border pb-2">Streaming Platforms</h2>
-          
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Spotify URL</Label>
-              <Input value={spotify} onChange={(e) => setSpotify(e.target.value)} type="url" placeholder="https://open.spotify.com/artist/..." />
-            </div>
-
-            <div className="space-y-2">
-              <Label>YouTube Channel URL</Label>
-              <Input value={youtube} onChange={(e) => setYoutube(e.target.value)} type="url" placeholder="https://youtube.com/..." />
-            </div>
-
-            <div className="space-y-2">
-              <Label>Apple Music URL</Label>
-              <Input value={appleMusic} onChange={(e) => setAppleMusic(e.target.value)} type="url" placeholder="https://music.apple.com/..." />
-            </div>
-
-            <div className="space-y-2">
-              <Label>JioSaavn URL</Label>
-              <Input value={jioSaavn} onChange={(e) => setJioSaavn(e.target.value)} type="url" placeholder="https://jiosaavn.com/..." />
-            </div>
-          </div>
-        </div>
-
-        {/* Official Social Links */}
-        <div className="space-y-4 pt-4 border-t border-border">
-          <h2 className="text-xl font-heading text-primary border-b border-border pb-2">Official Socials</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Official Instagram Link</Label>
-              <Input value={instagram} onChange={(e) => setInstagram(e.target.value)} type="url" placeholder="https://instagram.com/..." />
-            </div>
-            <div className="space-y-2">
-              <Label>Official Twitter / X Link</Label>
-              <Input value={twitter} onChange={(e) => setTwitter(e.target.value)} type="url" placeholder="https://twitter.com/..." />
-            </div>
-          </div>
-        </div>
-
-        {/* Visibility Config */}
-        <div className="space-y-4 pt-4 border-t border-border">
-          <h2 className="text-xl font-heading text-primary border-b border-border pb-2">Visibility Settings</h2>
-          <div className="flex items-center justify-between p-4 border border-border rounded-lg bg-background">
-            <div className="space-y-0.5">
-              <Label className="text-base">Upcoming Shows Section</Label>
-              <p className="text-xs text-muted-foreground">Toggle whether the Upcoming Shows carousel is visible on the Artist Hub.</p>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input type="checkbox" className="sr-only peer" checked={showUpcomingShows} onChange={(e) => setShowUpcomingShows(e.target.checked)} disabled={saving} />
-              <div className="w-11 h-6 bg-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-            </label>
-          </div>
-
-          {/* Carousel Auto-Play */}
-          <div className="flex items-center justify-between p-4 border border-border rounded-lg bg-background">
-            <div className="space-y-0.5">
-              <Label className="text-base">Carousel Auto-Play</Label>
-              <p className="text-xs text-muted-foreground">When enabled, the Merch and Releases carousels will scroll automatically every few seconds.</p>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input type="checkbox" className="sr-only peer" checked={carouselAutoPlay} onChange={(e) => setCarouselAutoPlay(e.target.checked)} disabled={saving} />
-              <div className="w-11 h-6 bg-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-            </label>
-          </div>
-        </div>
-
-        {/* Integrations & Sync */}
-        <div className="space-y-4 pt-4 border-t border-border">
-          <h2 className="text-xl font-heading text-primary border-b border-border pb-2">Integrations & Sync</h2>
-          
-          {/* Merch Sync */}
-          <div className="flex items-center justify-between p-4 border border-border rounded-lg bg-background">
-            <div className="space-y-1">
-              <Label className="text-base">Sync / Flush Merch Data</Label>
-              <p className="text-xs text-muted-foreground max-w-sm">Manually trigger the Cloudflare Worker to scrape bantai.in and update the Appwrite database instantly. Useful if you don't want to wait for the next cron job.</p>
-            </div>
-            <Button 
-              type="button" 
-              variant="outline" 
-              onClick={handleSyncMerch} 
-              disabled={syncingMerch || saving}
-              className="border-primary/50 text-primary hover:bg-primary hover:text-primary-foreground"
-            >
-              {syncingMerch ? (
-                <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Syncing...</>
-              ) : (
-                "Trigger Sync"
-              )}
-            </Button>
-          </div>
-
-          {/* Releases Sync */}
-          <div className="flex items-center justify-between p-4 border border-border rounded-lg bg-background">
-            <div className="space-y-1">
-              <Label className="text-base">Sync / Flush Spotify Releases</Label>
-              <p className="text-xs text-muted-foreground max-w-sm">Manually trigger the Cloudflare Worker to fetch Emiway Bantai's latest albums & singles from Spotify Web API and sync them to Appwrite.</p>
-            </div>
-            <Button 
-              type="button" 
-              variant="outline" 
-              onClick={handleSyncReleases} 
-              disabled={syncingReleases || saving}
-              className="border-primary/50 text-primary hover:bg-primary hover:text-primary-foreground"
-            >
-              {syncingReleases ? (
-                <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Syncing...</>
-              ) : (
-                "Trigger Sync"
-              )}
-            </Button>
-          </div>
-        </div>
-
-        <Button type="submit" className="w-full" disabled={saving || uploading}>
-          {saving ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving Configuration...
-            </>
-          ) : (
-            <><Save className="mr-2 h-4 w-4" /> Save Configuration</>
-          )}
-        </Button>
-      </motion.form>
+      </div>
     </div>
   );
 }

@@ -6,24 +6,80 @@ import { useQuery } from "@/hooks/useQuery";
 import { cacheKey, clearCache, setCache } from "@/lib/queryCache";
 import { useToast } from "@/context/ToastContext";
 import { motion, AnimatePresence } from "framer-motion";
-import { Button } from "@/components/ui/button";
-import { 
-  Check, X, Trash2, ShieldAlert, Clock, 
-  User, Award, Loader2, Sparkles, AlertCircle, Eye, EyeOff
+import {
+  Check, X, Trash2, Clock, User, Loader2, Eye,
+  Music2, TicketCheck
 } from "lucide-react";
 import { awardXP } from "@/lib/xp";
 
 const DB = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const CONCERT_COLL = "concert_proofs";
 
+const STATUS_FILTERS = ["all", "pending", "approved", "rejected"];
+
+const STATUS_STYLES = {
+  pending: { color: "#E8B84B", bg: "rgba(232,184,75,0.08)", border: "rgba(232,184,75,0.2)" },
+  approved: { color: "#10B981", bg: "rgba(16,185,129,0.08)", border: "rgba(16,185,129,0.2)" },
+  rejected: { color: "#EF4444", bg: "rgba(239,68,68,0.08)", border: "rgba(239,68,68,0.2)" },
+};
+
+function StatusPill({ status }) {
+  const s = STATUS_STYLES[status] ?? STATUS_STYLES.rejected;
+  return (
+    <span style={{
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "6px",
+      padding: "3px 10px",
+      borderRadius: "20px",
+      border: `1px solid ${s.border}`,
+      background: s.bg,
+      color: s.color,
+      fontSize: "10px",
+      fontWeight: "bold",
+      fontFamily: "'DM Mono', monospace",
+      letterSpacing: "0.1em",
+      textTransform: "uppercase",
+      whiteSpace: "nowrap"
+    }}>
+      <span style={{
+        width: "5px",
+        height: "5px",
+        borderRadius: "50%",
+        background: s.color,
+        flexShrink: 0
+      }} />
+      {status}
+    </span>
+  );
+}
+
+function CountBadge({ proofs, filter }) {
+  const counts = { all: proofs.length };
+  proofs.forEach(p => { counts[p.status] = (counts[p.status] ?? 0) + 1; });
+  const n = counts[filter] ?? 0;
+  if (!n) return null;
+  return (
+    <span style={{
+      marginLeft: "6px",
+      fontSize: "10px",
+      fontFamily: "'DM Mono', monospace",
+      fontWeight: "bold",
+      opacity: 0.5
+    }}>
+      {n}
+    </span>
+  );
+}
+
 export function ConcertProofs() {
   const { showSuccess, showError } = useToast();
   const [updatingId, setUpdatingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
-  const [filter, setFilter] = useState("all"); // 'all', 'pending', 'approved', 'rejected'
-  const [activeImage, setActiveImage] = useState(null); // lightbox image preview
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [filter, setFilter] = useState("pending");
+  const [activeImage, setActiveImage] = useState(null);
 
-  // Fetch ALL concert proofs
   const { data: proofsRaw, loading, refetch } = useQuery(
     cacheKey("admin", "concert_proofs"),
     async () => {
@@ -33,48 +89,38 @@ export function ConcertProofs() {
       ]);
       return res.documents;
     },
-    { ttl: 30 * 1000 } // short cache for admin screens
+    { ttl: 30 * 1000 }
   );
 
   const proofs = proofsRaw ?? [];
 
-  // Sort: Pending first, then by created_at desc
-  const sortedProofs = [...proofs].sort((a, b) => {
+  const sorted = [...proofs].sort((a, b) => {
     if (a.status === "pending" && b.status !== "pending") return -1;
     if (a.status !== "pending" && b.status === "pending") return 1;
     return new Date(b.created_at) - new Date(a.created_at);
   });
 
-  const filteredProofs = sortedProofs.filter(pr => {
-    if (filter === "all") return true;
-    return pr.status === filter;
-  });
+  const filtered = sorted.filter(p => filter === "all" || p.status === filter);
+
+  const setCacheLocal = (key, data) => {
+    setCache(key, data, 30 * 1000);
+    refetch();
+  };
 
   const handleUpdateStatus = async (id, newStatus) => {
     setUpdatingId(id);
-
-    // Optimistic cache update
-    const cacheHit = proofsRaw ?? [];
-    const updatedList = cacheHit.map(p => p.$id === id ? { ...p, status: newStatus } : p);
-    setCacheLocal(cacheKey("admin", "concert_proofs"), updatedList);
-
+    const updated = (proofsRaw ?? []).map(p => p.$id === id ? { ...p, status: newStatus } : p);
+    setCacheLocal(cacheKey("admin", "concert_proofs"), updated);
     try {
-      const proofItem = proofs.find(p => p.$id === id);
-      const oldStatus = proofItem?.status;
-
+      const item = proofs.find(p => p.$id === id);
       await databases.updateDocument(DB, CONCERT_COLL, id, { status: newStatus });
-      showSuccess(`Memory status updated to ${newStatus}!`);
-
-      // Award +20 XP to user if transition is to approved from not-approved
-      if (newStatus === "approved" && oldStatus !== "approved" && proofItem?.user_id) {
-        await awardXP(proofItem.user_id, 20, `Concert proof approved: ${proofItem.show_name}`);
+      showSuccess(`Status updated to ${newStatus}`);
+      if (newStatus === "approved" && item?.status !== "approved" && item?.user_id) {
+        await awardXP(item.user_id, 20, `Concert proof approved: ${item.show_name}`);
       }
-
-      clearCache("profile");
-      clearCache("user_badges");
-      clearCache("admin");
+      clearCache("profile"); clearCache("user_badges"); clearCache("admin");
     } catch (err) {
-      showError("Could not update status: " + err.message);
+      showError("Could not update: " + err.message);
       refetch();
     } finally {
       setUpdatingId(null);
@@ -82,234 +128,592 @@ export function ConcertProofs() {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("Are you sure you want to permanently delete this memory submission?")) return;
     setDeletingId(id);
-
-    // Optimistic cache update
-    const cacheHit = proofsRaw ?? [];
-    const updatedList = cacheHit.filter(p => p.$id !== id);
-    setCacheLocal(cacheKey("admin", "concert_proofs"), updatedList);
-
+    setCacheLocal(cacheKey("admin", "concert_proofs"), (proofsRaw ?? []).filter(p => p.$id !== id));
     try {
       await databases.deleteDocument(DB, CONCERT_COLL, id);
-      showSuccess("Memory submission deleted permanently!");
-      clearCache("profile");
-      clearCache("user_badges");
-      clearCache("admin");
+      showSuccess("Submission deleted.");
+      clearCache("profile"); clearCache("user_badges"); clearCache("admin");
     } catch (err) {
-      showError("Could not delete item: " + err.message);
+      showError("Could not delete: " + err.message);
       refetch();
     } finally {
       setDeletingId(null);
     }
   };
 
-  const setCacheLocal = (key, data) => {
-    setCache(key, data, 30 * 1000);
-    refetch();
-  };
+  const pendingCount = proofs.filter(p => p.status === "pending").length;
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 border-b border-border pb-6">
-        <div>
-          <h1 className="text-3xl font-heading font-black tracking-tight flex items-center gap-3">
-            <ShieldAlert className="h-8 w-8 text-primary animate-pulse" /> Moderate Concert Memories
+    <div style={{ maxWidth: "1000px", marginLeft: "auto", marginRight: "auto", display: "flex", flexDirection: "column", gap: "24px", paddingBottom: "40px" }}>
+
+      {/* ── Header ── */}
+      <div style={{ display: "flex", flexDirection: "column", gap: "16px", justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <TicketCheck style={{ height: "16px", width: "16px", color: "#E8B84B" }} />
+            <span style={{
+              fontFamily: "'DM Mono', monospace",
+              fontSize: "11px",
+              letterSpacing: "0.1em",
+              textTransform: "uppercase",
+              color: "#E8B84B",
+              fontWeight: 500
+            }}>
+              Admin Console
+            </span>
+          </div>
+          <h1 style={{
+            fontFamily: "'Instrument Serif', serif",
+            fontStyle: "italic",
+            fontSize: "36px",
+            fontWeight: 400,
+            color: "#fff",
+            margin: 0,
+            lineHeight: 1.1
+          }}>
+            Concert Memories
           </h1>
-          <p className="text-muted-foreground text-sm mt-1">
-            Review live concert ticket uploads and photo proof submissions. Approve to award badges and XP to fans.
+          <p style={{ margin: 0, fontSize: "14px", color: "rgba(255,255,255,0.45)", maxWidth: "480px", lineHeight: "1.5" }}>
+            Review fan-submitted concert proof. Approving awards +20 XP and unlocks badges.
           </p>
         </div>
 
-        {/* Filters */}
-        <div className="flex gap-1.5 bg-card border border-border p-1 rounded-xl shrink-0 self-start md:self-auto select-none">
-          {["all", "pending", "approved", "rejected"].map((t) => (
-            <button
-              key={t}
-              onClick={() => setFilter(t)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all ${
-                filter === t 
-                  ? "bg-primary text-primary-foreground shadow" 
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
+        {pendingCount > 0 && (
+          <div 
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "8px 14px",
+              borderRadius: "12px",
+              background: "rgba(232,184,75,0.08)",
+              border: "1px solid rgba(232,184,75,0.2)",
+              alignSelf: "flex-start",
+              flexShrink: 0
+            }}
+          >
+            <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#E8B84B" }} />
+            <span style={{ fontSize: "12px", fontWeight: 600, color: "#E8B84B", fontFamily: "'Inter', sans-serif" }}>
+              {pendingCount} awaiting review
+            </span>
+          </div>
+        )}
       </div>
 
-      {/* Main List Table */}
+      {/* ── Filter tabs ── */}
+      <div 
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "6px",
+          padding: "4px",
+          background: "rgba(255,255,255,0.02)",
+          border: "1px solid rgba(255,255,255,0.07)",
+          borderRadius: "12px",
+          width: "fit-content"
+        }}
+      >
+        {STATUS_FILTERS.map(t => (
+          <button
+            key={t}
+            onClick={() => setFilter(t)}
+            style={{
+              padding: "6px 14px",
+              borderRadius: "8px",
+              fontSize: "12px",
+              fontWeight: 600,
+              textTransform: "uppercase",
+              letterSpacing: "0.05em",
+              border: "none",
+              cursor: "pointer",
+              transition: "all 0.15s ease",
+              background: filter === t ? "#E8B84B" : "transparent",
+              color: filter === t ? "#111113" : "rgba(255, 255, 255, 0.45)"
+            }}
+            onMouseEnter={(e) => {
+              if (filter !== t) {
+                e.currentTarget.style.color = "#fff";
+                e.currentTarget.style.background = "rgba(255,255,255,0.02)";
+              }
+            }}
+            onMouseLeave={(e) => {
+              if (filter !== t) {
+                e.currentTarget.style.color = "rgba(255, 255, 255, 0.45)";
+                e.currentTarget.style.background = "transparent";
+              }
+            }}
+          >
+            {t}
+            <CountBadge proofs={proofs} filter={t} />
+          </button>
+        ))}
+      </div>
+
+      {/* ── Content ── */}
       {loading && proofs.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-32 space-y-4">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-xs text-muted-foreground">Reading submitted proofs...</p>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "100px 0", gap: "12px" }}>
+          <Loader2 style={{ height: "24px", width: "24px", color: "#E8B84B", animation: "spin 1s linear infinite" }} />
+          <p style={{ fontSize: "12px", color: "rgba(255,255,255,0.45)", fontFamily: "'DM Mono', monospace" }}>Loading submissions…</p>
+          <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
         </div>
-      ) : filteredProofs.length === 0 ? (
-        <div className="py-20 text-center border-2 border-dashed border-border rounded-3xl p-8 space-y-4 max-w-xl mx-auto">
-          <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mx-auto text-muted-foreground">
-            <Award className="h-8 w-8" />
+      ) : filtered.length === 0 ? (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "80px 0",
+            gap: "16px"
+          }}
+        >
+          <div 
+            style={{
+              width: "56px",
+              height: "56px",
+              borderRadius: "16px",
+              background: "rgba(255,255,255,0.02)",
+              border: "1px solid rgba(255,255,255,0.07)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center"
+            }}
+          >
+            <Music2 style={{ height: "24px", width: "24px", color: "rgba(255,255,255,0.25)" }} />
           </div>
-          <h2 className="text-xl font-bold font-heading">No concert proofs here</h2>
-          <p className="text-muted-foreground max-w-xs mx-auto text-xs leading-relaxed">
-            There are no concert memory submissions matching the selected status filter.
-          </p>
-        </div>
+          <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: "4px" }}>
+            <p style={{ margin: 0, fontWeight: 600, fontSize: "14px", color: "#fff" }}>No submissions here</p>
+            <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.35)" }}>No concert proofs match the <span style={{ color: "#E8B84B", fontWeight: 500 }}>{filter}</span> filter.</p>
+          </div>
+        </motion.div>
       ) : (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredProofs.map((pr) => {
-            const date = new Date(pr.created_at).toLocaleDateString(undefined, {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-              hour: "2-digit",
-              minute: "2-digit"
-            });
+        <motion.div
+          layout
+          style={{
+            display: "grid",
+            gap: "20px",
+            gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))"
+          }}
+        >
+          <AnimatePresence mode="popLayout">
+            {filtered.map((pr, i) => {
+              const isUpdating = updatingId === pr.$id;
+              const isDeleting = deletingId === pr.$id;
+              const isBusy = isUpdating || isDeleting;
+              const date = new Date(pr.created_at).toLocaleDateString(undefined, {
+                month: "short", day: "numeric", year: "numeric",
+              });
+              const time = new Date(pr.created_at).toLocaleTimeString(undefined, {
+                hour: "2-digit", minute: "2-digit",
+              });
 
-            return (
-              <motion.div
-                key={pr.$id}
-                layout
-                className={`relative p-5 rounded-2xl bg-card border flex flex-col justify-between space-y-5 transition-all ${
-                  pr.status === "pending"
-                    ? "border-amber-500/30 shadow-lg shadow-amber-500/5 bg-gradient-to-b from-card to-amber-950/5"
-                    : pr.status === "approved"
-                    ? "border-emerald-500/20 hover:border-emerald-500/40"
-                    : "border-border opacity-70"
-                }`}
-              >
-                {/* User details and status banner */}
-                <div className="flex items-start justify-between">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5">
-                      <User className="h-4 w-4 text-primary shrink-0" />
-                      <Link 
-                        to={`/profile/${pr.username}`}
-                        className="font-bold text-sm hover:underline hover:text-primary transition-colors"
-                      >
-                        @{pr.username}
-                      </Link>
-                    </div>
-                    <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-                      <Clock className="h-3 w-3" /> {date}
-                    </span>
-                  </div>
-
-                  <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border ${
-                    pr.status === "pending"
-                      ? "bg-amber-500/10 border-amber-500/30 text-amber-500 animate-pulse"
-                      : pr.status === "approved"
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-500"
-                      : "bg-red-500/10 border-red-500/30 text-red-500"
-                  }`}>
-                    {pr.status}
-                  </span>
-                </div>
-
-                {/* Show details & Upload photo thumbnail */}
-                <div className="space-y-3">
-                  <div>
-                    <span className="text-[10px] text-muted-foreground font-black uppercase tracking-wider block">Concert Show</span>
-                    <p className="font-bold text-sm text-foreground line-clamp-2">{pr.show_name}</p>
-                  </div>
-
-                  {pr.ticket_image_url && (
-                    <div 
+              return (
+                <motion.div
+                  key={pr.$id}
+                  layout
+                  initial={{ opacity: 0, scale: 0.97 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.15 } }}
+                  transition={{ delay: i * 0.02, duration: 0.2 }}
+                  style={{
+                    position: "relative",
+                    display: "flex",
+                    flexDirection: "column",
+                    borderRadius: "10px",
+                    border: "1px solid rgba(255, 255, 255, 0.07)",
+                    borderLeft: "3px solid #E8B84B",
+                    background: "rgba(255, 255, 255, 0.025)",
+                    overflow: "hidden",
+                    opacity: pr.status === "rejected" ? 0.6 : 1,
+                    transition: "opacity 0.2s"
+                  }}
+                >
+                  {/* Ticket image */}
+                  {pr.ticket_image_url ? (
+                    <button
+                      type="button"
                       onClick={() => setActiveImage(pr.ticket_image_url)}
-                      className="relative rounded-xl overflow-hidden aspect-video border border-border bg-muted cursor-zoom-in group shrink-0"
+                      style={{
+                        position: "relative",
+                        width: "100%",
+                        aspectRatio: "16/9",
+                        overflow: "hidden",
+                        background: "rgba(255,255,255,0.01)",
+                        border: "none",
+                        borderBottom: "1px solid rgba(255, 255, 255, 0.07)",
+                        padding: 0,
+                        cursor: "pointer",
+                        display: "block"
+                      }}
                     >
-                      <img 
-                        src={pr.ticket_image_url} 
-                        alt="Concert ticket / photo proof" 
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      <img
+                        src={pr.ticket_image_url}
+                        alt="Proof"
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "cover"
+                        }}
                       />
-                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                        <Eye className="h-5 w-5 text-white" />
+                      <div 
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          background: "rgba(0,0,0,0.5)",
+                          opacity: 0,
+                          transition: "opacity 0.2s",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center"
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.opacity = 1}
+                        onMouseLeave={(e) => e.currentTarget.style.opacity = 0}
+                      >
+                        <Eye style={{ height: "20px", width: "20px", color: "#fff" }} />
+                      </div>
+                    </button>
+                  ) : (
+                    <div 
+                      style={{
+                        width: "100%",
+                        aspectRatio: "16/9",
+                        background: "rgba(255,255,255,0.01)",
+                        borderBottom: "1px solid rgba(255, 255, 255, 0.07)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center"
+                      }}
+                    >
+                      <TicketCheck style={{ height: "32px", width: "32px", color: "rgba(255,255,255,0.1)" }} />
+                    </div>
+                  )}
+
+                  {/* Card body */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: "16px", padding: "16px", flex: 1 }}>
+                    {/* Top row: user + status */}
+                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "8px" }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
+                        <Link
+                          to={`/profile/${pr.username}`}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            fontSize: "13px",
+                            fontWeight: 600,
+                            color: "#fff",
+                            textDecoration: "none",
+                            transition: "color 0.15s"
+                          }}
+                          onMouseEnter={(e) => e.currentTarget.style.color = "#E8B84B"}
+                          onMouseLeave={(e) => e.currentTarget.style.color = "#fff"}
+                        >
+                          <User style={{ height: "14px", width: "14px", color: "rgba(255,255,255,0.4)", flexShrink: 0 }} />
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>@{pr.username}</span>
+                        </Link>
+                        <p style={{ margin: 0, fontSize: "10px", color: "rgba(255,255,255,0.3)", display: "flex", alignItems: "center", gap: "4px", paddingLeft: "2px" }}>
+                          <Clock style={{ height: "10px", width: "10px" }} />
+                          {date} · {time}
+                        </p>
+                      </div>
+                      <StatusPill status={pr.status} />
+                    </div>
+
+                    {/* Show name */}
+                    <div style={{ flex: 1 }}>
+                      <p style={{
+                        fontFamily: "'DM Mono', monospace",
+                        fontSize: "10px",
+                        letterSpacing: "0.1em",
+                        textTransform: "uppercase",
+                        color: "rgba(255,255,255,0.35)",
+                        margin: "0 0 4px 0",
+                        fontWeight: 500
+                      }}>
+                        Concert Show
+                      </p>
+                      <p style={{ margin: 0, fontSize: "14px", fontWeight: 600, color: "#fff", lineHeight: "1.4" }}>{pr.show_name}</p>
+                    </div>
+
+                    {/* Action row */}
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", paddingTop: "12px", borderTop: "1px solid rgba(255,255,255,0.05)" }}>
+                      {pr.status === "pending" ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateStatus(pr.$id, "approved")}
+                            disabled={isBusy}
+                            style={{
+                              flex: 1,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: "6px",
+                              height: "32px",
+                              borderRadius: "8px",
+                              background: "#10B981",
+                              border: "none",
+                              color: "#fff",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              transition: "all 0.15s ease",
+                              opacity: isBusy ? 0.5 : 1
+                            }}
+                            onMouseEnter={(e) => { if (!isBusy) e.currentTarget.style.background = "#059669"; }}
+                            onMouseLeave={(e) => { if (!isBusy) e.currentTarget.style.background = "#10B981"; }}
+                          >
+                            {isUpdating ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <Check style={{ height: "14px", width: "14px" }} />}
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateStatus(pr.$id, "rejected")}
+                            disabled={isBusy}
+                            style={{
+                              flex: 1,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: "6px",
+                              height: "32px",
+                              borderRadius: "8px",
+                              background: "rgba(220,60,60,0.08)",
+                              border: "1px solid rgba(220,60,60,0.25)",
+                              color: "#ff8c8c",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              transition: "all 0.15s ease",
+                              opacity: isBusy ? 0.5 : 1
+                            }}
+                            onMouseEnter={(e) => {
+                              if (!isBusy) {
+                                e.currentTarget.style.background = "rgba(220,60,60,0.15)";
+                                e.currentTarget.style.color = "#ffbaba";
+                              }
+                            }}
+                            onMouseLeave={(e) => {
+                              if (!isBusy) {
+                                e.currentTarget.style.background = "rgba(220,60,60,0.08)";
+                                e.currentTarget.style.color = "#ff8c8c";
+                              }
+                            }}
+                          >
+                            {isUpdating ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <X style={{ height: "14px", width: "14px" }} />}
+                            Reject
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStatus(pr.$id, "pending")}
+                          disabled={isBusy}
+                          style={{
+                            flex: 1,
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "6px",
+                            height: "32px",
+                            borderRadius: "8px",
+                            background: "transparent",
+                            border: "1px solid rgba(255,255,255,0.12)",
+                            color: "rgba(255,255,255,0.7)",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            transition: "all 0.15s ease",
+                            opacity: isBusy ? 0.5 : 1
+                          }}
+                          onMouseEnter={(e) => {
+                            if (!isBusy) {
+                              e.currentTarget.style.background = "rgba(255,255,255,0.02)";
+                              e.currentTarget.style.color = "#fff";
+                            }
+                          }}
+                          onMouseLeave={(e) => {
+                            if (!isBusy) {
+                              e.currentTarget.style.background = "transparent";
+                              e.currentTarget.style.color = "rgba(255,255,255,0.7)";
+                            }
+                          }}
+                        >
+                          {isUpdating ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : null}
+                          Re-review
+                        </button>
+                      )}
+
+                      <div style={{ position: "relative" }}>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(pr.$id)}
+                          disabled={isBusy}
+                          title="Delete permanently"
+                          style={{
+                            width: "32px",
+                            height: "32px",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            borderRadius: "8px",
+                            border: "1px solid rgba(255, 255, 255, 0.1)",
+                            background: "rgba(255,255,255,0.02)",
+                            color: "rgba(255,255,255,0.45)",
+                            cursor: "pointer",
+                            transition: "all 0.15s ease",
+                            flexShrink: 0
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.color = "#ef4444";
+                            e.currentTarget.style.border = "1px solid rgba(239,68,68,0.3)";
+                            e.currentTarget.style.background = "rgba(239,68,68,0.05)";
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.color = "rgba(255,255,255,0.45)";
+                            e.currentTarget.style.border = "1px solid rgba(255, 255, 255, 0.1)";
+                            e.currentTarget.style.background = "rgba(255,255,255,0.02)";
+                          }}
+                        >
+                          {isDeleting ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <Trash2 style={{ height: "14px", width: "14px" }} />}
+                        </button>
+
+                        <AnimatePresence>
+                          {confirmDeleteId === pr.$id && (
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.92, y: -6 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.92, y: -6 }}
+                              transition={{ duration: 0.12 }}
+                              style={{
+                                position: "absolute",
+                                bottom: "calc(100% + 8px)",
+                                right: 0,
+                                zIndex: 100,
+                                background: "#151518",
+                                border: "1px solid rgba(239,68,68,0.25)",
+                                borderRadius: "8px",
+                                padding: "12px",
+                                width: "200px",
+                                boxShadow: "0 8px 30px rgba(0,0,0,0.6)"
+                              }}
+                            >
+                              <p style={{ margin: "0 0 10px", fontSize: "11px", color: "rgba(255,255,255,0.7)", lineHeight: "1.4", fontFamily: "'Inter', sans-serif" }}>
+                                Permanently delete this concert memory submission?
+                              </p>
+                              <div style={{ display: "flex", gap: "6px" }}>
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); }}
+                                  style={{
+                                    flex: 1,
+                                    padding: "5px 0",
+                                    borderRadius: "6px",
+                                    background: "transparent",
+                                    border: "1px solid rgba(255,255,255,0.1)",
+                                    color: "rgba(255,255,255,0.6)",
+                                    fontSize: "11px",
+                                    fontWeight: 500,
+                                    cursor: "pointer"
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); handleDelete(pr.$id); }}
+                                  style={{
+                                    flex: 1,
+                                    padding: "5px 0",
+                                    borderRadius: "6px",
+                                    background: "rgba(239,68,68,0.12)",
+                                    border: "1px solid rgba(239,68,68,0.3)",
+                                    color: "#f47373",
+                                    fontSize: "11px",
+                                    fontWeight: 600,
+                                    cursor: "pointer"
+                                  }}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
                     </div>
-                  )}
-                </div>
-
-                {/* Action buttons */}
-                <div className="flex items-center gap-2 pt-3 border-t border-border/60">
-                  {pr.status === "pending" && (
-                    <>
-                      <Button
-                        size="sm"
-                        onClick={() => handleUpdateStatus(pr.$id, "approved")}
-                        disabled={updatingId === pr.$id}
-                        className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold h-8.5 rounded-xl gap-1"
-                      >
-                        <Check className="h-3.5 w-3.5" /> Approve
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleUpdateStatus(pr.$id, "rejected")}
-                        disabled={updatingId === pr.$id}
-                        className="flex-1 border-red-500/30 hover:bg-red-500/10 text-red-500 hover:text-red-400 font-bold h-8.5 rounded-xl gap-1"
-                      >
-                        <X className="h-3.5 w-3.5" /> Reject
-                      </Button>
-                    </>
-                  )}
-
-                  {pr.status !== "pending" && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleUpdateStatus(pr.$id, "pending")}
-                      disabled={updatingId === pr.$id}
-                      className="flex-1 text-xs font-bold border-border/80 h-8.5 rounded-xl gap-1"
-                    >
-                      Re-review
-                    </Button>
-                  )}
-
-                  <button
-                    onClick={() => handleDelete(pr.$id)}
-                    disabled={deletingId === pr.$id}
-                    className="p-2 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-colors shrink-0"
-                    title="Delete permanently"
-                  >
-                    {deletingId === pr.$id ? (
-                      <Loader2 className="h-4.5 w-4.5 animate-spin text-primary" />
-                    ) : (
-                      <Trash2 className="h-4.5 w-4.5" />
-                    )}
-                  </button>
-                </div>
-              </motion.div>
-            );
-          })}
-        </div>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
+        </motion.div>
       )}
 
-      {/* Lightbox Preview Dialog Modal */}
+      {/* ── Lightbox ── */}
       <AnimatePresence>
         {activeImage && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
             onClick={() => setActiveImage(null)}
-            className="fixed inset-0 z-[10000] bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 9999,
+              background: "rgba(0,0,0,0.92)",
+              backdropFilter: "blur(8px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "16px"
+            }}
           >
-            <button 
+            <button
+              type="button"
               onClick={() => setActiveImage(null)}
-              className="absolute top-4 right-4 p-2.5 bg-muted/20 hover:bg-muted/40 border border-white/10 rounded-full text-white"
+              style={{
+                position: "absolute",
+                top: "16px",
+                right: "16px",
+                width: "36px",
+                height: "36px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: "50%",
+                background: "rgba(255,255,255,0.08)",
+                border: "1px solid rgba(255,255,255,0.1)",
+                color: "#fff",
+                cursor: "pointer",
+                transition: "all 0.15s"
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.background = "rgba(255,255,255,0.15)"}
+              onMouseLeave={(e) => e.currentTarget.style.background = "rgba(255,255,255,0.08)"}
             >
-              <X className="h-5 w-5" />
+              <X style={{ height: "16px", width: "16px" }} />
             </button>
-            <motion.img 
-              initial={{ scale: 0.95 }}
-              animate={{ scale: 1 }}
-              exit={{ scale: 0.95 }}
-              src={activeImage} 
-              alt="Full size proof visualization" 
-              className="max-w-full max-h-[85vh] rounded-2xl object-contain border border-white/10 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
+            <motion.img
+              initial={{ scale: 0.93, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.93, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              src={activeImage}
+              alt="Full-size proof"
+              onClick={e => e.stopPropagation()}
+              style={{
+                maxWidth: "100%",
+                maxHeight: "88vh",
+                borderRadius: "16px",
+                objectFit: "contain",
+                boxShadow: "0 25px 50px rgba(0,0,0,0.8)",
+                border: "1px solid rgba(255,255,255,0.1)"
+              }}
             />
           </motion.div>
         )}
