@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Loader2, Eye, EyeOff, UserPlus } from "lucide-react";
 
 export function Register() {
-  const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -35,7 +35,7 @@ export function Register() {
     setLocalError("");
     try {
       setSubmitting(true);
-      await register(email, password, name);
+      await register(email, password, username);
       navigate("/dashboard", { replace: true });
     } catch (err) {
       if (err.message && err.message.includes("session is active")) {
@@ -88,13 +88,13 @@ export function Register() {
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div className="space-y-2">
-            <Label htmlFor="name" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Full Name</Label>
+            <Label htmlFor="username" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Username</Label>
             <Input
-              id="name"
+              id="username"
               type="text"
-              placeholder="John Doe"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              placeholder="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
               required
               className="h-11 bg-background text-foreground border-border focus:ring-primary"
             />

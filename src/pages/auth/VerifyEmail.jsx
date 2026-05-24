@@ -26,10 +26,28 @@ export function VerifyEmail() {
           setStatus("loading");
           await account.updateVerification(userId, secret);
           setStatus("verified");
+
+          // Try automatic login using cached registration credentials
+          try {
+            const raw = localStorage.getItem("hb_temp_creds");
+            if (raw) {
+              const { email, password, timestamp } = JSON.parse(raw);
+              // Max age: 1 hour (3600000 ms)
+              if (Date.now() - timestamp < 3600000) {
+                const { login } = useAuthStore.getState();
+                await login(email, password);
+              }
+            }
+          } catch (autoLoginError) {
+            console.warn("Automatic login after verification failed:", autoLoginError);
+          } finally {
+            try { localStorage.removeItem("hb_temp_creds"); } catch {}
+          }
+
           // Refresh session store
           await checkSession();
           setTimeout(() => {
-            navigate("/admin");
+            navigate("/dashboard");
           }, 3000);
         } catch (error) {
           setStatus("error");
@@ -41,7 +59,7 @@ export function VerifyEmail() {
       // Just showing the "Please check your inbox" page
       if (user) {
         if (user.emailVerification) {
-          navigate("/admin");
+          navigate("/dashboard");
         } else {
           setStatus("verify_sent");
         }

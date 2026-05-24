@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Megaphone, Pin, Loader2, Calendar, Award } from "lucide-react";
+import { Megaphone, Pin, Loader2, Calendar, Award, ChevronDown } from "lucide-react";
 import { sortUpdateLogs, updateLogsService } from "@/services/updates/updateLogsService";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -31,6 +31,7 @@ export function UpdatesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [activeFilter, setActiveFilter] = useState("all");
+  const [expandedLogId, setExpandedLogId] = useState(null);
 
   useEffect(() => {
     async function fetchLogs() {
@@ -49,6 +50,10 @@ export function UpdatesPage() {
     }
     fetchLogs();
   }, []);
+
+  const toggleExpand = (id) => {
+    setExpandedLogId(prevId => prevId === id ? null : id);
+  };
 
   // Filter logs based on active tab
   const filteredLogs = logs.filter(log => {
@@ -159,70 +164,97 @@ export function UpdatesPage() {
         ) : (
           <div className="space-y-6">
             <AnimatePresence mode="popLayout">
-              {filteredLogs.map((log, index) => (
-                <motion.article
-                  key={log.$id}
-                  initial={{ opacity: 0, y: 15 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -15 }}
-                  transition={{ duration: 0.25, delay: Math.min(index * 0.05, 0.4) }}
-                  className={`group relative bg-card border rounded-2xl p-6 md:p-8 transition-all hover:border-primary/20 ${
-                    log.pinned
-                      ? "border-amber-500/30 shadow-[0_0_25px_rgba(245,158,11,0.06)] bg-gradient-to-br from-card via-card to-amber-500/[0.01]"
-                      : "border-border shadow-sm"
-                  }`}
-                >
-                  {/* Pinned Glow Badge */}
-                  {log.pinned && (
-                    <div className="absolute top-0 right-8 -translate-y-1/2 bg-amber-500 text-black px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-md shadow-amber-500/20">
-                      <Pin className="h-3 w-3 fill-current rotate-45" />
-                      <span>Pinned</span>
-                    </div>
-                  )}
-
-                  {/* Header info */}
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border/40 pb-4 mb-5">
-                    <div className="space-y-1">
-                      <h2 className="text-xl font-heading font-black tracking-tight group-hover:text-primary transition-colors flex items-center gap-2">
-                        {log.title}
-                      </h2>
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground font-semibold">
-                        {log.version && (
-                          <span className="bg-primary/10 border border-primary/20 text-primary px-2 py-0.5 rounded-lg text-[11px] font-black">
-                            v{log.version}
-                          </span>
-                        )}
-                        <span className="flex items-center gap-1">
-                          <Calendar className="h-3.5 w-3.5 text-muted-foreground/60" />
-                          {fmtDate(log.publishedAt || log.created_at || log.$createdAt)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Tag list */}
-                    {log.tags && log.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {log.tags.map(tag => (
-                          <span
-                            key={tag}
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                              TAG_CLR[tag] || "bg-muted border border-border text-muted-foreground"
-                            }`}
-                          >
-                            {TAG_LABELS[tag] || tag}
-                          </span>
-                        ))}
+              {filteredLogs.map((log, index) => {
+                const isExpanded = expandedLogId === log.$id;
+                return (
+                  <motion.article
+                    key={log.$id}
+                    initial={{ opacity: 0, y: 15 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -15 }}
+                    transition={{ duration: 0.25, delay: Math.min(index * 0.05, 0.4) }}
+                    className={`group relative bg-card border rounded-2xl p-6 md:p-8 transition-all hover:border-primary/20 ${
+                      log.pinned
+                        ? "border-amber-500/30 shadow-[0_0_25px_rgba(245,158,11,0.06)] bg-gradient-to-br from-card via-card to-amber-500/[0.01]"
+                        : "border-border shadow-sm"
+                    }`}
+                  >
+                    {/* Pinned Glow Badge */}
+                    {log.pinned && (
+                      <div className="absolute top-0 right-8 -translate-y-1/2 bg-amber-500 text-black px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-md shadow-amber-500/20">
+                        <Pin className="h-3 w-3 fill-current rotate-45" />
+                        <span>Pinned</span>
                       </div>
                     )}
-                  </div>
 
-                  {/* HTML Content Body */}
-                  <div
-                    className="update-body text-muted-foreground prose prose-sm max-w-none break-words leading-relaxed"
-                    dangerouslySetInnerHTML={{ __html: log.body }}
-                  />
-                </motion.article>
-              ))}
+                    {/* Header info */}
+                    <div
+                      onClick={() => toggleExpand(log.$id)}
+                      className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border/40 pb-4 cursor-pointer select-none"
+                    >
+                      <div className="space-y-1 flex-1 min-w-0">
+                        <h2 className="text-xl font-heading font-black tracking-tight group-hover:text-primary transition-colors flex items-center gap-2">
+                          {log.title}
+                        </h2>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground font-semibold">
+                          {log.version && (
+                            <span className="bg-primary/10 border border-primary/20 text-primary px-2 py-0.5 rounded-lg text-[11px] font-black">
+                              v{log.version}
+                            </span>
+                          )}
+                          <span className="flex items-center gap-1">
+                            <Calendar className="h-3.5 w-3.5 text-muted-foreground/60" />
+                            {fmtDate(log.publishedAt || log.created_at || log.$createdAt)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Tag list and Expand Chevron */}
+                      <div className="flex items-center gap-4 flex-shrink-0">
+                        {log.tags && log.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 flex-shrink-0 md:justify-end">
+                            {log.tags.map(tag => (
+                              <span
+                                key={tag}
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                  TAG_CLR[tag] || "bg-muted border border-border text-muted-foreground"
+                                }`}
+                              >
+                                {TAG_LABELS[tag] || tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        
+                        <motion.div
+                          animate={{ rotate: isExpanded ? 180 : 0 }}
+                          transition={{ duration: 0.2 }}
+                          className="text-muted-foreground/60 group-hover:text-primary transition-colors"
+                        >
+                          <ChevronDown className="h-5 w-5" />
+                        </motion.div>
+                      </div>
+                    </div>
+
+                    {/* HTML Content Body with Smooth Expand Animation */}
+                    <motion.div
+                      initial={false}
+                      animate={{
+                        height: isExpanded ? "auto" : 0,
+                        opacity: isExpanded ? 1 : 0
+                      }}
+                      transition={{ duration: 0.3, ease: "easeInOut" }}
+                      className="overflow-hidden"
+                    >
+                      <div
+                        className="update-body text-muted-foreground prose prose-sm max-w-none break-words leading-relaxed pt-5"
+                        navy-theme="true"
+                        dangerouslySetInnerHTML={{ __html: log.body }}
+                      />
+                    </motion.div>
+                  </motion.article>
+                );
+              })}
             </AnimatePresence>
           </div>
         )}

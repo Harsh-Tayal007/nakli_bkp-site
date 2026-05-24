@@ -88,6 +88,57 @@ async function cleanupChatHistory(env) {
 
     // 2. Execute deletion requests sequentially
     for (const docId of toDelete) {
+      // A. Delete associated seen records
+      try {
+        const seenUrl = `${endpoint}/databases/${dbId}/collections/chatroom_seen/documents?queries[]=equal("message_id", "${docId}")&limit=100`;
+        const seenRes = await fetch(seenUrl, {
+          headers: {
+            "X-Appwrite-Project": projectId,
+            "X-Appwrite-Key": apiKey
+          }
+        });
+        if (seenRes.ok) {
+          const seenData = await seenRes.json();
+          for (const sDoc of (seenData.documents || [])) {
+            await fetch(`${endpoint}/databases/${dbId}/collections/chatroom_seen/documents/${sDoc.$id}`, {
+              method: "DELETE",
+              headers: {
+                "X-Appwrite-Project": projectId,
+                "X-Appwrite-Key": apiKey
+              }
+            });
+          }
+        }
+      } catch (err) {
+        console.error(`Failed to delete seen records for message ${docId}:`, err);
+      }
+
+      // B. Delete associated reactions
+      try {
+        const reactUrl = `${endpoint}/databases/${dbId}/collections/chatroom_reactions/documents?queries[]=equal("message_id", "${docId}")&limit=100`;
+        const reactRes = await fetch(reactUrl, {
+          headers: {
+            "X-Appwrite-Project": projectId,
+            "X-Appwrite-Key": apiKey
+          }
+        });
+        if (reactRes.ok) {
+          const reactData = await reactRes.json();
+          for (const rDoc of (reactData.documents || [])) {
+            await fetch(`${endpoint}/databases/${dbId}/collections/chatroom_reactions/documents/${rDoc.$id}`, {
+              method: "DELETE",
+              headers: {
+                "X-Appwrite-Project": projectId,
+                "X-Appwrite-Key": apiKey
+              }
+            });
+          }
+        }
+      } catch (err) {
+        console.error(`Failed to delete reaction records for message ${docId}:`, err);
+      }
+
+      // C. Delete the message itself
       const deleteUrl = `${endpoint}/databases/${dbId}/collections/${chatColl}/documents/${docId}`;
       const delRes = await fetch(deleteUrl, {
         method: "DELETE",

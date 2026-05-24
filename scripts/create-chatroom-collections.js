@@ -141,8 +141,7 @@ async function run() {
   try {
     console.log("🚀 Starting Chatroom Database Bootstrap...");
 
-    // Permissions structure: allowing "any" user to do Create, Read, Update, Delete for typing
-    // and Create/Read/Update/Delete for seen (as per instructions/simplicity during dev).
+    // Permissions structure: allowing "any" user to do Create, Read, Update, Delete for all collections.
     const permissions = [
       "create(\"any\")",
       "read(\"any\")",
@@ -150,7 +149,18 @@ async function run() {
       "delete(\"any\")"
     ];
 
-    // 1. Create chatroom_typing Collection
+    // 1. Create chatroom_messages Collection
+    await createCollection("chatroom_messages", "Chatroom Messages", permissions);
+    await createStringAttribute("chatroom_messages", "user_id", 36, true);
+    await createStringAttribute("chatroom_messages", "username", 50, true);
+    await createStringAttribute("chatroom_messages", "avatar_url", 500, false);
+    await createStringAttribute("chatroom_messages", "message", 5000, true);
+    await createStringAttribute("chatroom_messages", "created_at", 50, true);
+    await createStringAttribute("chatroom_messages", "reply_to_id", 36, false);
+    await createStringAttribute("chatroom_messages", "reply_to_user", 50, false);
+    await createStringAttribute("chatroom_messages", "reply_to_msg", 1000, false);
+
+    // 2. Create chatroom_typing Collection
     await createCollection("chatroom_typing", "Chatroom Typing", permissions);
     await createStringAttribute("chatroom_typing", "user_id", 36, true);
     await createStringAttribute("chatroom_typing", "username", 50, true);
@@ -158,7 +168,7 @@ async function run() {
     await createBooleanAttribute("chatroom_typing", "is_typing", true, null);
     await createStringAttribute("chatroom_typing", "updated_at", 50, true);
 
-    // 2. Create chatroom_seen Collection
+    // 3. Create chatroom_seen Collection
     await createCollection("chatroom_seen", "Chatroom Seen", permissions);
     await createStringAttribute("chatroom_seen", "message_id", 36, true);
     await createStringAttribute("chatroom_seen", "user_id", 36, true);
@@ -166,13 +176,31 @@ async function run() {
     await createStringAttribute("chatroom_seen", "avatar_url", 500, false);
     await createStringAttribute("chatroom_seen", "seen_at", 50, true);
 
+    // 4. Create chatroom_reactions Collection
+    await createCollection("chatroom_reactions", "Chatroom Reactions", permissions);
+    await createStringAttribute("chatroom_reactions", "message_id", 36, true);
+    await createStringAttribute("chatroom_reactions", "user_id", 36, true);
+    await createStringAttribute("chatroom_reactions", "username", 50, true);
+    await createStringAttribute("chatroom_reactions", "avatar_url", 500, false);
+    await createStringAttribute("chatroom_reactions", "emoji", 20, true);
+    await createStringAttribute("chatroom_reactions", "reacted_at", 50, true);
+
     console.log("⏳ Processing attribute creations. Waiting for completions to build indexes...");
 
-    // 3. Wait for seen attributes to build key index
+    // Wait for messages attributes to build created_at index (essential for query history)
+    await waitAttributesActive("chatroom_messages");
+    await createIndex("chatroom_messages", "msg_created_idx", "key", ["created_at"], ["DESC"]);
+
+    // Wait for seen attributes to build key index
     await waitAttributesActive("chatroom_seen");
     await createIndex("chatroom_seen", "message_user_idx", "key", ["message_id", "user_id"], ["ASC", "ASC"]);
 
     await waitAttributesActive("chatroom_typing");
+
+    // Wait for reactions attributes to build indexes
+    await waitAttributesActive("chatroom_reactions");
+    await createIndex("chatroom_reactions", "reaction_msg_idx", "key", ["message_id"], ["ASC"]);
+    await createIndex("chatroom_reactions", "reaction_msg_user_idx", "key", ["message_id", "user_id"], ["ASC", "ASC"]);
 
     console.log("\n💥 SUCCESS! Chatroom collections, attributes, and indexes initialized successfully! 💥");
   } catch (error) {

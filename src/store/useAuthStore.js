@@ -88,19 +88,57 @@ export const useAuthStore = create((set, get) => ({
 
   register: async (email, password, name) => {
     set({ isLoading: true, error: null });
+
+    // Cache credentials for auto-login on email verification link click
     try {
-      await account.create(ID.unique(), email, password, name);
+      localStorage.setItem("hb_temp_creds", JSON.stringify({
+        email: email.trim(),
+        password,
+        timestamp: Date.now()
+      }));
+    } catch (e) {
+      console.warn("Failed to store temp credentials:", e);
+    }
+
+    let userCreated = false;
+    let sessionCreated = false;
+
+    try {
+      const user = await account.create(ID.unique(), email, password, name);
+      userCreated = true;
+
       await account.createEmailPasswordSession(email, password);
-      try {
-        await account.createVerification(window.location.origin + "/verify-email");
-      } catch (err) {
-        console.warn("Verification email failed:", err);
-      }
-      const user = await account.get();
-      writeCache(user, null);
-      set({ user, profile: null, isLoading: false, sessionChecked: true });
-      return user;
+      sessionCreated = true;
+
+      await account.createVerification(window.location.origin + "/verify-email");
+
+      const userDetails = await account.get();
+      writeCache(userDetails, null);
+      set({ user: userDetails, profile: null, isLoading: false, sessionChecked: true });
+      return userDetails;
     } catch (error) {
+      console.error("Registration failed, rolling back account creation:", error);
+
+      // Clean up cached credentials
+      try { localStorage.removeItem("hb_temp_creds"); } catch {}
+
+      // Robust rollback: if user account was created, delete it to prevent orphaned unverified records
+      if (userCreated) {
+        try {
+          if (sessionCreated) {
+            // Appwrite requires a session to self-delete an account
+            await account.delete();
+          } else {
+            // If session creation failed, try a quiet login to delete it
+            await account.createEmailPasswordSession(email, password);
+            await account.delete();
+          }
+          console.log("Rollback successful: broken unverified account deleted.");
+        } catch (rollbackErr) {
+          console.error("Rollback failed to delete account:", rollbackErr);
+        }
+      }
+
       set({ error: error.message, isLoading: false });
       throw error;
     }

@@ -103,7 +103,12 @@ export function Login() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="password" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Password</Label>
+            <div className="flex justify-between items-center">
+              <Label htmlFor="password" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Password</Label>
+              <Link to="/forgot-password" className="text-xs font-semibold text-primary hover:underline transition-colors">
+                Forgot password?
+              </Link>
+            </div>
             <div className="relative">
               <Input
                 id="password"
