@@ -1,9 +1,11 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, Link, Outlet } from "react-router-dom";
 import { PageSpinner } from "@/components/ui/PageSpinner";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Button } from "@/components/ui/button";
 import { useStreak } from "@/hooks/useStreak";
+import { RefreshCw, Loader2 } from "lucide-react";
+import { useToast } from "@/context/ToastContext";
 
 function StreakTracker() {
   useStreak();
@@ -60,21 +62,83 @@ const AdminUpdates = lazy(() => import("@/pages/admin/AdminUpdates").then(m => (
 
 /* Admin Dashboard Home (Only for Admins) */
 function AdminDashboardHome() {
+  const { showSuccess, showError } = useToast();
+  const [isRunning, setIsRunning] = useState(false);
+
+  const handleManualCleanup = async () => {
+    setIsRunning(true);
+    try {
+      const endpoint = import.meta.env.VITE_WORKER_CHAT_CLEANUP_URL || "https://bantai-chat-cleanup.srking-9211.workers.dev";
+      const res = await fetch(endpoint, { method: "POST" });
+      
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      
+      const message = await res.text();
+      showSuccess(message || "Chatroom and typing database successfully cleaned!");
+    } catch (err) {
+      console.error(err);
+      showError(`Cleanup failed: ${err.message}. Make sure your worker is deployed and online.`);
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
   return (
-    <div>
-      <h1 className="text-3xl font-heading font-black mb-6">Admin Overview</h1>
-      <div className="grid gap-6 md:grid-cols-3">
-        <div className="p-6 bg-card border border-border rounded-xl shadow-sm">
-          <h3 className="text-lg font-medium text-muted-foreground mb-2">Total Milestones</h3>
-          <p className="text-3xl font-bold">0</p>
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-3xl font-heading font-black mb-6">Admin Overview</h1>
+        <div className="grid gap-6 md:grid-cols-3">
+          <div className="p-6 bg-card border border-border rounded-xl shadow-sm">
+            <h3 className="text-lg font-medium text-muted-foreground mb-2">Total Milestones</h3>
+            <p className="text-3xl font-bold">0</p>
+          </div>
+          <div className="p-6 bg-card border border-border rounded-xl shadow-sm">
+            <h3 className="text-lg font-medium text-muted-foreground mb-2">Active Users</h3>
+            <p className="text-3xl font-bold">0</p>
+          </div>
+          <div className="p-6 bg-card border border-border rounded-xl shadow-sm">
+            <h3 className="text-lg font-medium text-muted-foreground mb-2">Pending Reviews</h3>
+            <p className="text-3xl font-bold">0</p>
+          </div>
         </div>
-        <div className="p-6 bg-card border border-border rounded-xl shadow-sm">
-          <h3 className="text-lg font-medium text-muted-foreground mb-2">Active Users</h3>
-          <p className="text-3xl font-bold">0</p>
+      </div>
+
+      {/* Manual Database Maintenance Panel */}
+      <div className="p-6 bg-card border border-border rounded-2xl shadow-sm space-y-4 max-w-xl">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
+            <RefreshCw className={`h-5 w-5 ${isRunning ? "animate-spin" : ""}`} />
+          </div>
+          <div>
+            <h3 className="text-lg font-bold font-heading">Database Maintenance</h3>
+            <p className="text-xs text-muted-foreground">Chatroom messages & typing indicator cleanups</p>
+          </div>
         </div>
-        <div className="p-6 bg-card border border-border rounded-xl shadow-sm">
-          <h3 className="text-lg font-medium text-muted-foreground mb-2">Pending Reviews</h3>
-          <p className="text-3xl font-bold">0</p>
+
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          Manually trigger the Cloudflare Worker garbage collection to prune typing indicators older than 30 seconds and delete chat history older than 7 days (or excess past 150 messages).
+        </p>
+
+        <div className="pt-2">
+          <Button 
+            onClick={handleManualCleanup} 
+            disabled={isRunning}
+            className="flex items-center gap-2 font-semibold active:scale-95 transition-all"
+          >
+            {isRunning ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Executing Cleanup...
+              </>
+            ) : (
+              <>
+                <RefreshCw className="h-4 w-4" />
+                Run Chatroom Cleanup
+              </>
+            )}
+          </Button>
         </div>
       </div>
     </div>
