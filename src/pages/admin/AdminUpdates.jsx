@@ -210,7 +210,7 @@ export function AdminUpdates() {
 
   const openCreate = () => {
     setEditingLog(null); setFormTitle(""); setFormVersion(""); setFormTags([]);
-    setFormPinned(false); setFormPublished(false);
+    setFormPinned(false); setFormPublished(true);
     editor?.commands.setContent("");
     setShowModal(true);
   };
@@ -237,6 +237,7 @@ export function AdminUpdates() {
         pinned: formPinned, isPublished: formPublished,
       };
       if (editingLog) {
+        payload.publishedAt = editingLog.publishedAt;
         await updateLogsService.update(editingLog.$id, payload);
         showSuccess("Changelog updated.");
       } else {

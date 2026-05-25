@@ -94,7 +94,8 @@ export const updateLogsService = {
 /**
  * Sorts update logs:
  * 1. Pinned items at the top
- * 2. Newest first (by publishedAt if available, otherwise by created_at or $createdAt)
+ * 2. Semantic version descending (higher version first)
+ * 3. Fallback: Newest first (by publishedAt, created_at, or $createdAt)
  * @param {Array} logs - Array of update log documents
  */
 export function sortUpdateLogs(logs) {
@@ -104,9 +105,31 @@ export function sortUpdateLogs(logs) {
     if (a.pinned && !b.pinned) return -1;
     if (!a.pinned && b.pinned) return 1;
 
-    // 2. Sort by date descending
+    // 2. Sort by version descending semantically
+    const versionA = (a.version || "").replace(/^v/i, "").trim();
+    const versionB = (b.version || "").replace(/^v/i, "").trim();
+
+    if (versionA || versionB) {
+      if (!versionA) return 1;  // empty version goes last
+      if (!versionB) return -1;
+
+      const aParts = versionA.split(".").map(x => parseInt(x, 10) || 0);
+      const bParts = versionB.split(".").map(x => parseInt(x, 10) || 0);
+
+      for (let i = 0; i < Math.max(aParts.length, bParts.length); i++) {
+        const aPart = aParts[i] || 0;
+        const bPart = bParts[i] || 0;
+        if (aPart !== bPart) {
+          return bPart - aPart; // Descending (higher version first)
+        }
+      }
+    }
+
+    // 3. Fallback: Sort by date descending
     const dateA = new Date(a.publishedAt || a.created_at || a.$createdAt || 0);
     const dateB = new Date(b.publishedAt || b.created_at || b.$createdAt || 0);
     return dateB.getTime() - dateA.getTime();
   });
 }
+
+
