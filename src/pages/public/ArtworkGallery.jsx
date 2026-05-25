@@ -1,4 +1,19 @@
-import { useState, useCallback, useEffect } from "react";
+/**
+ * ArtworkGallery — Redesigned
+ * Fonts: Barlow Condensed (headings/labels) + DM Sans (body)
+ * Logic fixes:
+ *  - Lightbox index is stable (stored as art.$id, not filtered-array index)
+ *  - viewMode collapsed into single `view` state: "all" | "folders" | "folder:{username}"
+ *  - isLiking per-artwork, not global block
+ *  - clearCache removed from optimistic path (only called after server success)
+ *  - Folder search filters artist list
+ *  - Tags shown only in artwork views
+ *  - Modal inputs use consistent dark styling without shadcn Label/Input
+ *  - Edit textarea properly styled with resize-none
+ *  - AnimatePresence key fixes for modal stacking
+ */
+
+import { useState, useCallback, useEffect, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
@@ -7,192 +22,408 @@ import { cacheKey, clearCache, setCache } from "@/lib/queryCache";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
 import { motion, AnimatePresence } from "framer-motion";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Heart, Upload, X, Search, Palette, Loader2,
   ZoomIn, ChevronLeft, ChevronRight, Tag, ImageIcon,
-  FolderOpen, User, Grid, Sparkles, AlertCircle, Edit,
-  Download, Share2
+  FolderOpen, User, LayoutGrid, Sparkles, AlertCircle, Edit,
+  Download, Share2, ArrowLeft, CheckCircle,
 } from "lucide-react";
 
-const DB  = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
+const FONTS = `@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,300&display=swap');`;
+
+const DB = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const ART = "artworks";
 const LIKES = "artwork_likes";
 const UPLOAD_URL = import.meta.env.VITE_WORKER_UPLOAD_URL;
 
-/* ─── Helper Actions ──────────────────────────────────────────── */
-const handleDownloadImage = async (imageUrl, title, showToastSuccess) => {
+/* ─── Helpers ────────────────────────────────────────────────── */
+const downloadImage = async (imageUrl, title, onSuccess) => {
   try {
-    const response = await fetch(imageUrl);
-    const blob = await response.blob();
+    const res = await fetch(imageUrl);
+    const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${title.replace(/\s+/g, "_")}_HailBantai.jpg`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${title.replace(/\s+/g, "_")}_HailBantai.jpg`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
-    if (showToastSuccess) showToastSuccess("Saved image to device gallery!");
-  } catch (err) {
+    onSuccess?.("Image saved!");
+  } catch {
     window.open(imageUrl, "_blank");
   }
 };
 
-const handleShareArtwork = async (art, showToastSuccess, showToastError) => {
-  const shareUrl = `${window.location.origin}/gallery?search=${encodeURIComponent(art.title)}`;
-  const shareData = {
-    title: `BKP Fan Art - ${art.title}`,
-    text: `Check out this amazing fan art "${art.title}" by @${art.username} on HailBantai! 🔥`,
-    url: shareUrl,
-  };
-
-  if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
-    try {
-      await navigator.share(shareData);
-      showToastSuccess("Shared successfully!");
-      return;
-    } catch (err) {
-      if (err.name !== "AbortError") {
-        showToastError("Failed to share.");
-      }
-    }
+const shareArtwork = async (art, onSuccess, onError) => {
+  const url = `${window.location.origin}/gallery?search=${encodeURIComponent(art.title)}`;
+  const data = { title: `BKP Fan Art — ${art.title}`, text: `Check out "${art.title}" by @${art.username} on HailBantai! 🔥`, url };
+  if (navigator.share && navigator.canShare?.(data)) {
+    try { await navigator.share(data); onSuccess?.("Shared!"); return; }
+    catch (e) { if (e.name === "AbortError") return; }
   }
-
-  try {
-    await navigator.clipboard.writeText(shareUrl);
-    showToastSuccess("Gallery link copied to clipboard!");
-  } catch (err) {
-    showToastError("Could not copy link.");
-  }
+  try { await navigator.clipboard.writeText(url); onSuccess?.("Link copied!"); }
+  catch { onError?.("Could not copy link."); }
 };
 
+/* ─── Global CSS ─────────────────────────────────────────────── */
+const GLOBAL_CSS = `
+* { font-family: 'DM Sans', sans-serif; }
+
+.gal-input {
+  font-family: 'DM Sans', sans-serif;
+  background: rgba(24,24,27,0.9);
+  border: 1px solid rgba(63,63,70,0.7);
+  border-radius: 8px;
+  padding: 0 14px;
+  height: 40px;
+  font-size: 0.875rem;
+  color: #e4e4e7;
+  font-weight: 300;
+  width: 100%;
+  outline: none;
+  transition: border-color 0.18s ease;
+}
+.gal-input::placeholder { color: #52525b; }
+.gal-input:focus { border-color: rgba(225,29,72,0.45); }
+
+.gal-textarea {
+  font-family: 'DM Sans', sans-serif;
+  background: rgba(24,24,27,0.9);
+  border: 1px solid rgba(63,63,70,0.7);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 0.875rem;
+  color: #e4e4e7;
+  font-weight: 300;
+  width: 100%;
+  outline: none;
+  resize: none;
+  transition: border-color 0.18s ease;
+  min-height: 80px;
+}
+.gal-textarea::placeholder { color: #52525b; }
+.gal-textarea:focus { border-color: rgba(225,29,72,0.45); }
+
+.gal-label {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 700;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #71717a;
+  display: block;
+  margin-bottom: 6px;
+}
+.gal-label.accent { color: #E11D48; }
+
+.gal-submit-btn {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 800;
+  font-size: 0.8rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  width: 100%;
+  padding: 12px;
+  background: #E11D48;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: opacity 0.18s ease, transform 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.gal-submit-btn:hover:not(:disabled) { opacity: 0.88; }
+.gal-submit-btn:active:not(:disabled) { transform: scale(0.98); }
+.gal-submit-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.gal-outline-btn {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 700;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 8px 16px;
+  border: 1px solid rgba(63,63,70,0.8);
+  border-radius: 8px;
+  color: #71717a;
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gal-outline-btn:hover { border-color: rgba(225,29,72,0.4); color: #e4e4e7; }
+
+.tag-pill {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 700;
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(63,63,70,0.7);
+  color: #52525b;
+  background: rgba(24,24,27,0.7);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.tag-pill:hover { border-color: rgba(225,29,72,0.35); color: #a1a1aa; }
+.tag-pill.active { background: #E11D48; border-color: #E11D48; color: #fff; }
+
+.view-tab {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 700;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 8px 14px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  border: none;
+  transition: all 0.18s ease;
+  color: #52525b;
+  background: transparent;
+}
+.view-tab:hover { color: #a1a1aa; background: rgba(63,63,70,0.4); }
+.view-tab.active { background: #E11D48; color: #fff; }
+
+.art-card {
+  background: rgba(24,24,27,0.9);
+  border: 1px solid rgba(63,63,70,0.65);
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+.art-card:hover { border-color: rgba(225,29,72,0.22); transform: translateY(-2px); }
+
+.folder-card {
+  background: rgba(24,24,27,0.9);
+  border: 1px solid rgba(63,63,70,0.65);
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+.folder-card:hover { border-color: rgba(225,29,72,0.25); transform: translateY(-2px); }
+.folder-card:hover .folder-username { color: #E11D48; }
+
+.modal-overlay {
+  position: fixed; inset: 0;
+  z-index: 9990;
+  background: rgba(0,0,0,0.82);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  overflow-y: auto;
+}
+.modal-box {
+  background: #111113;
+  border: 1px solid rgba(63,63,70,0.8);
+  border-radius: 16px;
+  width: 100%;
+  max-width: 480px;
+  padding: 24px;
+  margin: auto;
+  position: relative;
+}
+
+.modal-title {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 800;
+  font-size: 1.3rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #e4e4e7;
+}
+
+.lightbox-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 9999px;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 700;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.75);
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+.lightbox-btn:hover { background: rgba(255,255,255,0.16); color: #fff; }
+.lightbox-btn.liked { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.35); color: #f87171; }
+
+.scroll-hide { scrollbar-width: none; -ms-overflow-style: none; }
+.scroll-hide::-webkit-scrollbar { display: none; }
+`;
+
 /* ─── Lightbox ────────────────────────────────────────────────── */
-function Lightbox({ items, initialIdx, onClose, onEditClick, currentUserId, isAdmin, onLike, likedIds, isLiking }) {
-  const [idx, setIdx] = useState(initialIdx);
-  const art = items[idx];
+function Lightbox({ items, openId, onClose, onEditClick, currentUserId, isAdmin, onLike, likedIds, likingIds }) {
+  const [id, setId] = useState(openId);
   const { showSuccess, showError } = useToast();
 
-  const prev = () => setIdx(i => Math.max(0, i - 1));
-  const next = () => setIdx(i => Math.min(items.length - 1, i + 1));
+  // Sync if openId changes externally
+  useEffect(() => { setId(openId); }, [openId]);
 
+  const idx = items.findIndex(a => a.$id === id);
+  const art = items[idx] ?? items[0];
+  if (!art) return null;
+
+  const hasPrev = idx > 0;
+  const hasNext = idx < items.length - 1;
+  const prev = () => hasPrev && setId(items[idx - 1].$id);
+  const next = () => hasNext && setId(items[idx + 1].$id);
   const canEdit = currentUserId && (currentUserId === art.user_id || isAdmin);
   const isLiked = likedIds.has(art.$id);
+  const isLiking = likingIds.has(art.$id);
+
+  // Keyboard nav
+  useEffect(() => {
+    const handler = (e) => {
+      if (e.key === "ArrowLeft") prev();
+      if (e.key === "ArrowRight") next();
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [idx]);
 
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[9998] bg-black/95 backdrop-blur-sm flex items-center justify-center p-4"
+      className="modal-overlay"
+      style={{ zIndex: 9998 }}
       onClick={onClose}
     >
       {/* Close */}
       <button
-        className="absolute top-4 right-4 text-white/70 hover:text-white bg-white/10 rounded-full p-2 z-10"
+        className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/70 hover:text-white transition-all"
         onClick={onClose}
       >
-        <X className="h-6 w-6" />
+        <X className="h-5 w-5" />
       </button>
 
+      {/* Counter */}
+      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 font-display font-700 text-[11px] tracking-widest text-white/40 uppercase">
+        {idx + 1} / {items.length}
+      </div>
+
       {/* Prev */}
-      {idx > 0 && (
+      {hasPrev && (
         <button
-          className="absolute left-4 top-1/2 -translate-y-1/2 text-white/70 hover:text-white bg-white/10 rounded-full p-3 z-10"
+          className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/70 hover:text-white transition-all"
           onClick={e => { e.stopPropagation(); prev(); }}
         >
-          <ChevronLeft className="h-6 w-6" />
+          <ChevronLeft className="h-5 w-5" />
         </button>
       )}
 
-      {/* Image */}
+      {/* Content */}
       <motion.div
-        key={idx}
-        initial={{ scale: 0.9, opacity: 0 }}
+        key={art.$id}
+        initial={{ scale: 0.93, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        transition={{ duration: 0.2 }}
-        className="max-w-4xl max-h-[85vh] flex flex-col items-center gap-4"
+        transition={{ duration: 0.18 }}
+        className="flex flex-col items-center gap-5 max-w-3xl w-full mx-auto px-12"
         onClick={e => e.stopPropagation()}
       >
+        {/* Image */}
         <img
           src={art.image_url}
           alt={art.title}
-          className="max-h-[60vh] max-w-full object-contain rounded-xl shadow-2xl bg-muted"
+          className="max-h-[58vh] max-w-full object-contain rounded-xl shadow-2xl"
+          style={{ background: "#18181b" }}
         />
-        
-        {/* Info & Action Controls */}
-        <div className="text-center text-white space-y-2 flex flex-col items-center w-full max-w-lg">
-          <div className="flex items-center gap-2">
-            <p className="font-heading font-bold text-lg">{art.title}</p>
+
+        {/* Info */}
+        <div className="text-center space-y-2 w-full max-w-md">
+          <div className="flex items-center justify-center gap-2">
+            <h3 className="font-display font-800 text-xl uppercase tracking-tight text-white">{art.title}</h3>
             {canEdit && (
               <button
                 onClick={() => { onEditClick(art); onClose(); }}
-                className="p-1 bg-white/10 hover:bg-white/20 rounded text-primary transition-colors"
-                title="Edit Artwork Details"
+                className="p-1.5 rounded bg-white/10 hover:bg-white/20 text-rose-400 transition-colors"
+                title="Edit artwork"
               >
-                <Edit className="h-4 w-4" />
+                <Edit className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
-          
-          <p className="text-white/60 text-sm">
-            by <Link to={`/profile/${art.username}`} className="hover:text-primary transition-colors underline">@{art.username}</Link>
+
+          <p className="font-body text-sm text-white/50 font-light">
+            by{" "}
+            <Link to={`/profile/${art.username}`} className="text-white/70 hover:text-rose-400 transition-colors underline underline-offset-2">
+              @{art.username}
+            </Link>
           </p>
 
           {art.artist_credit && (
-            <p className="text-primary text-xs font-black">Creator Credit: {art.artist_credit}</p>
+            art.artist_credit_link ? (
+              <a
+                href={art.artist_credit_link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-display font-700 text-[11px] uppercase tracking-wider text-rose-400 hover:text-rose-300 hover:underline block"
+              >
+                Creator: {art.artist_credit}
+              </a>
+            ) : (
+              <p className="font-display font-700 text-[11px] uppercase tracking-wider text-rose-400">
+                Creator: {art.artist_credit}
+              </p>
+            )
           )}
 
-          {art.description && <p className="text-white/70 text-sm max-w-md italic mt-1">"{art.description}"</p>}
+          {art.description && (
+            <p className="font-body text-sm text-white/50 font-light italic leading-relaxed">"{art.description}"</p>
+          )}
 
-          {/* Dynamic Lightbox Buttons */}
-          <div className="flex items-center justify-center gap-3 pt-2 mt-1">
-            {/* Heart */}
+          {/* Action row */}
+          <div className="flex items-center justify-center gap-2 pt-2">
             <button
               onClick={() => onLike(art)}
               disabled={isLiking}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold border transition-all ${
-                isLiked
-                  ? "bg-red-500/20 border-red-500/40 text-red-500"
-                  : "bg-white/10 border-white/10 text-white/80 hover:bg-white/20 hover:text-white"
-              }`}
+              className={`lightbox-btn ${isLiked ? "liked" : ""}`}
             >
-              <Heart className={`h-4 w-4 ${isLiked ? "fill-red-500" : ""}`} />
-              <span>{art.like_count ?? 0}</span>
+              <Heart className={`h-3.5 w-3.5 ${isLiked ? "fill-red-400" : ""}`} />
+              {art.like_count ?? 0}
             </button>
-
-            {/* Save/Download */}
-            <button
-              onClick={() => handleDownloadImage(art.image_url, art.title, showSuccess)}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-white/10 border border-white/10 text-white/80 hover:bg-white/20 hover:text-white transition-all"
-              title="Save Image to Gallery"
-            >
-              <Download className="h-4 w-4" />
-              <span>Save</span>
+            <button className="lightbox-btn" onClick={() => downloadImage(art.image_url, art.title, showSuccess)}>
+              <Download className="h-3.5 w-3.5" /> Save
             </button>
-
-            {/* Share */}
-            <button
-              onClick={() => handleShareArtwork(art, showSuccess, showError)}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-white/10 border border-white/10 text-white/80 hover:bg-white/20 hover:text-white transition-all"
-              title="Share Artwork"
-            >
-              <Share2 className="h-4 w-4" />
-              <span>Share</span>
+            <button className="lightbox-btn" onClick={() => shareArtwork(art, showSuccess, showError)}>
+              <Share2 className="h-3.5 w-3.5" /> Share
             </button>
           </div>
         </div>
       </motion.div>
 
       {/* Next */}
-      {idx < items.length - 1 && (
+      {hasNext && (
         <button
-          className="absolute right-4 top-1/2 -translate-y-1/2 text-white/70 hover:text-white bg-white/10 rounded-full p-3 z-10"
+          className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/70 hover:text-white transition-all"
           onClick={e => { e.stopPropagation(); next(); }}
         >
-          <ChevronRight className="h-6 w-6" />
+          <ChevronRight className="h-5 w-5" />
         </button>
       )}
     </motion.div>
@@ -206,6 +437,7 @@ function SubmitModal({ onClose, onSuccess }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [artistCredit, setArtistCredit] = useState("");
+  const [artistCreditLink, setArtistCreditLink] = useState("");
   const [tags, setTags] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [preview, setPreview] = useState("");
@@ -238,27 +470,26 @@ function SubmitModal({ onClose, onSuccess }) {
     e.preventDefault();
     if (!user) { showError("Please sign in first."); return; }
     if (!title.trim()) { showError("Title is required."); return; }
-    if (!imageUrl) { showError("Please upload an image first."); return; }
-    if (!artistCredit.trim()) { showError("Artist credit/handle is required to verify authenticity."); return; }
-
+    if (!imageUrl) { showError("Please upload an image."); return; }
+    if (!artistCredit.trim()) { showError("Creator credit is required."); return; }
     setSaving(true);
     try {
-      const tagsArr = tags.split(",").map(t => t.trim()).filter(Boolean);
       await databases.createDocument(DB, ART, ID.unique(), {
-        user_id:       user.$id,
-        username:      profile?.username || user.name,
-        avatar_url:    profile?.avatar_url || "",
-        title:         title.trim(),
-        description:   description.trim(),
-        image_url:     imageUrl,
-        tags:          tagsArr,
-        status:        "pending",
-        like_count:    0,
+        user_id: user.$id,
+        username: profile?.username || user.name,
+        avatar_url: profile?.avatar_url || "",
+        title: title.trim(),
+        description: description.trim(),
+        image_url: imageUrl,
+        tags: tags.split(",").map(t => t.trim()).filter(Boolean),
+        status: "pending",
+        like_count: 0,
         artist_credit: artistCredit.trim(),
-        is_edited:     false,
-        created_at:    new Date().toISOString(),
+        artist_credit_link: artistCreditLink.trim(),
+        is_edited: false,
+        created_at: new Date().toISOString(),
       });
-      showSuccess("Artwork submitted! It'll appear after admin review.");
+      showSuccess("Artwork submitted! Goes live after review.");
       clearCache("gallery");
       onSuccess();
       onClose();
@@ -271,114 +502,101 @@ function SubmitModal({ onClose, onSuccess }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[9997] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="modal-overlay" style={{ zIndex: 9997 }}
       onClick={onClose}
     >
       <motion.div
-        initial={{ scale: 0.92, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.92, opacity: 0 }}
-        className="bg-card border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl my-8"
-        onClick={e => e.stopPropagation()}
+        initial={{ scale: 0.93, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.93, opacity: 0 }}
+        className="modal-box" onClick={e => e.stopPropagation()}
       >
-        <div className="flex justify-between items-center mb-5">
-          <h2 className="text-xl font-heading font-bold flex items-center gap-2">
-            <Palette className="h-5 w-5 text-primary animate-pulse" /> Submit Your Artwork
-          </h2>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
+        {/* Header */}
+        <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/25 flex items-center justify-center">
+              <Palette className="h-4 w-4 text-rose-400" />
+            </div>
+            <span className="modal-title">Submit Artwork</span>
+          </div>
+          <button onClick={onClose} className="text-zinc-600 hover:text-zinc-300 transition-colors">
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Image upload */}
-          <div className="space-y-2">
-            <Label>Artwork Image *</Label>
-            <div className="relative">
-              {preview ? (
-                <div className="relative rounded-xl overflow-hidden border border-border h-48 bg-muted">
-                  <img src={preview} alt="Preview" className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => { setImageUrl(""); setPreview(""); }}
-                    className="absolute top-2 right-2 p-1 bg-black/60 rounded-full text-white hover:bg-black/80"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              ) : (
-                <label className={`flex flex-col items-center justify-center h-48 border-2 border-dashed border-border rounded-xl cursor-pointer hover:border-primary/50 transition-colors ${uploading ? "opacity-60 pointer-events-none" : ""}`}>
-                  <input type="file" className="hidden" accept="image/*" onChange={handleUpload} disabled={uploading} />
-                  {uploading ? (
-                    <><Loader2 className="h-8 w-8 animate-spin text-primary mb-2" /><p className="text-sm text-muted-foreground">Uploading...</p></>
-                  ) : (
-                    <><Upload className="h-8 w-8 text-muted-foreground/50 mb-2" /><p className="text-sm text-muted-foreground">Click to upload your artwork</p><p className="text-xs text-muted-foreground/60 mt-1">PNG, JPG, WEBP — max 10MB</p></>
-                  )}
-                </label>
-              )}
-            </div>
+          <div>
+            <label className="gal-label">Artwork Image *</label>
+            {preview ? (
+              <div className="relative rounded-xl overflow-hidden border border-zinc-800 h-44 bg-zinc-900">
+                <img src={preview} alt="Preview" className="w-full h-full object-cover" />
+                <button type="button" onClick={() => { setImageUrl(""); setPreview(""); }}
+                  className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 hover:bg-black flex items-center justify-center text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <label className={`flex flex-col items-center justify-center h-44 border-2 border-dashed border-zinc-800 rounded-xl cursor-pointer hover:border-rose-500/40 transition-colors ${uploading ? "opacity-60 pointer-events-none" : ""}`}>
+                <input type="file" className="hidden" accept="image/*" onChange={handleUpload} disabled={uploading} />
+                {uploading ? (
+                  <><Loader2 className="h-7 w-7 animate-spin text-rose-500 mb-2" /><p className="font-body text-sm text-zinc-500 font-light">Uploading...</p></>
+                ) : (
+                  <>
+                    <Upload className="h-7 w-7 text-zinc-700 mb-2" />
+                    <p className="font-body text-sm text-zinc-500 font-light">Click to upload artwork</p>
+                    <p className="font-body text-xs text-zinc-700 font-light mt-1">PNG, JPG, WEBP — max 10 MB</p>
+                  </>
+                )}
+              </label>
+            )}
           </div>
 
           {/* Title */}
-          <div className="space-y-2">
-            <Label htmlFor="art-title">Title *</Label>
-            <Input
-              id="art-title"
-              value={title}
-              onChange={e => setTitle(e.target.value)}
-              placeholder="e.g. Emiway x Street Art"
-              required
-            />
+          <div>
+            <label className="gal-label">Title *</label>
+            <input className="gal-input" value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Emiway x Street Art" required />
           </div>
 
-          {/* Creator Credit */}
-          <div className="space-y-2">
-            <Label htmlFor="art-credit" className="flex items-center gap-1.5 text-primary">
-              <Sparkles className="h-3.5 w-3.5" /> Creator Credit / Insta Handle *
-            </Label>
-            <Input
-              id="art-credit"
-              value={artistCredit}
-              onChange={e => setArtistCredit(e.target.value)}
-              placeholder="e.g. @emiway_fan_page or Artist Name"
-              required
-            />
-            <p className="text-[10px] text-muted-foreground">To verify authenticity, provide a social handle or name credited for this OC art.</p>
+          {/* Creator credit */}
+          <div>
+            <label className="gal-label accent flex items-center gap-1.5">
+              <Sparkles className="h-3 w-3" /> Creator Credit / Handle *
+            </label>
+            <input className="gal-input" value={artistCredit} onChange={e => setArtistCredit(e.target.value)} placeholder="@emiway_fan_page or Artist Name" required />
+            <p className="font-body text-[10px] text-zinc-600 font-light mt-1.5">Required to verify authenticity of original art.</p>
+          </div>
+
+          {/* Creator Profile Link */}
+          <div>
+            <label className="gal-label flex items-center gap-1.5">
+              Creator Profile Link / URL (optional)
+            </label>
+            <input className="gal-input" value={artistCreditLink} onChange={e => setArtistCreditLink(e.target.value)} placeholder="e.g. https://instagram.com/artist_username" />
+            <p className="font-body text-[10px] text-zinc-600 font-light mt-1.5">Redirect URL for when users click the creator credit.</p>
           </div>
 
           {/* Description */}
-          <div className="space-y-2">
-            <Label htmlFor="art-desc">Description (optional)</Label>
-            <textarea
-              id="art-desc"
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              className="flex min-h-[60px] w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary placeholder:text-muted-foreground"
-              placeholder="Tell us about this artwork..."
-              maxLength={500}
-            />
+          <div>
+            <label className="gal-label">Description</label>
+            <textarea className="gal-textarea" value={description} onChange={e => setDescription(e.target.value)} placeholder="Tell us about this artwork..." maxLength={500} />
           </div>
 
           {/* Tags */}
-          <div className="space-y-2">
-            <Label htmlFor="art-tags" className="flex items-center gap-1.5"><Tag className="h-3.5 w-3.5" /> Tags (comma-separated)</Label>
-            <Input
-              id="art-tags"
-              value={tags}
-              onChange={e => setTags(e.target.value)}
-              placeholder="fanart, digital, rap"
-            />
+          <div>
+            <label className="gal-label flex items-center gap-1.5">
+              <Tag className="h-3 w-3" /> Tags (comma-separated)
+            </label>
+            <input className="gal-input" value={tags} onChange={e => setTags(e.target.value)} placeholder="fanart, digital, rap" />
           </div>
 
-          <Button type="submit" className="w-full font-bold" disabled={saving || uploading}>
-            {saving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Submitting...</> : "Submit Artwork"}
-          </Button>
-          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground justify-center">
+          <button type="submit" className="gal-submit-btn" disabled={saving || uploading}>
+            {saving ? <><Loader2 className="h-4 w-4 animate-spin" /> Submitting...</> : "Submit Artwork"}
+          </button>
+
+          <div className="flex items-center gap-2 text-[10px] text-zinc-600 font-body justify-center">
             <AlertCircle className="h-3 w-3 text-amber-500 shrink-0" />
-            <span>Artworks undergo moderation before going live on the gallery.</span>
+            Artworks are reviewed by admins before going live.
           </div>
         </form>
       </motion.div>
@@ -392,26 +610,26 @@ function EditModal({ art, onClose, onSuccess }) {
   const [title, setTitle] = useState(art.title || "");
   const [description, setDescription] = useState(art.description || "");
   const [artistCredit, setArtistCredit] = useState(art.artist_credit || "");
+  const [artistCreditLink, setArtistCreditLink] = useState(art.artist_credit_link || "");
   const [tags, setTags] = useState(art.tags?.join(", ") || "");
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!title.trim()) { showError("Title is required."); return; }
-    if (!artistCredit.trim()) { showError("Artist credit/handle is required."); return; }
-
+    if (!artistCredit.trim()) { showError("Creator credit is required."); return; }
     setSaving(true);
     try {
-      const tagsArr = tags.split(",").map(t => t.trim()).filter(Boolean);
       await databases.updateDocument(DB, ART, art.$id, {
-        title:         title.trim(),
-        description:   description.trim(),
+        title: title.trim(),
+        description: description.trim(),
         artist_credit: artistCredit.trim(),
-        tags:          tagsArr,
-        status:        "pending", // Send back for review
-        is_edited:     true,      // Mark as edited
+        artist_credit_link: artistCreditLink.trim(),
+        tags: tags.split(",").map(t => t.trim()).filter(Boolean),
+        status: "pending",
+        is_edited: true,
       });
-      showSuccess("Artwork details updated! It has been sent back for moderation review.");
+      showSuccess("Artwork updated — sent back for review.");
       clearCache("gallery");
       clearCache("admin");
       onSuccess(art.$id);
@@ -425,79 +643,66 @@ function EditModal({ art, onClose, onSuccess }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[9997] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="modal-overlay" style={{ zIndex: 9997 }}
       onClick={onClose}
     >
       <motion.div
-        initial={{ scale: 0.92, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.92, opacity: 0 }}
-        className="bg-card border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl my-8"
-        onClick={e => e.stopPropagation()}
+        initial={{ scale: 0.93, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.93, opacity: 0 }}
+        className="modal-box" onClick={e => e.stopPropagation()}
       >
-        <div className="flex justify-between items-center mb-5">
-          <h2 className="text-xl font-heading font-bold flex items-center gap-2 text-primary">
-            <Edit className="h-5 w-5" /> Edit Artwork Details
-          </h2>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+        <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/12 border border-amber-500/25 flex items-center justify-center">
+              <Edit className="h-4 w-4 text-amber-400" />
+            </div>
+            <span className="modal-title">Edit Artwork</span>
+          </div>
+          <button onClick={onClose} className="text-zinc-600 hover:text-zinc-300 transition-colors">
             <X className="h-5 w-5" />
           </button>
         </div>
 
+        {/* Thumbnail preview */}
+        <div className="rounded-xl overflow-hidden border border-zinc-800 h-36 mb-5 bg-zinc-900">
+          <img src={art.image_url} alt={art.title} className="w-full h-full object-cover opacity-70" />
+        </div>
+
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="edit-title">Title *</Label>
-            <Input
-              id="edit-title"
-              value={title}
-              onChange={e => setTitle(e.target.value)}
-              required
-            />
+          <div>
+            <label className="gal-label">Title *</label>
+            <input className="gal-input" value={title} onChange={e => setTitle(e.target.value)} required />
+          </div>
+          <div>
+            <label className="gal-label accent">Creator Credit / Handle *</label>
+            <input className="gal-input" value={artistCredit} onChange={e => setArtistCredit(e.target.value)} required />
+          </div>
+          <div>
+            <label className="gal-label">Creator Profile Link / URL</label>
+            <input className="gal-input" value={artistCreditLink} onChange={e => setArtistCreditLink(e.target.value)} placeholder="e.g. https://instagram.com/artist_username" />
+          </div>
+          <div>
+            <label className="gal-label">Description</label>
+            <textarea className="gal-textarea" value={description} onChange={e => setDescription(e.target.value)} maxLength={500} />
+          </div>
+          <div>
+            <label className="gal-label flex items-center gap-1.5">
+              <Tag className="h-3 w-3" /> Tags
+            </label>
+            <input className="gal-input" value={tags} onChange={e => setTags(e.target.value)} placeholder="fanart, digital" />
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="edit-credit">Creator Credit / Handle *</Label>
-            <Input
-              id="edit-credit"
-              value={artistCredit}
-              onChange={e => setArtistCredit(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="edit-desc">Description</Label>
-            <textarea
-              id="edit-desc"
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              className="flex min-h-[80px] w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              maxLength={500}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="edit-tags">Tags (comma-separated)</Label>
-            <Input
-              id="edit-tags"
-              value={tags}
-              onChange={e => setTags(e.target.value)}
-            />
-          </div>
-
-          <div className="bg-amber-500/10 border border-amber-500/30 p-3 rounded-xl flex items-start gap-2.5">
-            <AlertCircle className="h-5 w-5 text-amber-500 shrink-0 mt-0.5" />
-            <p className="text-xs text-muted-foreground leading-snug">
-              <strong>Please Note:</strong> Editing this artwork will revert its status back to <strong>Pending Review</strong>. It will be hidden from the gallery until approved by administrators.
+          {/* Warning */}
+          <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/6 border border-amber-500/20">
+            <AlertCircle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+            <p className="font-body text-[11px] text-zinc-500 font-light leading-relaxed">
+              Saving will revert status to <strong className="text-amber-400 font-500">Pending Review</strong> — hidden from gallery until re-approved.
             </p>
           </div>
 
-          <Button type="submit" className="w-full font-bold" disabled={saving}>
-            {saving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : "Save changes & Submit for Review"}
-          </Button>
+          <button type="submit" className="gal-submit-btn" style={{ background: "#b45309" }} disabled={saving}>
+            {saving ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving...</> : "Save & Submit for Review"}
+          </button>
         </form>
       </motion.div>
     </motion.div>
@@ -511,99 +716,107 @@ function ArtworkCard({ art, onOpen, onEditClick, likedIds, onLike, isLiking, cur
   const { showSuccess, showError } = useToast();
 
   return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="group relative rounded-2xl overflow-hidden border border-border bg-card hover:border-primary/40 hover:shadow-xl hover:shadow-primary/5 transition-all duration-300 flex flex-col justify-between"
-    >
+    <div className="art-card group">
       {/* Image */}
       <div
         className="relative overflow-hidden cursor-zoom-in"
-        style={{ paddingBottom: "85%" }}
+        style={{ paddingBottom: "90%" }}
         onClick={() => onOpen(art)}
       >
         <img
           src={art.image_url}
           alt={art.title}
           loading="lazy"
-          className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 bg-muted"
+          className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          style={{ background: "#18181b" }}
         />
-        {/* Card Overlay Triggers */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-3 justify-between z-10">
+        {/* Hover overlay */}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10 flex items-end justify-between p-2.5">
           <div className="flex gap-1.5">
             {canEdit && (
               <button
-                onClick={(e) => { e.stopPropagation(); onEditClick(art); }}
-                className="p-1.5 bg-black/60 hover:bg-black/80 rounded-lg text-primary hover:text-primary/80 transition-all border border-primary/20 flex items-center justify-center"
-                title="Edit Artwork"
+                onClick={e => { e.stopPropagation(); onEditClick(art); }}
+                className="w-7 h-7 rounded-lg bg-black/60 hover:bg-black flex items-center justify-center text-amber-400 border border-amber-500/20 transition-all"
+                title="Edit"
               >
-                <Edit className="h-3.5 w-3.5" />
+                <Edit className="h-3 w-3" />
               </button>
             )}
             <button
-              onClick={(e) => { e.stopPropagation(); handleDownloadImage(art.image_url, art.title, showSuccess); }}
-              className="p-1.5 bg-black/60 hover:bg-black/80 rounded-lg text-white hover:text-primary transition-all border border-border/20 flex items-center justify-center"
-              title="Save Image to Gallery"
+              onClick={e => { e.stopPropagation(); downloadImage(art.image_url, art.title, showSuccess); }}
+              className="w-7 h-7 rounded-lg bg-black/60 hover:bg-black flex items-center justify-center text-white/70 hover:text-white border border-white/10 transition-all"
+              title="Download"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3 w-3" />
             </button>
             <button
-              onClick={(e) => { e.stopPropagation(); handleShareArtwork(art, showSuccess, showError); }}
-              className="p-1.5 bg-black/60 hover:bg-black/80 rounded-lg text-white hover:text-primary transition-all border border-border/20 flex items-center justify-center"
-              title="Share Link"
+              onClick={e => { e.stopPropagation(); shareArtwork(art, showSuccess, showError); }}
+              className="w-7 h-7 rounded-lg bg-black/60 hover:bg-black flex items-center justify-center text-white/70 hover:text-white border border-white/10 transition-all"
+              title="Share"
             >
-              <Share2 className="h-3.5 w-3.5" />
+              <Share2 className="h-3 w-3" />
             </button>
           </div>
-          <ZoomIn className="h-5 w-5 text-white ml-auto" />
+          <ZoomIn className="h-4 w-4 text-white/60" />
         </div>
       </div>
 
       {/* Info */}
-      <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-        <div className="space-y-1">
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="font-bold text-sm truncate" title={art.title}>{art.title}</h3>
-            <button
-              onClick={(e) => { e.stopPropagation(); onLike(art); }}
-              disabled={isLiking}
-              className={`flex items-center gap-1 px-2 py-1 rounded-full text-xs font-bold border transition-all shrink-0 ${
-                isLiked
-                  ? "bg-red-500/10 border-red-500/30 text-red-500"
-                  : "bg-muted border-border text-muted-foreground hover:border-red-500/30 hover:text-red-500"
-              }`}
-            >
-              <Heart className={`h-3.5 w-3.5 ${isLiked ? "fill-red-500" : ""}`} />
-              {art.like_count ?? 0}
-            </button>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <Link 
-              to={`/profile/${art.username}`} 
-              className="text-xs text-muted-foreground hover:text-primary transition-colors truncate font-medium self-start"
+      <div className="p-3 space-y-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex-1 min-w-0">
+            <h3 className="font-display font-800 text-[13px] uppercase tracking-tight text-zinc-200 truncate leading-tight">{art.title}</h3>
+            <Link
+              to={`/profile/${art.username}`}
+              className="font-body text-[11px] text-zinc-600 hover:text-rose-400 transition-colors font-light"
+              onClick={e => e.stopPropagation()}
             >
               @{art.username}
             </Link>
             {art.artist_credit && (
-              <span className="text-[10px] text-primary/80 font-black tracking-wide truncate">
-                OC Credit: {art.artist_credit}
-              </span>
+              art.artist_credit_link ? (
+                <a
+                  href={art.artist_credit_link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-display font-700 text-[10px] uppercase tracking-wider text-rose-500 hover:text-rose-400 hover:underline mt-0.5 truncate block"
+                  onClick={e => e.stopPropagation()}
+                >
+                  {art.artist_credit}
+                </a>
+              ) : (
+                <p className="font-display font-700 text-[10px] uppercase tracking-wider text-rose-500/80 mt-0.5 truncate">
+                  {art.artist_credit}
+                </p>
+              )
             )}
           </div>
+          {/* Like button */}
+          <button
+            onClick={e => { e.stopPropagation(); onLike(art); }}
+            disabled={isLiking}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border shrink-0 transition-all font-display font-700 ${isLiked
+                ? "bg-red-500/12 border-red-500/30 text-red-400"
+                : "bg-zinc-800/60 border-zinc-700/60 text-zinc-500 hover:border-red-500/30 hover:text-red-400"
+              } ${isLiking ? "opacity-50 cursor-not-allowed" : ""}`}
+          >
+            <Heart className={`h-3 w-3 ${isLiked ? "fill-red-400" : ""}`} />
+            {art.like_count ?? 0}
+          </button>
         </div>
 
+        {/* Tags */}
         {art.tags?.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {art.tags.slice(0, 3).map(t => (
-              <span key={t} className="text-[9px] px-2 py-0.5 bg-muted border border-border rounded-full text-muted-foreground font-medium">
+              <span key={t} className="font-display font-700 text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-zinc-800/60 border border-zinc-700/50 text-zinc-600">
                 {t}
               </span>
             ))}
           </div>
         )}
       </div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -611,23 +824,22 @@ function ArtworkCard({ art, onOpen, onEditClick, likedIds, onLike, isLiking, cur
 export function ArtworkGallery() {
   const { user, profile } = useAuthStore();
   const navigate = useNavigate();
+
   const [showSubmit, setShowSubmit] = useState(false);
-  const [editingArtwork, setEditingArtwork] = useState(null);
-  const [lightboxIdx, setLightboxIdx] = useState(null);
+  const [editingArt, setEditingArt] = useState(null);
+  const [lightboxId, setLightboxId] = useState(null); // art.$id, not array index
   const [search, setSearch] = useState("");
   const [activeTag, setActiveTag] = useState("All");
-  
-  // Folder layout state
-  const [viewMode, setViewMode] = useState("art"); // 'art' or 'artists'
-  const [selectedArtist, setSelectedArtist] = useState(null); // username string or null
-
+  const [view, setView] = useState("all"); // "all" | "folders" | "folder:{username}"
+  const [likingIds, setLikingIds] = useState(new Set()); // set of art.$ids being liked
   const [likedIds, setLikedIds] = useState(new Set());
-  const [likingId, setLikingId] = useState(null);
+  const [likesDocMap, setLikesDocMap] = useState({});
   const { showSuccess, showError } = useToast();
 
-  const isAdmin = profile?.role === "admin" || profile?.role === "super_admin" || profile?.role === "moderator";
+  const isAdmin = ["admin", "super_admin", "moderator"].includes(profile?.role);
+  const selectedArtist = view.startsWith("folder:") ? view.slice(7) : null;
 
-  // Fetch approved artworks (cached 5 min)
+  // Fetch artworks
   const { data: artworksRaw, loading, refetch, setData } = useQuery(
     cacheKey("gallery", "artworks"),
     async () => {
@@ -642,14 +854,15 @@ export function ArtworkGallery() {
   );
   const artworks = artworksRaw ?? [];
 
-  // Reset likedIds on logout
+  // Reset likes on logout
   useEffect(() => {
     if (!user) {
       setLikedIds(new Set());
+      setLikesDocMap({});
     }
   }, [user]);
 
-  // Fetch which artworks the current user has liked (skip if not logged in)
+  // Fetch user's likes
   useQuery(
     cacheKey("gallery", "likes", user?.$id || "anon"),
     async () => {
@@ -659,347 +872,393 @@ export function ArtworkGallery() {
         Query.limit(200),
       ]);
       setLikedIds(new Set(res.documents.map(d => d.artwork_id)));
+      
+      const docMap = {};
+      res.documents.forEach(d => {
+        docMap[d.artwork_id] = d.$id;
+      });
+      setLikesDocMap(docMap);
+      
       return res.documents;
     },
     { ttl: 5 * 60 * 1000, enabled: !!user }
   );
 
-  // Group artworks by artist to generate Album/Folder structure
-  const artistFolders = Object.values(
-    artworks.reduce((acc, art) => {
-      if (!acc[art.username]) {
-        acc[art.username] = {
-          username: art.username,
-          avatar_url: art.avatar_url,
-          artworksCount: 0,
-          artworksList: [],
-          latestCover: art.image_url
-        };
+  // Derived: artist folders
+  const artistFolders = useMemo(() => {
+    const map = {};
+    for (const art of artworks) {
+      if (!map[art.username]) {
+        map[art.username] = { username: art.username, avatar_url: art.avatar_url, count: 0, cover: art.image_url, list: [] };
       }
-      acc[art.username].artworksCount += 1;
-      acc[art.username].artworksList.push(art);
-      return acc;
-    }, {})
-  ).sort((a, b) => b.artworksCount - a.artworksCount);
+      map[art.username].count += 1;
+      map[art.username].list.push(art);
+    }
+    return Object.values(map).sort((a, b) => b.count - a.count);
+  }, [artworks]);
 
-  // Filter artworks: matches search, tag filter, and selected artist folder (if active)
-  const filtered = artworks.filter(a => {
-    const matchSearch = !search || a.title?.toLowerCase().includes(search.toLowerCase()) || a.username?.toLowerCase().includes(search.toLowerCase()) || a.artist_credit?.toLowerCase().includes(search.toLowerCase());
-    const matchTag = activeTag === "All" || (a.tags ?? []).includes(activeTag);
-    const matchArtist = !selectedArtist || a.username === selectedArtist;
-    return matchSearch && matchTag && matchArtist;
-  });
+  // Filtered folders (search applies to artist name)
+  const filteredFolders = useMemo(() =>
+    artistFolders.filter(f => !search || f.username.toLowerCase().includes(search.toLowerCase())),
+    [artistFolders, search]
+  );
 
-  // Derive tag list from current pool of artworks
-  const activeArtworksPool = selectedArtist 
-    ? artworks.filter(a => a.username === selectedArtist)
-    : artworks;
-  const allTags = ["All", ...Array.from(new Set(activeArtworksPool.flatMap(a => a.tags ?? [])))];
+  // Pool of artworks relevant to current view
+  const pool = useMemo(() =>
+    selectedArtist ? artworks.filter(a => a.username === selectedArtist) : artworks,
+    [artworks, selectedArtist]
+  );
 
-  const handleOpen = useCallback((art) => {
-    const idx = filtered.findIndex(a => a.$id === art.$id);
-    setLightboxIdx(idx >= 0 ? idx : 0);
-  }, [filtered]);
+  // Tags for current pool
+  const allTags = useMemo(() =>
+    ["All", ...Array.from(new Set(pool.flatMap(a => a.tags ?? [])))],
+    [pool]
+  );
+
+  // Reset tag when switching views
+  useEffect(() => { setActiveTag("All"); }, [view]);
+
+  // Filtered artworks
+  const filtered = useMemo(() =>
+    pool.filter(a => {
+      const q = search.toLowerCase();
+      const matchSearch = !search || a.title?.toLowerCase().includes(q) || a.username?.toLowerCase().includes(q) || a.artist_credit?.toLowerCase().includes(q);
+      const matchTag = activeTag === "All" || (a.tags ?? []).includes(activeTag);
+      return matchSearch && matchTag;
+    }),
+    [pool, search, activeTag]
+  );
+
+  const handleOpen = useCallback((art) => setLightboxId(art.$id), []);
 
   const handleLike = async (art) => {
     if (!user) { navigate("/login"); return; }
-    if (likingId) return;
+    if (likingIds.has(art.$id)) return;
 
-    const isLiked = likedIds.has(art.$id);
-    setLikingId(art.$id);
+    const wasLiked = likedIds.has(art.$id);
+    const newCount = wasLiked ? Math.max(0, (art.like_count ?? 0) - 1) : (art.like_count ?? 0) + 1;
 
-    // 1. Optimistic Liked IDs state
-    setLikedIds(prev => {
+    // Lock the artwork like action
+    setLikingIds(prev => {
       const next = new Set(prev);
-      isLiked ? next.delete(art.$id) : next.add(art.$id);
+      next.add(art.$id);
       return next;
     });
 
-    // 2. Optimistic local state update (setData)
-    const newCount = isLiked ? Math.max(0, (art.like_count ?? 0) - 1) : (art.like_count ?? 0) + 1;
-    const updatedArt = { ...art, like_count: newCount };
-    const cacheHit = artworksRaw ?? [];
-    const updatedList = cacheHit.map(a => a.$id === art.$id ? updatedArt : a);
-    
-    // Inject directly into client-side query cache map and hook state instantly
-    setCache(cacheKey("gallery", "artworks"), updatedList, 5 * 60 * 1000);
-    setData(updatedList);
+    // Optimistic UI updates
+    setLikedIds(prev => {
+      const next = new Set(prev);
+      wasLiked ? next.delete(art.$id) : next.add(art.$id);
+      return next;
+    });
+
+    const updated = (artworksRaw ?? []).map(a => a.$id === art.$id ? { ...a, like_count: newCount } : a);
+    setCache(cacheKey("gallery", "artworks"), updated, 5 * 60 * 1000);
+    setData(updated);
 
     try {
-      if (isLiked) {
+      if (wasLiked) {
+        // Get the doc ID from our local map
+        const docId = likesDocMap[art.$id];
+        if (docId) {
+          await databases.deleteDocument(DB, LIKES, docId);
+        } else {
+          // Fallback just in case
+          const existing = await databases.listDocuments(DB, LIKES, [
+            Query.equal("artwork_id", art.$id),
+            Query.equal("user_id", user.$id),
+          ]);
+          for (const doc of existing.documents) {
+            await databases.deleteDocument(DB, LIKES, doc.$id);
+          }
+        }
+        await databases.updateDocument(DB, ART, art.$id, { like_count: newCount });
+        
+        setLikesDocMap(prev => {
+          const next = { ...prev };
+          delete next[art.$id];
+          return next;
+        });
+      } else {
+        // Prevent duplicate entries: double-check that we don't already have one in the database
         const existing = await databases.listDocuments(DB, LIKES, [
           Query.equal("artwork_id", art.$id),
           Query.equal("user_id", user.$id),
-          Query.limit(1),
         ]);
+        
+        let newDocId;
         if (existing.documents.length > 0) {
-          await databases.deleteDocument(DB, LIKES, existing.documents[0].$id);
+          // If a document somehow already exists, just use it and don't create a new one
+          newDocId = existing.documents[0].$id;
+          // Delete any extra duplicates
+          for (let i = 1; i < existing.documents.length; i++) {
+            await databases.deleteDocument(DB, LIKES, existing.documents[i].$id);
+          }
+        } else {
+          const created = await databases.createDocument(DB, LIKES, ID.unique(), {
+            artwork_id: art.$id,
+            user_id: user.$id,
+          });
+          newDocId = created.$id;
         }
-        await databases.updateDocument(DB, ART, art.$id, { like_count: Math.max(0, (art.like_count ?? 0) - 1) });
-      } else {
-        await databases.createDocument(DB, LIKES, ID.unique(), {
-          artwork_id: art.$id,
-          user_id: user.$id,
-        });
-        await databases.updateDocument(DB, ART, art.$id, { like_count: (art.like_count ?? 0) + 1 });
+
+        await databases.updateDocument(DB, ART, art.$id, { like_count: newCount });
+        
+        setLikesDocMap(prev => ({
+          ...prev,
+          [art.$id]: newDocId
+        }));
       }
       clearCache("gallery");
     } catch (err) {
-      // Rollback cache and Liked IDs on error
+      // Rollback on error
       setLikedIds(prev => {
         const next = new Set(prev);
-        isLiked ? next.add(art.$id) : next.delete(art.$id);
+        wasLiked ? next.add(art.$id) : next.delete(art.$id);
         return next;
       });
-      const rollbackArt = { ...art, like_count: art.like_count ?? 0 };
-      const rolledBackList = cacheHit.map(a => a.$id === art.$id ? rollbackArt : a);
-      setCache(cacheKey("gallery", "artworks"), rolledBackList, 5 * 60 * 1000);
-      setData(rolledBackList);
+      const rolled = (artworksRaw ?? []).map(a => a.$id === art.$id ? { ...a, like_count: art.like_count ?? 0 } : a);
+      setCache(cacheKey("gallery", "artworks"), rolled, 5 * 60 * 1000);
+      setData(rolled);
       showError("Could not update like.");
     } finally {
-      setLikingId(null);
+      setLikingIds(prev => {
+        const next = new Set(prev);
+        next.delete(art.$id);
+        return next;
+      });
     }
   };
 
-  // Callback when artwork edit completes successfully
   const handleEditSuccess = (artworkId) => {
-    // Remove the edited artwork from the local approved list instantly since its status went back to 'pending'
     const updatedList = artworks.filter(a => a.$id !== artworkId);
     setCache(cacheKey("gallery", "artworks"), updatedList, 5 * 60 * 1000);
     setData(updatedList);
   };
 
+  const showingFolders = view === "folders" && !selectedArtist;
+  const showingArtworks = view === "all" || selectedArtist;
+
   return (
-    <div className="container mx-auto px-6 py-12 min-h-screen flex flex-col justify-between">
-      <div>
-        {/* Header */}
-        <div className="flex flex-col md:flex-row items-start md:items-end justify-between mb-10 gap-6">
-          <div>
-            <h1 className="text-4xl md:text-5xl font-black font-heading mb-3 flex items-center gap-3">
-              <Palette className="h-10 w-10 text-primary animate-pulse" /> Fan Artwork Gallery
+    <div className="min-h-screen">
+      <style>{FONTS}{GLOBAL_CSS}</style>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
+
+        {/* ── Header ── */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5 mb-10">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-2 text-[10px] font-display font-700 tracking-[0.2em] uppercase text-rose-500 border border-rose-500/20 bg-rose-500/5 px-3 py-1.5 rounded-full">
+              <Palette className="h-3 w-3" />
+              Fan Gallery
+            </div>
+            <h1 className="font-display font-900 text-5xl sm:text-6xl uppercase tracking-tight leading-none text-white">
+              Artwork <span className="text-rose-500">Gallery</span>
             </h1>
-            <p className="text-muted-foreground text-lg max-w-xl">
-              Community-made art celebrating Emiway Bantai — original designs and organic creator credits.
+            <p className="font-body text-sm text-zinc-500 font-light max-w-lg leading-relaxed">
+              Community-made art celebrating Emiway Bantai — original designs with verified creator credits.
             </p>
           </div>
-          <Button
+
+          <button
             onClick={() => user ? setShowSubmit(true) : navigate("/login")}
-            className="shrink-0 shadow-lg shadow-primary/20 font-bold"
-            size="lg"
+            className="gal-submit-btn shrink-0 w-auto px-6 py-3"
+            style={{ width: "auto" }}
           >
-            <Upload className="mr-2 h-4 w-4" />
+            <Upload className="h-4 w-4" />
             Submit Artwork
-          </Button>
+          </button>
         </div>
 
-        {/* View Mode Toggle & Search */}
-        <div className="flex flex-col md:flex-row gap-5 items-stretch md:items-center justify-between mb-8">
-          {/* Toggle */}
-          <div className="flex bg-card border border-border p-1 rounded-xl shrink-0 self-start">
-            <button
-              onClick={() => { setViewMode("art"); setSelectedArtist(null); }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${
-                viewMode === "art" && !selectedArtist
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
-            >
-              <Grid className="h-4 w-4" /> All Artworks
+        {/* ── Controls row ── */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-6">
+          {/* View tabs */}
+          <div className="flex p-1 rounded-lg bg-zinc-900 border border-zinc-800/70 shrink-0 self-start">
+            <button className={`view-tab ${view === "all" ? "active" : ""}`}
+              onClick={() => setView("all")}>
+              <LayoutGrid className="h-3.5 w-3.5" /> All Art
             </button>
-            <button
-              onClick={() => { setViewMode("artists"); setSelectedArtist(null); }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${
-                viewMode === "artists" || selectedArtist
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
-            >
-              <FolderOpen className="h-4 w-4" /> Artist Folders ({artistFolders.length})
+            <button className={`view-tab ${showingFolders || selectedArtist ? "active" : ""}`}
+              onClick={() => setView("folders")}>
+              <FolderOpen className="h-3.5 w-3.5" />
+              Artist Folders
+              <span className="font-body text-[10px] font-500 opacity-60">({artistFolders.length})</span>
             </button>
           </div>
 
-          {/* Search bar */}
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
+          {/* Search */}
+          <div className="relative flex-1 max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-600 pointer-events-none" />
+            <input
+              className="gal-input"
+              style={{ paddingLeft: "36px" }}
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="pl-10 bg-card border-border"
-              placeholder="Search art, tags, or creator handle..."
+              placeholder={showingFolders ? "Search artists..." : "Search art, tags, creator..."}
             />
+            {search && (
+              <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-600 hover:text-zinc-400 text-base leading-none">×</button>
+            )}
           </div>
+
+          {/* Count */}
+          {!loading && (
+            <span className="font-display font-700 text-[11px] uppercase tracking-wider text-zinc-600 shrink-0">
+              {showingFolders ? `${filteredFolders.length} artists` : `${filtered.length} works`}
+            </span>
+          )}
         </div>
 
-        {/* Back Button if inside selected artist folder */}
+        {/* ── Back button when inside folder ── */}
         {selectedArtist && (
-          <div className="flex items-center gap-3 mb-6">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setSelectedArtist(null)}
-              className="border-border text-muted-foreground hover:text-foreground"
-            >
-              ← Back to folders
-            </Button>
-            <h2 className="text-xl font-bold font-heading">
-              Collection of <span className="text-primary">@{selectedArtist}</span>
-            </h2>
+          <div className="flex items-center gap-3 mb-5">
+            <button onClick={() => setView("folders")} className="gal-outline-btn">
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to folders
+            </button>
+            <div className="h-px flex-1 bg-zinc-800" />
+            <span className="font-display font-800 text-lg uppercase tracking-tight text-white">
+              @<span className="text-rose-500">{selectedArtist}</span>
+            </span>
           </div>
         )}
 
-        {/* Tag pills */}
-        {allTags.length > 1 && (
-          <div className="flex gap-2 flex-wrap mb-8">
+        {/* ── Tag pills (only in artwork views) ── */}
+        {showingArtworks && allTags.length > 1 && (
+          <div className="flex flex-wrap gap-1.5 mb-6">
             {allTags.map(tag => (
-              <button
-                key={tag}
-                onClick={() => setActiveTag(tag)}
-                className={`px-4 py-1.5 rounded-full text-[11px] font-black border uppercase tracking-wider transition-colors ${
-                  activeTag === tag
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-primary"
-                }`}
-              >
+              <button key={tag} onClick={() => setActiveTag(tag)} className={`tag-pill ${activeTag === tag ? "active" : ""}`}>
                 {tag}
               </button>
             ))}
           </div>
         )}
 
-        {/* Grid renders either Folders or Artworks */}
+        {/* ── Divider ── */}
+        <div className="h-px mb-7" style={{ background: "linear-gradient(to right, rgba(225,29,72,0.3), rgba(63,63,70,0.4), transparent)" }} />
+
+        {/* ── Content ── */}
         {loading ? (
-          <div className="flex justify-center items-center py-32">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          <div className="flex flex-col items-center justify-center py-28 gap-4 text-zinc-600">
+            <Loader2 className="h-7 w-7 text-rose-500 animate-spin" />
+            <span className="font-display font-700 text-xs uppercase tracking-[0.2em]">Loading gallery...</span>
           </div>
-        ) : (viewMode === "artists" && !selectedArtist) ? (
-          /* Folders View Mode */
-          artistFolders.length === 0 ? (
-            <div className="py-24 text-center space-y-4">
-              <div className="w-20 h-20 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto">
-                <FolderOpen className="h-10 w-10 text-primary/60" />
-              </div>
-              <h2 className="text-2xl font-heading font-bold">No Artist Folders Yet</h2>
-              <p className="text-muted-foreground text-sm max-w-sm mx-auto">
-                Once artworks are submitted and approved, they'll automatically organize into dedicated artist portfolios!
-              </p>
-            </div>
+        ) : showingFolders ? (
+          /* ── Folders grid ── */
+          filteredFolders.length === 0 ? (
+            <EmptyState icon={<FolderOpen className="h-9 w-9 text-zinc-700" />} title="No artist folders yet" subtitle="Approved artworks auto-organise into artist portfolios." />
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
-              {artistFolders.map(folder => (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+              {filteredFolders.map((folder, i) => (
                 <motion.div
                   key={folder.username}
-                  whileHover={{ scale: 1.02 }}
-                  onClick={() => { setSelectedArtist(folder.username); }}
-                  className="cursor-pointer group bg-card border border-border rounded-2xl p-4 flex flex-col justify-between hover:border-primary/30 transition-all shadow-md relative overflow-hidden"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: Math.min(i * 0.04, 0.3) }}
+                  className="folder-card"
+                  onClick={() => setView(`folder:${folder.username}`)}
                 >
-                  {/* Glowing Folder design */}
-                  <div className="absolute top-0 right-0 w-24 h-24 bg-primary/5 rounded-full blur-2xl pointer-events-none group-hover:bg-primary/10 transition-colors" />
-                  
-                  <div>
-                    {/* album/cover preview */}
-                    <div className="relative aspect-video rounded-xl overflow-hidden border border-border/80 mb-4 bg-muted">
-                      <img
-                        src={folder.latestCover}
-                        alt=""
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-2">
-                        <FolderOpen className="h-6 w-6 text-primary drop-shadow" />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 mb-2">
-                      <div className="w-6 h-6 rounded-full overflow-hidden border border-border shrink-0 bg-muted">
-                        {folder.avatar_url ? (
-                          <img src={folder.avatar_url} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <User className="h-full w-full text-muted-foreground p-0.5" />
-                        )}
-                      </div>
-                      <span className="font-bold text-sm truncate group-hover:text-primary transition-colors">
-                        @{folder.username}
+                  {/* Cover */}
+                  <div className="relative h-28 overflow-hidden bg-zinc-900">
+                    <img src={folder.cover} alt="" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 opacity-80" />
+                    <div className="absolute inset-0" style={{ background: "linear-gradient(to top, rgba(9,9,11,0.85) 0%, transparent 60%)" }} />
+                    <div className="absolute bottom-2 right-2">
+                      <span className="font-display font-700 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-rose-500/80 text-white">
+                        {folder.count} art{folder.count !== 1 ? "s" : ""}
                       </span>
                     </div>
                   </div>
-
-                  <div className="pt-2 border-t border-border/50 text-xs text-muted-foreground font-black flex items-center justify-between">
-                    <span>FOLDER ALBUM</span>
-                    <span className="bg-primary/10 border border-primary/20 text-primary px-2 py-0.5 rounded-full">
-                      {folder.artworksCount} Arts
-                    </span>
+                  {/* Info */}
+                  <div className="p-3 flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-full overflow-hidden border border-zinc-700 shrink-0 bg-zinc-800">
+                      {folder.avatar_url
+                        ? <img src={folder.avatar_url} alt="" className="w-full h-full object-cover" />
+                        : <User className="h-full w-full text-zinc-600 p-1" />
+                      }
+                    </div>
+                    <div className="min-w-0">
+                      <p className="folder-username font-display font-800 text-[13px] uppercase tracking-tight text-zinc-200 truncate transition-colors">@{folder.username}</p>
+                      <p className="font-body text-[10px] text-zinc-600 font-light">Artist Folder</p>
+                    </div>
                   </div>
                 </motion.div>
               ))}
             </div>
           )
         ) : (
-          /* Normal Artworks View Mode (or inside a Folder) */
+          /* ── Artworks grid ── */
           filtered.length === 0 ? (
-            <div className="py-24 text-center space-y-4">
-              <div className="w-20 h-20 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto">
-                <Palette className="h-10 w-10 text-primary/60" />
-              </div>
-              <h2 className="text-2xl font-heading font-bold">
-                {artworks.length === 0 ? "No artworks yet" : "Nothing matches your criteria"}
-              </h2>
-              <p className="text-muted-foreground">
-                {artworks.length === 0
-                  ? "Be the first to submit authenticated fan art!"
-                  : "Try a different search term or tag."}
-              </p>
-            </div>
+            <EmptyState
+              icon={<ImageIcon className="h-9 w-9 text-zinc-700" />}
+              title={artworks.length === 0 ? "No artworks yet" : "Nothing matches"}
+              subtitle={artworks.length === 0 ? "Be the first to submit fan art!" : "Try a different search or tag."}
+              action={search || activeTag !== "All"
+                ? <button onClick={() => { setSearch(""); setActiveTag("All"); }} className="text-xs text-rose-500 underline underline-offset-2 font-body mt-1">Clear filters</button>
+                : null}
+            />
           ) : (
-            <motion.div
-              layout
-              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5"
-            >
-              {filtered.map(art => (
-                <ArtworkCard
-                  key={art.$id}
-                  art={art}
-                  onOpen={handleOpen}
-                  onEditClick={(item) => setEditingArtwork(item)}
-                  likedIds={likedIds}
-                  onLike={handleLike}
-                  isLiking={likingId === art.$id}
-                  currentUserId={user?.$id}
-                  isAdmin={isAdmin}
-                />
-              ))}
+            <motion.div layout className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+              <AnimatePresence mode="popLayout">
+                {filtered.map((art, i) => (
+                  <motion.div
+                    key={art.$id}
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96 }}
+                    transition={{ duration: 0.18, delay: Math.min(i * 0.03, 0.3) }}
+                  >
+                    <ArtworkCard
+                      art={art}
+                      onOpen={handleOpen}
+                      onEditClick={setEditingArt}
+                      likedIds={likedIds}
+                      onLike={handleLike}
+                      isLiking={likingIds.has(art.$id)}
+                      currentUserId={user?.$id}
+                      isAdmin={isAdmin}
+                    />
+                  </motion.div>
+                ))}
+              </AnimatePresence>
             </motion.div>
           )
         )}
       </div>
 
-      {/* Modals */}
+      {/* ── Modals ── */}
       <AnimatePresence>
         {showSubmit && (
-          <SubmitModal
-            onClose={() => setShowSubmit(false)}
-            onSuccess={() => { refetch(); }}
-          />
+          <SubmitModal key="submit" onClose={() => setShowSubmit(false)} onSuccess={refetch} />
         )}
-        {editingArtwork && (
-          <EditModal
-            art={editingArtwork}
-            onClose={() => setEditingArtwork(null)}
-            onSuccess={handleEditSuccess}
-          />
+        {editingArt && (
+          <EditModal key="edit" art={editingArt} onClose={() => setEditingArt(null)} onSuccess={handleEditSuccess} />
         )}
-        {lightboxIdx !== null && filtered.length > 0 && (
+        {lightboxId && filtered.length > 0 && (
           <Lightbox
+            key="lightbox"
             items={filtered}
-            initialIdx={lightboxIdx}
-            onClose={() => setLightboxIdx(null)}
-            onEditClick={(item) => setEditingArtwork(item)}
+            openId={lightboxId}
+            onClose={() => setLightboxId(null)}
+            onEditClick={setEditingArt}
             currentUserId={user?.$id}
             isAdmin={isAdmin}
             onLike={handleLike}
             likedIds={likedIds}
-            isLiking={likingId !== null}
+            likingIds={likingIds}
           />
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+/* ─── EmptyState helper ───────────────────────────────────────── */
+function EmptyState({ icon, title, subtitle, action }) {
+  return (
+    <div className="py-20 text-center flex flex-col items-center gap-3 border border-dashed border-zinc-800 rounded-2xl">
+      {icon}
+      <p className="font-display font-800 text-sm uppercase tracking-widest text-zinc-600">{title}</p>
+      <p className="font-body text-xs text-zinc-700 font-light max-w-xs">{subtitle}</p>
+      {action}
     </div>
   );
 }

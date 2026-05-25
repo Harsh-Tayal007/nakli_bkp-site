@@ -4,7 +4,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, Settings, Menu, X, Pin, PinOff, LogOut,
   ArrowLeft, Trophy, MessageSquare, CheckSquare, HelpCircle,
-  ChevronDown, Flame, User, Home, Sparkles, Link2, Compass, Search, ShieldAlert, Megaphone
+  ChevronDown, Flame, User, Home, Sparkles, Link2, Compass, Search, ShieldAlert, Megaphone,
+  Image
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useSidebar } from "@/context/SidebarContext";
@@ -192,6 +193,7 @@ function DashboardSidebar({ onSearchOpen }) {
     icon: Compass,
     items: [
       { name: "Verified Milestones", path: "/archive", icon: Sparkles },
+      { name: "Artwork Gallery", path: "/gallery", icon: Image },
       { name: "Artist Hub", path: "/hub", icon: Link2 },
       { name: "Update Logs", path: "/updates", icon: Megaphone },
     ],
@@ -444,6 +446,7 @@ export function DashboardLayout() {
     if (p === "/wall") return "Fan Wall";
     if (p === "/chat") return "Live Chatroom";
     if (p === "/updates") return "Update Logs";
+    if (p === "/gallery") return "Artwork Gallery";
     if (p.startsWith("/profile")) return "My Profile";
     return "Dashboard";
   })();

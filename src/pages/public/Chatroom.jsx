@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, memo } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { client, databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
@@ -21,6 +21,28 @@ const GIPHY_KEY = import.meta.env.VITE_GIPHY_API_KEY || "dc6zaTOxFJmzC";
 function stripHtml(html) {
   if (!html) return "";
   return html.replace(/<[^>]*>/g, "").trim();
+}
+
+function getDaySeparatorText(dateInput) {
+  const d = new Date(dateInput);
+  if (isNaN(d.getTime())) return "";
+
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
+  const startOfWeek = new Date(startOfToday.getTime() - 6 * 24 * 60 * 60 * 1000);
+
+  const checkDate = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+  if (checkDate.getTime() === startOfToday.getTime()) {
+    return "TODAY";
+  } else if (checkDate.getTime() === startOfYesterday.getTime()) {
+    return "YESTERDAY";
+  } else if (checkDate.getTime() >= startOfWeek.getTime()) {
+    return d.toLocaleDateString(undefined, { weekday: "long" }).toUpperCase();
+  } else {
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }).toUpperCase();
+  }
 }
 
 /** Silently try an Appwrite call; on 404 / collection-missing return null */
@@ -199,15 +221,47 @@ function ImageLightbox({ src, onClose }) {
   );
 }
 
+/* ─── Mention Text Parser ────────────────────────────────────── */
+function renderMessageText(text) {
+  if (!text) return "";
+  const regex = /\B@([a-zA-Z0-9_]+)\b/g;
+  const parts = [];
+  let lastIndex = 0;
+  let match;
+
+  regex.lastIndex = 0;
+
+  while ((match = regex.exec(text)) !== null) {
+    const matchIndex = match.index;
+    const username = match[1];
+
+    if (matchIndex > lastIndex) {
+      parts.push(text.substring(lastIndex, matchIndex));
+    }
+
+    parts.push(
+      <Link
+        key={`${username}-${matchIndex}`}
+        to={`/profile/${username}`}
+        className="font-bold text-white hover:underline transition-all"
+        onClick={(e) => e.stopPropagation()}
+      >
+        @{username}
+      </Link>
+    );
+
+    lastIndex = regex.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    parts.push(text.substring(lastIndex));
+  }
+
+  return parts.length > 0 ? parts : text;
+}
+
 /* ─── Draggable message bubble ───────────────────────────────── */
-/**
- * Unified Long Press:
- *   - On touch devices: uses pure touch handlers with a 4px movement limit to ensure vertical scrolling is completely fluid.
- *   - On mouse: uses standard left-click mouse down handlers.
- *   - Triggers long press after 550ms, with a haptic vibration if supported.
- *   - Displays an Instagram-style blur backdrop, float emoji reaction bar, overlapping reaction pill, and premium context menu.
- */
-function MessageBubble({
+const MessageBubble = memo(function MessageBubble({
   msg, isMe, isAdmin, userId,
   isHighlighted, isDragMode, isThisDragged, dragViewMode = "both",
   onEnterDrag, onExitDrag,
@@ -215,10 +269,16 @@ function MessageBubble({
   onImageClick, seenByList,
   onStartHold, onCancelHold,
   reactions, onToggleReaction, onSeeReactions,
+  isGrouped, isLastInGroup,
 }) {
   const startX = useRef(0);
   const startY = useRef(0);
   const bubbleRef = useRef(null);
+
+  // Swipe gesture motion values
+  const dragX = useMotionValue(0);
+  const arrowOpacity = useTransform(dragX, isMe ? [0, -30] : [0, 30], [0, 1]);
+  const arrowScale = useTransform(dragX, isMe ? [0, -20, -30] : [0, 20, 30], [0.6, 0.8, 1.1]);
 
   // "bar" = quick emoji strip | "picker" = full searchable picker (mutually exclusive)
   const [reactionView, setReactionView] = useState("bar");
@@ -318,26 +378,37 @@ function MessageBubble({
         ${isHighlighted ? "scale-[1.01]" : ""}
       `}
     >
-      {/* Avatar */}
-      <Link
-        to={`/profile/${msg.username}`}
-        className="w-7 h-7 rounded-full overflow-hidden border border-white/[0.08] shrink-0 bg-white/5 flex items-center justify-center font-bold text-[10px] select-none hover:border-primary/50 transition-colors mt-auto mb-0.5"
-      >
-        {msg.avatar_url
-          ? <img src={msg.avatar_url} alt="" className="w-full h-full object-cover" />
-          : <span className="text-primary">{msg.username?.charAt(0).toUpperCase()}</span>
-        }
-      </Link>
+      {/* Avatar (Other people only - matching Instagram layout) */}
+      {!isMe && (
+        <div className="w-7 h-7 shrink-0 select-none mb-0.5 flex items-center justify-center">
+          {!isGrouped ? (
+            <Link
+              to={`/profile/${msg.username}`}
+              className="w-full h-full rounded-full overflow-hidden border border-white/[0.08] bg-white/5 flex items-center justify-center font-bold text-[10px] hover:border-primary/50 transition-colors"
+            >
+              {msg.avatar_url ? (
+                <img src={msg.avatar_url} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-primary">{msg.username?.charAt(0).toUpperCase()}</span>
+              )}
+            </Link>
+          ) : (
+            <div className="w-7 h-7" />
+          )}
+        </div>
+      )}
 
       <div className="space-y-0.5 max-w-[78%] md:max-w-[68%]">
         {/* Name + time */}
-        <div className={`flex items-center gap-1.5 text-[9px] text-white/30 px-1 ${isMe ? "justify-end" : "justify-start"}`}>
-          <Link to={`/profile/${msg.username}`} className="font-semibold text-white/50 hover:text-primary transition-colors truncate max-w-[100px]">
-            @{msg.username}
-          </Link>
-          <span>·</span>
-          <span>{time}</span>
-        </div>
+        {!isGrouped && (
+          <div className={`flex items-center gap-1.5 text-[9px] text-white/30 px-1 ${isMe ? "justify-end" : "justify-start"}`}>
+            <Link to={`/profile/${msg.username}`} className="font-semibold text-white/50 hover:text-primary transition-colors truncate max-w-[100px]">
+              @{msg.username}
+            </Link>
+            <span>·</span>
+            <span>{time}</span>
+          </div>
+        )}
 
         {/* Bubble row */}
         <div className={`flex items-center gap-1.5 max-w-full ${isMe ? "flex-row-reverse" : "flex-row"}`}>
@@ -572,96 +643,141 @@ function MessageBubble({
                 )}
               </AnimatePresence>
 
-              {/* ══ LAYER 3: The actual bubble ══ */}
-              <div
-                onTouchStart={handleTouchStart}
-                onTouchMove={handleTouchMove}
-                onTouchEnd={handleTouchEnd}
-                onTouchCancel={handleTouchEnd}
-                onMouseDown={handleMouseDown}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseUp}
-                onClick={handleClick}
-                style={{
-                  transform: lifted ? "scale(1.03) translateY(-2px)" : "scale(1)",
-                  boxShadow: lifted
-                    ? isMe ? "0 8px 32px rgba(var(--primary-rgb,220,38,38),0.35)" : "0 8px 32px rgba(0,0,0,0.55)"
-                    : "none",
-                  transition: "transform 0.22s cubic-bezier(.34,1.56,.64,1), box-shadow 0.22s ease",
-                }}
-                className={`relative cursor-pointer rounded-2xl text-sm max-w-full overflow-hidden
-                flex flex-col gap-1 select-none touch-pan-y
-                ${isImgOnly
-                    ? "p-0.5 bg-transparent border-0"
-                    : isMe
-                      ? "px-3 py-2 bg-primary border border-primary/30 text-primary-foreground rounded-br-sm"
-                      : "px-3 py-2 bg-white/[0.07] border border-white/[0.06] text-white rounded-bl-sm"
+              {/* ══ LAYER 3: Draggable Container ══ */}
+              <motion.div
+                drag="x"
+                dragDirectionLock
+                dragConstraints={isMe ? { left: -45, right: 0 } : { left: 0, right: 45 }}
+                dragElastic={0.15}
+                style={{ x: dragX }}
+                onDragEnd={(event, info) => {
+                  const threshold = isMe ? -30 : 30;
+                  const triggered = isMe ? info.offset.x < threshold : info.offset.x > threshold;
+
+                  if (triggered) {
+                    onReply({ id: msg.$id, username: msg.username, text: msg.message });
+                    if (navigator.vibrate) {
+                      navigator.vibrate(10);
+                    }
                   }
-                ${isHighlighted ? "ring-2 ring-primary/60 ring-offset-1 ring-offset-black" : ""}
-              `}
+                  // Explicitly animate dragX back to 0 smoothly with standard spring snaps
+                  animate(dragX, 0, { type: "spring", stiffness: 600, damping: 30 });
+                }}
+                className="relative max-w-full"
               >
-                {/* Reply preview */}
-                {hasReply && (
-                  <div
-                    onClick={(e) => { e.stopPropagation(); onScrollToQuote(msg.reply_to_id); }}
-                    className={`border-l-2 pl-2 py-1 rounded-r-md text-[10px] space-y-0.5 cursor-pointer transition-colors
-                    ${isMe
-                        ? "border-white/40 bg-black/15 hover:bg-black/25 text-white/70"
-                        : "border-primary/50 bg-primary/[0.08] hover:bg-primary/[0.14] text-white/50"
-                      }`}
-                  >
-                    <p className={`font-bold text-[9px] ${isMe ? "text-white/80" : "text-primary"}`}>@{msg.reply_to_user}</p>
-                    <p className="truncate max-w-[180px] italic">{msg.reply_to_msg}</p>
-                  </div>
-                )}
-
-                {/* Image */}
-                {imgSrc && (
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); if (!isThisDragged) onImageClick(imgSrc); }}
-                    className="relative group/img block rounded-xl overflow-hidden"
-                  >
-                    <img src={imgSrc} alt="Shared"
-                      className="max-w-[220px] max-h-[280px] w-auto h-auto object-cover rounded-xl block"
-                      loading="lazy" />
-                    <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/30 transition-all rounded-xl flex items-center justify-center">
-                      <ZoomIn className="h-6 w-6 text-white opacity-0 group-hover/img:opacity-100 transition-opacity drop-shadow-lg" />
-                    </div>
-                  </button>
-                )}
-
-                {/* Text */}
-                {!isImgOnly && !imgSrc && (
-                  <p className="text-xs leading-relaxed whitespace-pre-wrap break-words">{msg.message}</p>
-                )}
-                {imgSrc && !isImgOnly && (
-                  <p className="text-xs leading-relaxed whitespace-pre-wrap break-words mt-1">
-                    {stripHtml(msg.message.replace(/<p><img[^>]*><\/p>/g, "")).trim()}
-                  </p>
-                )}
-              </div>
-
-              {/* ══ Reaction count pill (overlaps bottom of bubble) ══ */}
-              {reactions.length > 0 && (
-                <div
-                  onClick={(e) => { e.stopPropagation(); onSeeReactions(); }}
-                  className={`absolute z-20 -bottom-2.5
-                  flex items-center gap-1
-                  bg-[#1e1e20] border border-white/[0.10] hover:border-white/25
-                  px-1.5 py-0.5 rounded-full shadow-lg
-                  cursor-pointer hover:scale-105 active:scale-95 transition-all
-                  text-[11px] select-none text-white/90
-                  ${isMe ? "left-3" : "right-3"}`}
+                {/* Swipe Curved Reply Arrow Indicator (Inside draggable container, adjacent to bubble) */}
+                <motion.div
+                  style={{
+                    opacity: arrowOpacity,
+                    scale: arrowScale,
+                  }}
+                  className={`absolute top-1/2 -translate-y-1/2 pointer-events-none z-10
+                    flex items-center justify-center w-5.5 h-5.5 rounded-full
+                    bg-white/5 border border-white/10 text-primary
+                    ${isMe ? "-right-7" : "-left-7"}`}
                 >
-                  <span className="drop-shadow-sm select-none leading-none">{reactions[0]?.emoji}</span>
-                  {reactions.length > 1 && (
-                    <span className="text-[10px] font-semibold text-white/55 pl-0.5 select-none">+{reactions.length - 1}</span>
+                  <CornerUpLeft className="w-3 h-3" />
+                </motion.div>
+                {/* ══ LAYER 3.1: The actual bubble ══ */}
+                <div
+                  onTouchStart={handleTouchStart}
+                  onTouchMove={handleTouchMove}
+                  onTouchEnd={handleTouchEnd}
+                  onTouchCancel={handleTouchEnd}
+                  onMouseDown={handleMouseDown}
+                  onMouseMove={handleMouseMove}
+                  onMouseUp={handleMouseUp}
+                  onMouseLeave={handleMouseUp}
+                  onClick={handleClick}
+                  style={{
+                    transform: lifted ? "scale(1.03) translateY(-2px)" : "scale(1)",
+                    boxShadow: lifted
+                      ? isMe ? "0 8px 32px rgba(var(--primary-rgb,220,38,38),0.35)" : "0 8px 32px rgba(0,0,0,0.55)"
+                      : "none",
+                    transition: "transform 0.22s cubic-bezier(.34,1.56,.64,1), box-shadow 0.22s ease",
+                  }}
+                  className={`relative cursor-pointer rounded-2xl text-sm max-w-full overflow-hidden
+                  flex flex-col gap-1 select-none touch-pan-y
+                  ${isImgOnly
+                      ? "p-0.5 bg-transparent border-0"
+                      : isMe
+                        ? "px-3 py-2 bg-primary border border-primary/30 text-primary-foreground rounded-br-sm"
+                        : "px-3 py-2 bg-white/[0.07] border border-white/[0.06] text-white rounded-bl-sm"
+                    }
+                  ${isHighlighted ? "ring-2 ring-primary/60 ring-offset-1 ring-offset-black" : ""}
+                `}
+                >
+                  {/* Reply preview */}
+                  {hasReply && (
+                    <div
+                      onClick={(e) => { e.stopPropagation(); onScrollToQuote(msg.reply_to_id); }}
+                      className={`border-l-2 pl-2 py-1 rounded-r-md text-[10px] space-y-0.5 cursor-pointer transition-colors
+                      ${isMe
+                          ? "border-white/40 bg-black/15 hover:bg-black/25 text-white/70"
+                          : "border-primary/50 bg-primary/[0.08] hover:bg-primary/[0.14] text-white/50"
+                        }`}
+                    >
+                      <p className={`font-bold text-[9px] ${isMe ? "text-white/80" : "text-primary"}`}>@{msg.reply_to_user}</p>
+                      <p className="truncate max-w-[180px] italic">{msg.reply_to_msg}</p>
+                    </div>
+                  )}
+
+                  {/* Image */}
+                  {imgSrc && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); if (!isThisDragged) onImageClick(imgSrc); }}
+                      className="relative group/img block rounded-xl overflow-hidden"
+                    >
+                      <img src={imgSrc} alt="Shared"
+                        className="max-w-[220px] max-h-[280px] w-auto h-auto object-cover rounded-xl block"
+                        loading="lazy" />
+                      <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/30 transition-all rounded-xl flex items-center justify-center">
+                        <ZoomIn className="h-6 w-6 text-white opacity-0 group-hover/img:opacity-100 transition-opacity drop-shadow-lg" />
+                      </div>
+                    </button>
+                  )}
+
+                  {/* Text */}
+                  {!isImgOnly && !imgSrc && (
+                    <p className="text-xs leading-relaxed whitespace-pre-wrap break-words">{renderMessageText(msg.message)}</p>
+                  )}
+                  {imgSrc && !isImgOnly && (
+                    <p className="text-xs leading-relaxed whitespace-pre-wrap break-words mt-1">
+                      {renderMessageText(stripHtml(msg.message.replace(/<p><img[^>]*><\/p>/g, "")).trim())}
+                    </p>
                   )}
                 </div>
-              )}
+
+                {/* ══ Reaction count pill (overlaps bottom of bubble) ══ */}
+                {reactions.length > 0 && (
+                  <div
+                    onClick={(e) => { e.stopPropagation(); onSeeReactions(); }}
+                    className={`absolute z-20 -bottom-2.5
+                    flex items-center gap-1
+                    bg-[#1e1e20] border border-white/[0.10] hover:border-white/25
+                    px-1.5 py-0.5 rounded-full shadow-lg
+                    cursor-pointer hover:scale-105 active:scale-95 transition-all
+                    text-[11px] select-none text-white/90
+                    ${isMe ? "left-3" : "right-3"}`}
+                  >
+                    <span className="drop-shadow-sm select-none leading-none">{reactions[0]?.emoji}</span>
+                    {reactions.length > 1 && (
+                      <span className="text-[10px] font-semibold text-white/55 pl-0.5 select-none">+{reactions.length - 1}</span>
+                    )}
+                  </div>
+                )}
+              </motion.div>
             </div>{/* end bubble wrapper */}
+
+            {/* Hover Timestamp (for last message in a group, or in general to feel extremely premium) */}
+            {isLastInGroup && (
+              <span className={`text-[8.5px] font-semibold text-white/20 opacity-0 group-hover:opacity-100 transition-opacity duration-200 select-none self-center shrink-0
+                ${isMe ? "mr-1" : "ml-1"}`}
+              >
+                {time}
+              </span>
+            )}
 
           </div>{/* end bubble wrapper */}
 
@@ -708,8 +824,45 @@ function MessageBubble({
       </div>
     </div>
   );
-}
+});
 
+// Custom comparator for custom React.memo wrapper
+const compareMessageBubble = (prev, next) => {
+  // Primitives
+  if (prev.isMe !== next.isMe) return false;
+  if (prev.isAdmin !== next.isAdmin) return false;
+  if (prev.userId !== next.userId) return false;
+  if (prev.isHighlighted !== next.isHighlighted) return false;
+  if (prev.isDragMode !== next.isDragMode) return false;
+  if (prev.isThisDragged !== next.isThisDragged) return false;
+  if (prev.dragViewMode !== next.dragViewMode) return false;
+  if (prev.isGrouped !== next.isGrouped) return false;
+  if (prev.isLastInGroup !== next.isLastInGroup) return false;
+
+  // Msg details
+  if (prev.msg.$id !== next.msg.$id) return false;
+  if (prev.msg.$updatedAt !== next.msg.$updatedAt) return false;
+  if (prev.msg.message !== next.msg.message) return false;
+
+  // Reactions
+  if (prev.reactions.length !== next.reactions.length) return false;
+  for (let i = 0; i < prev.reactions.length; i++) {
+    if (prev.reactions[i].$id !== next.reactions[i].$id) return false;
+    if (prev.reactions[i].emoji !== next.reactions[i].emoji) return false;
+  }
+
+  // Seen list
+  if (prev.seenByList?.length !== next.seenByList?.length) return false;
+  if (prev.seenByList && next.seenByList) {
+    for (let i = 0; i < prev.seenByList.length; i++) {
+      if (prev.seenByList[i].user_id !== next.seenByList[i].user_id) return false;
+    }
+  }
+
+  return true;
+};
+
+const MessageBubbleMemo = memo(MessageBubble, compareMessageBubble);
 
 /* ─── Typing indicator row ───────────────────────────────────── */
 function TypingIndicator({ typers }) {
@@ -768,6 +921,16 @@ export function Chatroom() {
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [messageText, setMessageText] = useState("");
 
+  // Mention States
+  const [mentionSearch, setMentionSearch] = useState("");
+  const [mentionSuggestions, setMentionSuggestions] = useState([]);
+  const [showMentions, setShowMentions] = useState(false);
+  const [mentionIndex, setMentionIndex] = useState(-1);
+
+  // Pagination States
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+
   const [showGiphy, setShowGiphy] = useState(false);
   const [giphySearch, setGiphySearch] = useState("");
   const [giphyGifs, setGiphyGifs] = useState([]);
@@ -798,6 +961,57 @@ export function Chatroom() {
   const [activeReactionsTab, setActiveReactionsTab] = useState("All");
   const [isTyping, setIsTyping] = useState(false);
 
+  // Fetch mention suggestions
+  useEffect(() => {
+    if (!showMentions) {
+      setMentionSuggestions([]);
+      return;
+    }
+    const delayDebounce = setTimeout(async () => {
+      try {
+        const q = mentionSearch.trim().toLowerCase();
+        const response = await databases.listDocuments(DB, "users", [
+          ...(q ? [Query.contains("username", q)] : []),
+          Query.limit(5)
+        ]);
+        const filtered = response.documents.filter(u => u.username);
+        setMentionSuggestions(filtered);
+        setMentionIndex(prev => Math.min(prev, filtered.length - 1));
+      } catch (err) {
+        console.error("Mention search failed:", err);
+      }
+    }, 150);
+    return () => clearTimeout(delayDebounce);
+  }, [mentionSearch, showMentions]);
+
+  // Insert mention into message text
+  const handleSelectMention = useCallback((username) => {
+    if (!inputRef.current) return;
+    const value = messageText;
+    const selectionStart = inputRef.current.selectionStart || 0;
+    const prefix = value.substring(0, selectionStart);
+    const suffix = value.substring(selectionStart);
+
+    const match = prefix.match(/\B@([a-zA-Z0-9_]*)$/);
+    if (match) {
+      const matchIndex = match.index;
+      const newPrefix = prefix.substring(0, matchIndex) + `@${username} `;
+      const newValue = newPrefix + suffix;
+      setMessageText(newValue);
+      setShowMentions(false);
+      setMentionSuggestions([]);
+      setMentionIndex(-1);
+
+      const newCursorPos = newPrefix.length;
+      setTimeout(() => {
+        if (inputRef.current) {
+          inputRef.current.focus();
+          inputRef.current.setSelectionRange(newCursorPos, newCursorPos);
+        }
+      }, 50);
+    }
+  }, [messageText]);
+
   // Global Hold Handlers to guarantee mobile scrolling and prevent overlapping timers
   const cancelGlobalHold = useCallback(() => {
     if (globalHoldTimerRef.current) {
@@ -821,14 +1035,77 @@ export function Chatroom() {
 
   useEffect(() => { if (!user) navigate("/login"); }, [user, navigate]);
 
+  // Pagination loading
+  const loadOlderMessages = useCallback(async () => {
+    if (loadingMore || !hasMore || messages.length === 0) return;
+    setLoadingMore(true);
+
+    const el = scrollContainerRef.current;
+    const oldScrollHeight = el ? el.scrollHeight : 0;
+    const oldScrollTop = el ? el.scrollTop : 0;
+
+    try {
+      const oldestMsg = messages[0];
+      const limit = 40;
+      const res = await databases.listDocuments(DB, CHAT, [
+        Query.orderDesc("created_at"),
+        Query.cursorAfter(oldestMsg.$id),
+        Query.limit(limit),
+      ]);
+
+      if (res.documents.length === 0) {
+        setHasMore(false);
+        setLoadingMore(false);
+        return;
+      }
+
+      const olderMessages = [...res.documents].reverse();
+
+      setMessages(prev => {
+        const existingIds = new Set(prev.map(m => m.$id));
+        const filteredOlder = olderMessages.filter(m => !existingIds.has(m.$id));
+        return [...filteredOlder, ...prev];
+      });
+
+      if (res.documents.length < limit) {
+        setHasMore(false);
+      }
+
+      setTimeout(() => {
+        if (scrollContainerRef.current) {
+          const newScrollHeight = scrollContainerRef.current.scrollHeight;
+          const diff = newScrollHeight - oldScrollHeight;
+          scrollContainerRef.current.scrollTop = oldScrollTop + diff;
+        }
+      }, 50);
+
+    } catch (e) {
+      console.error("Failed to load older messages:", e);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [messages, loadingMore, hasMore]);
+
+  const handleScroll = useCallback((e) => {
+    cancelGlobalHold();
+    const el = e.currentTarget;
+    if (el.scrollTop <= 40 && hasMore && !loadingMore && !loadingHistory && messages.length > 0) {
+      loadOlderMessages();
+    }
+  }, [cancelGlobalHold, hasMore, loadingMore, loadingHistory, messages, loadOlderMessages]);
+
   /* ── Fetch history ── */
   useEffect(() => {
     const run = async () => {
       try {
+        const limit = 40;
         const res = await databases.listDocuments(DB, CHAT, [
-          Query.orderDesc("created_at"), Query.limit(80),
+          Query.orderDesc("created_at"), Query.limit(limit),
         ]);
         setMessages([...res.documents].reverse());
+        if (res.documents.length < limit) {
+          setHasMore(false);
+        }
       } catch (e) { console.error("chat history:", e); }
       finally { setLoadingHistory(false); }
     };
@@ -1064,10 +1341,49 @@ export function Chatroom() {
   }, [user, profile]);
 
   const handleInputChange = (e) => {
-    setMessageText(e.target.value);
+    const value = e.target.value;
+    setMessageText(value);
     if (!isTyping) { setIsTyping(true); setTypingStatus(true); }
     clearTimeout(typingTimerRef.current);
     typingTimerRef.current = setTimeout(() => { setIsTyping(false); setTypingStatus(false); }, 2500);
+
+    // Mention detection
+    const selectionStart = e.target.selectionStart || 0;
+    const prefix = value.substring(0, selectionStart);
+    const match = prefix.match(/\B@([a-zA-Z0-9_]*)$/);
+    if (match) {
+      const q = match[1];
+      setMentionSearch(q);
+      setShowMentions(true);
+    } else {
+      setShowMentions(false);
+      setMentionSuggestions([]);
+    }
+  };
+
+  const handleInputKeyDown = (e) => {
+    if (showMentions && mentionSuggestions.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setMentionIndex(prev => (prev + 1) % mentionSuggestions.length);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setMentionIndex(prev => (prev - 1 + mentionSuggestions.length) % mentionSuggestions.length);
+      } else if (e.key === "Enter") {
+        if (mentionIndex >= 0 && mentionIndex < mentionSuggestions.length) {
+          e.preventDefault();
+          handleSelectMention(mentionSuggestions[mentionIndex].username);
+        }
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        setShowMentions(false);
+      }
+    }
+
+    if (e.key === "Enter" && !e.shiftKey && !e.defaultPrevented) {
+      e.preventDefault();
+      handleSendMessage();
+    }
   };
 
   useEffect(() => () => {
@@ -1408,7 +1724,15 @@ export function Chatroom() {
 
         {/* ── Header ── */}
         <div className="chat-header flex items-center justify-between border-b border-white/[0.06] px-4 py-3 bg-[#0d0d0e]/95 backdrop-blur-xl">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => navigate(-1)}
+              className="mr-1 p-1 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.08] active:scale-95 transition-all flex items-center justify-center shrink-0"
+              title="Go back"
+              aria-label="Go back"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
             <div className="flex items-center gap-1.5">
               <Sparkles className="h-4 w-4 text-primary" />
               <h1 className="text-sm font-bold tracking-tight">BKP Live Chat</h1>
@@ -1425,14 +1749,23 @@ export function Chatroom() {
         {/* ── Messages ── */}
         <div
           ref={scrollContainerRef}
-          onScroll={cancelGlobalHold}
-          className="chat-messages no-scrollbar px-4 py-3 space-y-3 bg-[#0d0d0e]"
+          onScroll={handleScroll}
+          className="chat-messages no-scrollbar px-4 py-3 bg-[#0d0d0e]"
           style={{
             /* Blur the whole messages area when drag mode is active (the lifted bubble
                re-escapes via z-index + its own non-blurred parent element) */
             transition: "filter 0.25s ease",
           }}
         >
+          {hasMore && (
+            <div className="flex justify-center py-2 shrink-0">
+              {loadingMore ? (
+                <Loader2 className="h-4 w-4 animate-spin text-primary/60" />
+              ) : (
+                <span className="text-[10px] text-white/20 uppercase tracking-widest font-bold">Scroll up to load older messages</span>
+              )}
+            </div>
+          )}
           {loadingHistory ? (
             <div className="flex flex-col items-center justify-center h-full py-16 gap-3">
               <Loader2 className="h-6 w-6 animate-spin text-primary/60" />
@@ -1444,32 +1777,77 @@ export function Chatroom() {
               <p className="text-xs text-white/30 font-medium">No messages yet — break the silence.</p>
             </div>
           ) : (
-            messages.map((msg) => (
-              <MessageBubble
-                key={msg.$id}
-                msg={msg}
-                isMe={msg.user_id === user?.$id}
-                isAdmin={isAdmin}
-                userId={user?.$id}
-                isHighlighted={highlightedMsgId === msg.$id}
-                isDragMode={isDragMode}
-                isThisDragged={draggedMsgId === msg.$id}
-                dragViewMode={dragViewMode}
-                onEnterDrag={(id, mode = "both") => { setDragViewMode(mode); setDraggedMsgId(id); }}
-                onExitDrag={() => setDraggedMsgId(null)}
-                onReply={(r) => { setReplyingTo(r); setEditingMessage(null); setDraggedMsgId(null); }}
-                onEdit={(e) => { handleEditInit(e); setDraggedMsgId(null); }}
-                onDeleteConfirm={(id) => { setDeleteConfirmMsgId(id); setDraggedMsgId(null); }}
-                onScrollToQuote={handleScrollToQuote}
-                onImageClick={setLightboxSrc}
-                seenByList={msg.$id === lastMyMsgId ? (seenMap[msg.$id] || []) : []}
-                onStartHold={handleStartHold}
-                onCancelHold={cancelGlobalHold}
-                reactions={reactionsMap[msg.$id] || []}
-                onToggleReaction={(emoji) => handleToggleReaction(msg.$id, emoji)}
-                onSeeReactions={() => handleOpenReactionsModal(msg.$id)}
-              />
-            ))
+            messages.map((msg, index) => {
+              const prevMsg = messages[index - 1];
+              const nextMsg = messages[index + 1];
+
+              const showSeparator = !prevMsg || (() => {
+                const currentDate = new Date(msg.created_at).toDateString();
+                const prevDate = new Date(prevMsg.created_at).toDateString();
+                return currentDate !== prevDate;
+              })();
+
+              const isGrouped = !!(
+                prevMsg &&
+                !showSeparator &&
+                prevMsg.user_id === msg.user_id &&
+                (new Date(msg.created_at).getTime() - new Date(prevMsg.created_at).getTime()) < 5 * 60 * 1000
+              );
+
+              const nextMsgHasSeparator = nextMsg && (() => {
+                const nextDate = new Date(nextMsg.created_at).toDateString();
+                const currentDate = new Date(msg.created_at).toDateString();
+                return nextDate !== currentDate;
+              })();
+
+              const isLastInGroup = !!(
+                !nextMsg ||
+                nextMsgHasSeparator ||
+                nextMsg.user_id !== msg.user_id ||
+                (new Date(nextMsg.created_at).getTime() - new Date(msg.created_at).getTime()) >= 5 * 60 * 1000
+              );
+
+              return (
+                <div
+                  key={msg.$id}
+                  className={isGrouped ? "mt-1 space-y-1" : "mt-3.5 space-y-3"}
+                >
+                  {showSeparator && (
+                    <div className="flex items-center justify-center my-6 relative select-none">
+                      <div className="absolute inset-x-0 h-px bg-white/[0.05]" />
+                      <span className="relative z-10 px-3 py-1 bg-[#0d0d0e] border border-white/[0.06] rounded-full text-[9px] font-bold text-white/35 uppercase tracking-widest shadow-md">
+                        {getDaySeparatorText(msg.created_at)}
+                      </span>
+                    </div>
+                  )}
+                  <MessageBubbleMemo
+                    msg={msg}
+                    isMe={msg.user_id === user?.$id}
+                    isAdmin={isAdmin}
+                    userId={user?.$id}
+                    isHighlighted={highlightedMsgId === msg.$id}
+                    isDragMode={isDragMode}
+                    isThisDragged={draggedMsgId === msg.$id}
+                    dragViewMode={dragViewMode}
+                    onEnterDrag={(id, mode = "both") => { setDragViewMode(mode); setDraggedMsgId(id); }}
+                    onExitDrag={() => setDraggedMsgId(null)}
+                    onReply={(r) => { setReplyingTo(r); setEditingMessage(null); setDraggedMsgId(null); }}
+                    onEdit={(e) => { handleEditInit(e); setDraggedMsgId(null); }}
+                    onDeleteConfirm={(id) => { setDeleteConfirmMsgId(id); setDraggedMsgId(null); }}
+                    onScrollToQuote={handleScrollToQuote}
+                    onImageClick={setLightboxSrc}
+                    seenByList={msg.$id === lastMyMsgId ? (seenMap[msg.$id] || []) : []}
+                    onStartHold={handleStartHold}
+                    onCancelHold={cancelGlobalHold}
+                    reactions={reactionsMap[msg.$id] || []}
+                    onToggleReaction={(emoji) => handleToggleReaction(msg.$id, emoji)}
+                    onSeeReactions={() => handleOpenReactionsModal(msg.$id)}
+                    isGrouped={isGrouped}
+                    isLastInGroup={isLastInGroup}
+                  />
+                </div>
+              );
+            })
           )}
 
           {/* Typing indicator */}
@@ -1481,7 +1859,53 @@ export function Chatroom() {
         </div>
 
         {/* ── Input bar ── */}
-        <div className="chat-input-bar border-t border-white/[0.06] bg-[#0d0d0e]/95 backdrop-blur-xl px-3 py-2.5 space-y-2">
+        <div className="chat-input-bar border-t border-white/[0.06] bg-[#0d0d0e]/95 backdrop-blur-xl px-3 py-2.5 space-y-2 relative">
+
+          {/* Mentions Dropdown */}
+          <AnimatePresence>
+            {showMentions && mentionSuggestions.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                className="absolute bottom-full left-3 right-3 mb-2 bg-[#18181b]/95 border border-white/[0.08] backdrop-blur-xl rounded-2xl overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.6)] z-[100] p-1.5 space-y-0.5"
+              >
+                <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-white/30 border-b border-white/[0.04]">
+                  Mention User
+                </div>
+                <div className="max-h-48 overflow-y-auto no-scrollbar space-y-0.5">
+                  {mentionSuggestions.map((s, idx) => (
+                    <button
+                      key={s.$id}
+                      type="button"
+                      onClick={() => handleSelectMention(s.username)}
+                      className={`flex items-center gap-2.5 w-full px-2.5 py-2 rounded-xl text-left transition-all duration-150
+                        ${mentionIndex === idx
+                          ? "bg-white/[0.08] text-white"
+                          : "text-white/70 hover:bg-white/5 hover:text-white"
+                        }`}
+                    >
+                      <div className="w-6 h-6 rounded-full overflow-hidden border border-white/[0.08] shrink-0 bg-white/5 flex items-center justify-center font-bold text-[9px]">
+                        {s.avatar_url ? (
+                          <img src={s.avatar_url} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-primary">{s.username?.charAt(0).toUpperCase()}</span>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <span className="text-xs font-semibold block truncate">@{s.username}</span>
+                      </div>
+                      {s.role && s.role !== "user" && (
+                        <span className="text-[8px] uppercase tracking-wider font-extrabold px-1.5 py-0.5 rounded bg-primary/10 border border-primary/20 text-primary shrink-0">
+                          {s.role}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Reply bar */}
           <AnimatePresence>
@@ -1563,9 +1987,7 @@ export function Chatroom() {
                 data-bitwarden-ignore="true"
                 value={messageText}
                 onChange={handleInputChange}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSendMessage(); }
-                }}
+                onKeyDown={handleInputKeyDown}
                 placeholder={editingMessage ? "Edit message…" : "Message…"}
                 maxLength={450}
                 className="flex-1 bg-transparent border-none outline-none text-white placeholder:text-white/25 min-w-0"

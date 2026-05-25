@@ -90,6 +90,7 @@ function BulkUploadModal({ onClose, onSuccess }) {
   const [files, setFiles] = useState([]);
   const [artistUsername, setArtistUsername] = useState("");
   const [artistCredit, setArtistCredit] = useState("");
+  const [artistCreditLink, setArtistCreditLink] = useState("");
   const [baseTitle, setBaseTitle] = useState("");
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState("");
@@ -143,6 +144,7 @@ function BulkUploadModal({ onClose, onSuccess }) {
           status:        "approved",
           like_count:    0,
           artist_credit: artistCredit.trim(),
+          artist_credit_link: artistCreditLink.trim(),
           created_at:    new Date().toISOString(),
         });
 
@@ -351,6 +353,20 @@ function BulkUploadModal({ onClose, onSuccess }) {
                   style={inputStyle("artistCredit")}
                 />
               </div>
+            </div>
+
+            {/* Artist Credit Link */}
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <label htmlFor="bulk-credit-link" style={labelStyle}>Artist Profile Link / Redirect URL</label>
+              <input
+                id="bulk-credit-link"
+                value={artistCreditLink}
+                onChange={e => setArtistCreditLink(e.target.value)}
+                onFocus={() => setFocusedField("artistCreditLink")}
+                onBlur={() => setFocusedField(null)}
+                placeholder="e.g. https://instagram.com/emiway_fc_2"
+                style={inputStyle("artistCreditLink")}
+              />
             </div>
 
             {/* Base Title */}
@@ -855,14 +871,34 @@ export function AdminArtworks() {
                           </Link>
                         </span>
                         {art.artist_credit && (
-                          <span style={{
-                            fontSize: "12px",
-                            fontFamily: "'DM Mono', monospace",
-                            fontWeight: 500,
-                            color: "#E8B84B"
-                          }}>
-                            Credit: {art.artist_credit}
-                          </span>
+                          art.artist_credit_link ? (
+                            <a 
+                              href={art.artist_credit_link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{
+                                fontSize: "12px",
+                                fontFamily: "'DM Mono', monospace",
+                                fontWeight: 500,
+                                color: "#E8B84B",
+                                textDecoration: "underline",
+                                transition: "color 0.15s ease"
+                              }}
+                              onMouseEnter={e => e.currentTarget.style.color = "#dca93a"}
+                              onMouseLeave={e => e.currentTarget.style.color = "#E8B84B"}
+                            >
+                              Credit: {art.artist_credit}
+                            </a>
+                          ) : (
+                            <span style={{
+                              fontSize: "12px",
+                              fontFamily: "'DM Mono', monospace",
+                              fontWeight: 500,
+                              color: "#E8B84B"
+                            }}>
+                              Credit: {art.artist_credit}
+                            </span>
+                          )
                         )}
                       </div>
 

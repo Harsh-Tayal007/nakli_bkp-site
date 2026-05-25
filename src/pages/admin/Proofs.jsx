@@ -76,14 +76,40 @@ function CatChip({ label }) {
 /* ── Input ── */
 const inputBase = { width: "100%", boxSizing: "border-box", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "9px 12px", color: "#fff", fontSize: 13, fontFamily: "'Inter', sans-serif", outline: "none", transition: "border-color 0.15s" };
 
-function FInput({ value, onChange, placeholder, required, type = "text", style: extra }) {
+function FInput({ value, onChange, placeholder, required, type = "text", style: extra, onBlur }) {
   const [f, setF] = useState(false);
-  return <input type={type} value={value} onChange={onChange} placeholder={placeholder} required={required} onFocus={() => setF(true)} onBlur={() => setF(false)} style={{ ...inputBase, borderColor: f ? GOLD : "rgba(255,255,255,0.1)", ...extra }} />;
+  return (
+    <input
+      type={type}
+      value={value}
+      onChange={onChange}
+      placeholder={placeholder}
+      required={required}
+      onFocus={() => setF(true)}
+      onBlur={(e) => {
+        setF(false);
+        if (onBlur) onBlur(e);
+      }}
+      style={{ ...inputBase, borderColor: f ? GOLD : "rgba(255,255,255,0.1)", ...extra }}
+    />
+  );
 }
 
-function FTextarea({ value, onChange, placeholder }) {
+function FTextarea({ value, onChange, placeholder, onBlur }) {
   const [f, setF] = useState(false);
-  return <textarea value={value} onChange={onChange} placeholder={placeholder} onFocus={() => setF(true)} onBlur={() => setF(false)} style={{ ...inputBase, minHeight: 88, resize: "vertical", lineHeight: 1.6, borderColor: f ? GOLD : "rgba(255,255,255,0.1)" }} />;
+  return (
+    <textarea
+      value={value}
+      onChange={onChange}
+      placeholder={placeholder}
+      onFocus={() => setF(true)}
+      onBlur={(e) => {
+        setF(false);
+        if (onBlur) onBlur(e);
+      }}
+      style={{ ...inputBase, minHeight: 88, resize: "vertical", lineHeight: 1.6, borderColor: f ? GOLD : "rgba(255,255,255,0.1)" }}
+    />
+  );
 }
 
 /* ── Custom dropdown ── */
@@ -203,9 +229,147 @@ function ProofRow({ proof, onEdit, onDelete }) {
   );
 }
 
+const getPublicIdFromUrl = (url) => {
+  if (!url || !url.includes("cloudinary.com")) return null;
+  try {
+    const parts = url.split("/");
+    const idx = parts.indexOf("upload");
+    if (idx === -1) return null;
+    return parts.slice(idx + 2).join("/").replace(/\.[^/.]+$/, "");
+  } catch { return null; }
+};
+
+const deleteFromCloudinary = async (publicId) => {
+  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+  const apiKey = import.meta.env.VITE_CLOUDINARY_API_KEY;
+  const apiSecret = import.meta.env.VITE_CLOUDINARY_API_SECRET;
+  if (!cloudName || !apiKey || !apiSecret) return;
+  const timestamp = Math.round(Date.now() / 1000);
+  try {
+    const msgBuffer = new TextEncoder().encode(`public_id=${publicId}&timestamp=${timestamp}${apiSecret}`);
+    const hashBuffer = await window.crypto.subtle.digest("SHA-1", msgBuffer);
+    const signature = Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, "0")).join("");
+    const fd = new FormData();
+    fd.append("public_id", publicId); fd.append("api_key", apiKey);
+    fd.append("timestamp", String(timestamp)); fd.append("signature", signature);
+    await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`, { method: "POST", body: fd });
+  } catch { }
+};
+
+const extractTagsFromLinks = (text) => {
+  if (!text) return [];
+  const urlRegex = /(https?:\/\/[^\s]+)/g;
+  const urls = text.match(urlRegex);
+  if (!urls) return [];
+
+  const tags = [];
+  urls.forEach(u => {
+    try {
+      const cleanUrlStr = u.replace(/[.,)\]"';\s]+$/, "");
+      const url = new URL(cleanUrlStr);
+      let domain = url.hostname.replace("www.", "");
+      
+      const parts = domain.split(".");
+      if (parts.length >= 2) {
+        const mainDomain = parts[parts.length - 2];
+        if (mainDomain && mainDomain.length > 2 && !["com", "net", "org", "co", "io", "gov", "edu"].includes(mainDomain)) {
+          tags.push(mainDomain);
+        }
+      }
+      
+      if (/twitter\.com|x\.com/.test(domain)) {
+        tags.push("twitter");
+        tags.push("social");
+      } else if (/youtube\.com|youtu\.be/.test(domain)) {
+        tags.push("youtube");
+        tags.push("video");
+      } else if (/spotify\.com/.test(domain)) {
+        tags.push("spotify");
+        tags.push("audio");
+      } else if (/instagram\.com/.test(domain)) {
+        tags.push("instagram");
+        tags.push("social");
+      } else if (/facebook\.com/.test(domain)) {
+        tags.push("facebook");
+        tags.push("social");
+      } else if (/github\.com/.test(domain)) {
+        tags.push("github");
+        tags.push("developer");
+      } else if (/reddit\.com/.test(domain)) {
+        tags.push("reddit");
+        tags.push("community");
+      }
+      
+      const pathParts = url.pathname.split("/").filter(p => p.length > 3 && !/^\d+$/.test(p));
+      pathParts.forEach(part => {
+        const clean = part.toLowerCase().replace(/[^a-z0-9]/g, "").substring(0, 15);
+        if (clean && clean.length > 3 && !["status", "watch", "channel", "users", "user", "embed"].includes(clean)) {
+          tags.push(clean);
+        }
+      });
+    } catch { }
+  });
+
+  return [...new Set(tags)];
+};
+
+const extractYoutubeId = (urlOrId) => {
+  if (!urlOrId) return "";
+  const trimmed = urlOrId.trim();
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  
+  try {
+    const url = new URL(trimmed);
+    if (url.hostname.includes("youtube.com")) {
+      return url.searchParams.get("v") || "";
+    } else if (url.hostname.includes("youtu.be")) {
+      return url.pathname.slice(1) || "";
+    }
+  } catch {
+    const reg = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/;
+    const match = trimmed.match(reg);
+    if (match) return match[1];
+  }
+  return trimmed;
+};
+
+const autoExtractFromForm = (description, youtubeIds, currentTags) => {
+  const tagsSet = new Set(
+    currentTags.split(",")
+      .map(t => t.trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const rawYoutubeParts = youtubeIds.split(",");
+  const cleanIds = [];
+  
+  rawYoutubeParts.forEach(part => {
+    const trimmed = part.trim();
+    if (!trimmed) return;
+    const cleanId = extractYoutubeId(trimmed);
+    if (cleanId) {
+      cleanIds.push(cleanId);
+      tagsSet.add("youtube");
+      tagsSet.add("video");
+    }
+    if (trimmed.includes("http")) {
+      const extracted = extractTagsFromLinks(trimmed);
+      extracted.forEach(t => tagsSet.add(t));
+    }
+  });
+
+  const extractedFromDesc = extractTagsFromLinks(description);
+  extractedFromDesc.forEach(t => tagsSet.add(t));
+
+  return {
+    cleanYoutubeIds: cleanIds.join(", "),
+    tags: [...tagsSet].join(", ")
+  };
+};
+
 /* ══════════════════════════════════════════
    MAIN
-══════════════════════════════════════════ */
+   ══════════════════════════════════════════ */
 export function Proofs() {
   useFonts();
   const { showSuccess, showError } = useToast();
@@ -261,7 +425,53 @@ export function Proofs() {
     setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
   };
 
-  const resetForm = () => { setIsCreating(false); setEditingProof(null); setForm(EMPTY_FORM); setImageUrls([]); };
+  const handleAutoExtract = (showAlert = true) => {
+    const result = autoExtractFromForm(form.description, form.youtubeIds, form.tags);
+    setForm(f => ({
+      ...f,
+      tags: result.tags,
+      youtubeIds: result.cleanYoutubeIds
+    }));
+    if (showAlert) showSuccess("Auto-extracted tags & clean YouTube IDs!");
+  };
+
+  const handleAutoExtractOnBlur = () => {
+    const hasLink = /https?:\/\/[^\s]+/.test(form.description) || form.youtubeIds.includes("http") || form.youtubeIds.includes("/");
+    if (hasLink) {
+      const result = autoExtractFromForm(form.description, form.youtubeIds, form.tags);
+      setForm(f => ({
+        ...f,
+        tags: result.tags,
+        youtubeIds: result.cleanYoutubeIds
+      }));
+    }
+  };
+
+  const resetForm = () => {
+    // Delete any newly uploaded (unsaved) images from Cloudinary before resetting
+    imageUrls.forEach(url => {
+      const wasSaved = editingProof && Array.isArray(editingProof.image_urls) && editingProof.image_urls.includes(url);
+      if (!wasSaved) {
+        const pid = getPublicIdFromUrl(url);
+        if (pid) deleteFromCloudinary(pid);
+      }
+    });
+
+    setIsCreating(false);
+    setEditingProof(null);
+    setForm(EMPTY_FORM);
+    setImageUrls([]);
+  };
+
+  const handleRemoveImage = (index) => {
+    const urlToRemove = imageUrls[index];
+    const wasSaved = editingProof && Array.isArray(editingProof.image_urls) && editingProof.image_urls.includes(urlToRemove);
+    setImageUrls(p => p.filter((_, x) => x !== index));
+    if (!wasSaved) {
+      const pid = getPublicIdFromUrl(urlToRemove);
+      if (pid) deleteFromCloudinary(pid);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -275,12 +485,22 @@ export function Proofs() {
         const updated = await databases.updateDocument(DATABASE_ID, COLLECTION_ID, editingProof.$id, payload);
         setProofs(p => p.map(x => x.$id === updated.$id ? updated : x));
         showSuccess("Proof updated!");
+        
+        // Delete removed images from Cloudinary
+        if (Array.isArray(editingProof.image_urls)) {
+          const removedImages = editingProof.image_urls.filter(url => !imageUrls.includes(url));
+          removedImages.forEach(url => {
+            const pid = getPublicIdFromUrl(url);
+            if (pid) deleteFromCloudinary(pid);
+          });
+        }
       } else {
         const created = await databases.createDocument(DATABASE_ID, COLLECTION_ID, ID.unique(), payload);
         setProofs(p => [created, ...p]);
         showSuccess("Proof published!");
       }
       clearCache("archive"); clearCache("home"); clearCache("proof");
+      setImageUrls([]);
       resetForm();
     } catch (err) { showError("Failed to save: " + err.message); }
     finally { setSaving(false); }
@@ -292,6 +512,14 @@ export function Proofs() {
       setProofs(p => p.filter(x => x.$id !== proof.$id));
       clearCache("archive"); clearCache("home"); clearCache(`proof::${proof.$id}`);
       showSuccess("Proof deleted.");
+
+      // Delete images from Cloudinary
+      if (Array.isArray(proof.image_urls)) {
+        proof.image_urls.forEach(url => {
+          const pid = getPublicIdFromUrl(url);
+          if (pid) deleteFromCloudinary(pid);
+        });
+      }
     } catch (err) { showError("Failed to delete: " + err.message); }
   };
 
@@ -351,7 +579,7 @@ export function Proofs() {
 
                 {/* Description */}
                 <Field label="Description">
-                  <FTextarea value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} placeholder="Details about this proof…" />
+                  <FTextarea value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} placeholder="Details about this proof…" onBlur={handleAutoExtractOnBlur} />
                 </Field>
 
                 {/* Tags + YouTube */}
@@ -360,8 +588,16 @@ export function Proofs() {
                     <FInput value={form.tags} onChange={e => setForm(f => ({ ...f, tags: e.target.value }))} placeholder="achievement, milestone…" />
                   </Field>
                   <Field label="YouTube IDs (comma-separated)">
-                    <FInput value={form.youtubeIds} onChange={e => setForm(f => ({ ...f, youtubeIds: e.target.value }))} placeholder="dQw4w9WgXcQ, abc123…" />
+                    <FInput value={form.youtubeIds} onChange={e => setForm(f => ({ ...f, youtubeIds: e.target.value }))} placeholder="dQw4w9WgXcQ, abc123…" onBlur={handleAutoExtractOnBlur} />
                   </Field>
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginTop: -6, gridColumn: "span 2" }}>
+                    <button type="button" onClick={() => handleAutoExtract(true)}
+                      style={{ background: "rgba(232, 184, 75, 0.08)", border: "1px solid rgba(232, 184, 75, 0.25)", borderRadius: 6, color: GOLD, fontSize: 10, fontFamily: "'DM Mono', monospace", padding: "4px 8px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, transition: "all 0.15s" }}
+                      onMouseEnter={e => { e.currentTarget.style.background = "rgba(232, 184, 75, 0.15)"; e.currentTarget.style.borderColor = GOLD; }}
+                      onMouseLeave={e => { e.currentTarget.style.background = "rgba(232, 184, 75, 0.08)"; e.currentTarget.style.borderColor = "rgba(232, 184, 75, 0.25)"; }}>
+                      ✨ Auto-Extract Tags & IDs from Links
+                    </button>
+                  </div>
                 </div>
 
                 {/* Image upload */}
@@ -379,7 +615,7 @@ export function Proofs() {
                     {imageUrls.map((url, i) => (
                       <div key={i} style={{ position: "relative", width: 56, height: 56, borderRadius: 8, overflow: "hidden", border: "1px solid rgba(255,255,255,0.1)", flexShrink: 0 }}>
                         <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                        <button type="button" onClick={() => setImageUrls(p => p.filter((_, x) => x !== i))}
+                        <button type="button" onClick={() => handleRemoveImage(i)}
                           style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.65)", border: "none", cursor: "pointer", color: "#f47373", fontSize: 16, display: "flex", alignItems: "center", justifyContent: "center", opacity: 0, transition: "opacity 0.15s" }}
                           onMouseEnter={e => e.currentTarget.style.opacity = 1}
                           onMouseLeave={e => e.currentTarget.style.opacity = 0}>✕</button>

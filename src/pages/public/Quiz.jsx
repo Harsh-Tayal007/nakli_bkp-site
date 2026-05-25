@@ -1,23 +1,12 @@
+// Quiz.jsx — Barlow Condensed + DM Sans design system
 import { useState, useEffect, useRef } from "react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { motion, AnimatePresence } from "framer-motion";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { 
-  Award, 
-  HelpCircle, 
-  ArrowRight, 
-  RotateCcw, 
-  Download, 
-  User, 
-  Check, 
-  ShieldAlert, 
-  ShieldCheck, 
-  Save, 
-  Loader2 
+import {
+  Award, HelpCircle, ArrowRight, RotateCcw, Download,
+  User, Check, ShieldAlert, ShieldCheck, Save, Loader2
 } from "lucide-react";
 import html2canvas from "html2canvas";
 
@@ -26,151 +15,332 @@ const QUIZ_COLL = "quizzes";
 const QUEST_COLL = "quiz_questions";
 const RESULTS_COLL = "quiz_results";
 
+/* ── Styles ─────────────────────────────────────────────────── */
+const STYLES = `
+  @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=DM+Sans:wght@400;500;600&display=swap');
+
+  :root {
+    --qz-red: #D0021B;
+    --qz-bg: #0c0c0c;
+    --qz-surface: #151515;
+    --qz-surface2: #1e1e1e;
+    --qz-border: #272727;
+    --qz-text: #f0f0f0;
+    --qz-muted: #777;
+    --qz-dim: #3a3a3a;
+    --qz-font-display: 'Barlow Condensed', sans-serif;
+    --qz-font-body: 'DM Sans', sans-serif;
+    --qz-radius: 8px;
+  }
+
+  .qz-wrap { font-family: var(--qz-font-body); background: var(--qz-bg); min-height: 100vh; box-sizing: border-box; }
+  .qz-wrap * { box-sizing: border-box; }
+
+  /* Page header */
+  .qz-page-title {
+    font-family: var(--qz-font-display);
+    font-weight: 900;
+    font-size: clamp(32px, 6vw, 52px);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--qz-text);
+    line-height: 1;
+    margin: 0;
+  }
+  .qz-page-title span { color: var(--qz-red); }
+
+  /* Card */
+  .qz-card {
+    background: var(--qz-surface);
+    border: 1px solid var(--qz-border);
+    border-radius: var(--qz-radius);
+    overflow: hidden;
+  }
+  .qz-card-inner { padding: 24px; }
+
+  /* Quiz select row */
+  .qz-quiz-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 18px 20px;
+    background: var(--qz-surface);
+    border: 1px solid var(--qz-border);
+    border-radius: var(--qz-radius);
+    cursor: pointer;
+    text-decoration: none;
+    transition: border-color 0.15s, background 0.15s, transform 0.12s;
+  }
+  .qz-quiz-row:hover { border-color: rgba(208,2,27,0.45); background: var(--qz-surface2); transform: translateX(3px); }
+  .qz-quiz-title {
+    font-family: var(--qz-font-display);
+    font-weight: 700; font-size: 18px;
+    letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--qz-text);
+    transition: color 0.15s;
+    margin: 0 0 3px;
+  }
+  .qz-quiz-row:hover .qz-quiz-title { color: var(--qz-red); }
+  .qz-quiz-desc { font-size: 12px; color: var(--qz-muted); font-family: var(--qz-font-body); margin: 0; }
+
+  /* Arrow button */
+  .qz-arrow-btn {
+    width: 38px; height: 38px;
+    border-radius: 6px;
+    background: var(--qz-red);
+    border: none;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.15s, transform 0.12s;
+    cursor: pointer;
+  }
+  .qz-quiz-row:hover .qz-arrow-btn { background: #aa0015; transform: translateX(2px); }
+
+  /* Progress bar */
+  .qz-progress-track {
+    height: 4px;
+    background: var(--qz-dim);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .qz-progress-fill {
+    height: 100%; background: var(--qz-red);
+    border-radius: 2px;
+    transition: width 0.3s ease;
+  }
+
+  /* Question card */
+  .qz-question-box {
+    background: var(--qz-surface);
+    border: 1px solid var(--qz-border);
+    border-radius: var(--qz-radius);
+    padding: 28px 24px;
+  }
+  .qz-question-text {
+    font-family: var(--qz-font-display);
+    font-weight: 800; font-size: clamp(20px,4vw,28px);
+    letter-spacing: 0.03em;
+    color: var(--qz-text);
+    line-height: 1.2;
+    margin: 0 0 24px;
+  }
+
+  /* Answer option */
+  .qz-option {
+    width: 100%; text-align: left;
+    padding: 14px 18px;
+    background: var(--qz-surface2);
+    border: 1px solid var(--qz-border);
+    border-radius: 6px;
+    color: var(--qz-text);
+    font-family: var(--qz-font-body);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  }
+  .qz-option:hover {
+    border-color: rgba(208,2,27,0.5);
+    background: rgba(208,2,27,0.05);
+    transform: translateX(4px);
+  }
+  .qz-option:active { transform: scale(0.99); }
+  .qz-option-hint {
+    font-size: 10px; font-weight: 700;
+    letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--qz-dim);
+    transition: color 0.15s;
+    white-space: nowrap;
+    font-family: var(--qz-font-display);
+  }
+  .qz-option:hover .qz-option-hint { color: rgba(208,2,27,0.6); }
+
+  /* Result badge */
+  .qz-rank-badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 7px 16px;
+    border-radius: 30px;
+    border: 1px solid;
+    font-family: var(--qz-font-display);
+    font-weight: 700; font-size: 15px;
+    letter-spacing: 0.06em; text-transform: uppercase;
+  }
+
+  /* ID Card */
+  .qz-id-card {
+    background: var(--qz-surface);
+    border: 2px solid var(--qz-border);
+    border-radius: 12px;
+    overflow: hidden;
+    position: relative;
+    max-width: 400px;
+    width: 100%;
+  }
+  .qz-card-top-bar { height: 4px; width: 100%; }
+  .qz-card-watermark {
+    position: absolute; bottom: -20px; right: -20px;
+    opacity: 0.03; pointer-events: none; user-select: none;
+  }
+  .qz-card-label {
+    font-family: var(--qz-font-display);
+    font-size: 9px; font-weight: 700;
+    letter-spacing: 0.25em; text-transform: uppercase;
+    color: var(--qz-muted);
+  }
+
+  /* Buttons */
+  .qz-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    font-family: var(--qz-font-display);
+    font-weight: 700; font-size: 15px;
+    letter-spacing: 0.06em; text-transform: uppercase;
+    padding: 12px 24px;
+    border-radius: 6px;
+    border: none; cursor: pointer;
+    transition: background 0.15s, opacity 0.15s, transform 0.1s;
+  }
+  .qz-btn:active { transform: scale(0.97); }
+  .qz-btn:disabled { opacity: 0.4; cursor: not-allowed; pointer-events: none; }
+  .qz-btn-primary { background: var(--qz-red); color: #fff; }
+  .qz-btn-primary:hover { background: #aa0015; }
+  .qz-btn-outline { background: transparent; border: 1px solid var(--qz-border); color: var(--qz-muted); }
+  .qz-btn-outline:hover { border-color: rgba(208,2,27,0.4); color: var(--qz-text); }
+  .qz-btn-success { background: transparent; border: 1px solid rgba(0,190,90,0.3); color: #00be5a; }
+
+  /* Input */
+  .qz-input {
+    width: 100%;
+    background: var(--qz-surface2);
+    border: 1px solid var(--qz-border);
+    border-radius: 6px;
+    color: var(--qz-text);
+    font-family: var(--qz-font-body);
+    font-size: 14px;
+    padding: 11px 14px;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .qz-input:focus { border-color: var(--qz-red); box-shadow: 0 0 0 3px rgba(208,2,27,0.1); }
+  .qz-input::placeholder { color: var(--qz-dim); }
+
+  /* Eyebrow */
+  .qz-eyebrow {
+    font-family: var(--qz-font-display);
+    font-size: 10px; font-weight: 700;
+    letter-spacing: 0.3em; text-transform: uppercase;
+    color: var(--qz-red);
+  }
+
+  .qz-divider { height: 1px; background: var(--qz-border); }
+
+  @keyframes qz-spin { to { transform: rotate(360deg); } }
+  .qz-spin { animation: qz-spin 0.9s linear infinite; }
+  @keyframes qz-pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+  .qz-pulse { animation: qz-pulse 1.5s ease-in-out infinite; }
+`;
+
+function injectStyles() {
+  if (document.getElementById("qz-styles")) return;
+  const el = document.createElement("style");
+  el.id = "qz-styles";
+  el.textContent = STYLES;
+  document.head.appendChild(el);
+}
+
+/* ── Rank helper ─────────────────────────────────────────────── */
+function getBkpRank(score, max) {
+  const ratio = max > 0 ? score / max : 0;
+  if (ratio >= 0.8) return {
+    badge: "Certified REAL BKP",
+    badgeColor: "#f59e0b", badgeBg: "rgba(245,158,11,0.1)", badgeBorder: "rgba(245,158,11,0.3)",
+    gradientFrom: "#f59e0b", gradientTo: "#D0021B",
+    desc: "You know Emiway inside out! You are officially street-certified REAL BKP.",
+    icon: <ShieldCheck size={16} color="#f59e0b" />,
+  };
+  if (ratio >= 0.4) return {
+    badge: "Macha BKP",
+    badgeColor: "#c084fc", badgeBg: "rgba(168,85,247,0.1)", badgeBorder: "rgba(168,85,247,0.3)",
+    gradientFrom: "#a855f7", gradientTo: "#6366f1",
+    desc: "Good knowledge. You are definitely in the circle, Machayenge!",
+    icon: <Award size={16} color="#c084fc" />,
+  };
+  return {
+    badge: "Certified NAKLI BKP",
+    badgeColor: "#ff4455", badgeBg: "rgba(208,2,27,0.1)", badgeBorder: "rgba(208,2,27,0.3)",
+    gradientFrom: "#D0021B", gradientTo: "#7f1d1d",
+    desc: "Oho! You need to stream the albums again. Certified NAKLI BKP!",
+    icon: <ShieldAlert size={16} color="#ff4455" />,
+  };
+}
+
+/* ── Main Component ──────────────────────────────────────────── */
 export function Quiz() {
+  injectStyles();
   const { user, profile } = useAuthStore();
   const cardRef = useRef(null);
 
-  // Lists
   const [quizzes, setQuizzes] = useState([]);
   const [questions, setQuestions] = useState([]);
-
-  // Flow State
-  const [step, setStep] = useState("select"); // select, play, calculating, result
+  const [step, setStep] = useState("select");
   const [selectedQuiz, setSelectedQuiz] = useState(null);
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+  const [currentQ, setCurrentQ] = useState(0);
   const [score, setScore] = useState(0);
   const [maxScore, setMaxScore] = useState(0);
   const [guestName, setGuestName] = useState("");
   const [verificationCode] = useState(() => `BKP-${Math.floor(Math.random() * 90000) + 10000}`);
-
-  // Loaders & Saving States
   const [loading, setLoading] = useState(true);
   const [savingResult, setSavingResult] = useState(false);
   const [resultSaved, setResultSaved] = useState(false);
 
   useEffect(() => {
-    const fetchActiveQuizzes = async () => {
+    (async () => {
       try {
         setLoading(true);
-        const res = await databases.listDocuments(DATABASE_ID, QUIZ_COLL, [
-          Query.equal("is_active", true)
-        ]);
+        const res = await databases.listDocuments(DATABASE_ID, QUIZ_COLL, [Query.equal("is_active", true)]);
         setQuizzes(res.documents);
-      } catch (err) {
-        console.error("Failed to load active quizzes:", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchActiveQuizzes();
+      } catch (err) { console.error(err); }
+      finally { setLoading(false); }
+    })();
   }, []);
 
   const handleStartQuiz = async (quiz) => {
-    if (!user && !guestName.trim()) {
-      alert("Please enter a display name or login first!");
-      return;
-    }
-
+    if (!user && !guestName.trim()) { alert("Please enter a display name or login first!"); return; }
     try {
       setLoading(true);
-      const res = await databases.listDocuments(DATABASE_ID, QUEST_COLL, [
-        Query.equal("quiz_id", quiz.$id),
-        Query.orderAsc("order")
-      ]);
-
-      if (res.documents.length === 0) {
-        alert("This quiz doesn't have any questions yet.");
-        return;
-      }
-
+      const res = await databases.listDocuments(DATABASE_ID, QUEST_COLL, [Query.equal("quiz_id", quiz.$id), Query.orderAsc("order")]);
+      if (!res.documents.length) { alert("This quiz has no questions yet."); return; }
       setQuestions(res.documents);
       setSelectedQuiz(quiz);
-      setCurrentQuestionIndex(0);
-      setScore(0);
-      setResultSaved(false);
-      
-      // Calculate max possible score
-      let calculatedMax = 0;
-      res.documents.forEach((q) => {
-        try {
-          const points = JSON.parse(q.points_mapping);
-          calculatedMax += Math.max(...points);
-        } catch {
-          calculatedMax += 10; // Default fallback
-        }
+      setCurrentQ(0); setScore(0); setResultSaved(false);
+      let max = 0;
+      res.documents.forEach(q => {
+        try { max += Math.max(...JSON.parse(q.points_mapping)); } catch { max += 10; }
       });
-      setMaxScore(calculatedMax);
+      setMaxScore(max);
       setStep("play");
-    } catch (err) {
-      console.error("Failed to load quiz questions:", err);
-    } finally {
-      setLoading(false);
-    }
+    } catch (err) { console.error(err); }
+    finally { setLoading(false); }
   };
 
   const handleAnswer = (points) => {
-    setScore((prev) => prev + points);
-
-    if (currentQuestionIndex + 1 < questions.length) {
-      setCurrentQuestionIndex((prev) => prev + 1);
+    const newScore = score + points;
+    setScore(newScore);
+    if (currentQ + 1 < questions.length) {
+      setCurrentQ(p => p + 1);
     } else {
-      // Finished
       setStep("calculating");
-      setTimeout(() => {
-        setStep("result");
-      }, 2000);
+      setTimeout(() => setStep("result"), 2000);
     }
   };
-
-  // Determine Badge Rank
-  const getBkpRank = (score, max) => {
-    const ratio = max > 0 ? score / max : 0;
-    if (ratio >= 0.8) {
-      return {
-        badge: "Certified REAL BKP",
-        color: "from-amber-500 to-red-500 text-amber-400",
-        bg: "bg-amber-500/10 border-amber-500/30",
-        description: "You know Emiway inside out! You are officially street-certified REAL BKP.",
-        icon: <ShieldCheck className="h-6 w-6 text-amber-400" />
-      };
-    } else if (ratio >= 0.40) {
-      return {
-        badge: "Macha BKP",
-        color: "from-purple-500 to-indigo-500 text-purple-400",
-        bg: "bg-purple-500/10 border-purple-500/30",
-        description: "Good knowledge. You are definitely in the circle, Machayenge!",
-        icon: <Award className="h-6 w-6 text-purple-400" />
-      };
-    } else {
-      return {
-        badge: "Certified NAKLI BKP",
-        color: "from-red-600 to-rose-900 text-red-500",
-        bg: "bg-red-500/10 border-red-500/30",
-        description: "Oho! You need to stream the albums again. Certified NAKLI BKP!",
-        icon: <ShieldAlert className="h-6 w-6 text-red-500" />
-      };
-    }
-  };
-
-  const rank = getBkpRank(score, maxScore);
 
   const handleDownloadCard = async () => {
     if (!cardRef.current) return;
     try {
-      const canvas = await html2canvas(cardRef.current, {
-        useCORS: true,
-        allowTaint: true,
-        backgroundColor: "#0d0d0e"
-      });
-      const dataUrl = canvas.toDataURL("image/png");
+      const canvas = await html2canvas(cardRef.current, { useCORS: true, allowTaint: true, backgroundColor: "#151515" });
       const link = document.createElement("a");
-      link.download = `${(profile?.username || user?.name || guestName).replace(/\s+/g, "_")}_BKP_ID_Card.png`;
-      link.href = dataUrl;
+      link.download = `${(profile?.username || user?.name || guestName).replace(/\s+/g, "_")}_BKP_Card.png`;
+      link.href = canvas.toDataURL("image/png");
       link.click();
-    } catch (err) {
-      console.error("Failed to generate ID card image:", err);
-      alert("Failed to save image. Please screenshot it instead!");
-    }
+    } catch { alert("Failed to save. Please screenshot instead!"); }
   };
 
   const handleSaveResult = async () => {
@@ -178,273 +348,227 @@ export function Quiz() {
     setSavingResult(true);
     try {
       await databases.createDocument(DATABASE_ID, RESULTS_COLL, "unique()", {
-        quiz_id: selectedQuiz.$id,
-        user_id: user.$id,
-        score: score,
-        badge: rank.badge,
-        is_public: true
+        quiz_id: selectedQuiz.$id, user_id: user.$id, score, badge: rank.badge, is_public: true
       });
       setResultSaved(true);
-    } catch (err) {
-      console.error("Failed to save result:", err);
-      alert("Failed to link result to your profile.");
-    } finally {
-      setSavingResult(false);
-    }
+    } catch { alert("Failed to link result."); }
+    finally { setSavingResult(false); }
   };
 
-  if (loading) {
+  const rank = getBkpRank(score, maxScore);
+  const displayName = profile?.username || user?.name || guestName;
+
+  if (loading && step === "select") {
     return (
-      <div className="min-h-[70vh] flex justify-center items-center">
-        <Loader2 className="h-8 w-8 text-primary animate-spin" />
+      <div className="qz-wrap" style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "70vh" }}>
+        <Loader2 size={24} color="#D0021B" className="qz-spin" />
       </div>
     );
   }
 
   return (
-    <div className="container mx-auto px-6 py-12 max-w-4xl min-h-[80vh] flex flex-col justify-center">
-      {/* ─── STEP 1: SELECT QUIZ ─── */}
-      {step === "select" && (
-        <div className="space-y-8 text-center max-w-xl mx-auto">
-          <div className="space-y-4">
-            <h1 className="text-4xl md:text-6xl font-black font-heading tracking-tight">
-              BKP <span className="text-primary">Quotient</span> Quiz
-            </h1>
-            <p className="text-muted-foreground text-lg">
-              Prove your street cred. Are you a true independent follower of Emiway Bantai, or are you just a NAKLI BKP?
-            </p>
-          </div>
+    <div className="qz-wrap">
+      <div style={{ maxWidth: 680, margin: "0 auto", padding: "40px 16px 80px" }}>
 
-          {!user && (
-            <div className="bg-card border border-border p-6 rounded-2xl space-y-4 text-left">
-              <Label htmlFor="guestName">Enter Your Name (for BKP ID Card)</Label>
-              <Input 
-                id="guestName"
-                value={guestName}
-                onChange={(e) => setGuestName(e.target.value)}
-                placeholder="e.g. Bunty Fan 07"
-              />
-              <p className="text-xs text-muted-foreground">
-                Alternatively, <a href="/login" className="text-primary hover:underline font-semibold">Login</a> to link results directly to your public profile card!
+        {/* ── SELECT ── */}
+        {step === "select" && (
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+            <div style={{ textAlign: "center", marginBottom: 40 }}>
+              <div className="qz-eyebrow" style={{ marginBottom: 10 }}>Prove Your Street Cred</div>
+              <h1 className="qz-page-title">BKP <span>Quotient</span> Quiz</h1>
+              <p style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 14, color: "#777", marginTop: 12, lineHeight: 1.6, maxWidth: 460, margin: "12px auto 0" }}>
+                Are you a true independent follower of Emiway Bantai, or just a NAKLI BKP?
               </p>
             </div>
-          )}
 
-          <div className="grid gap-4">
-            {quizzes.length === 0 ? (
-              <div className="p-8 border border-dashed border-border rounded-2xl text-center">
-                <HelpCircle className="h-10 w-10 mx-auto text-muted-foreground/50 mb-2" />
-                <p className="text-muted-foreground">No active quizzes found. Please check back later!</p>
+            {!user && (
+              <div style={{ background: "var(--qz-surface)", border: "1px solid var(--qz-border)", borderRadius: "var(--qz-radius)", padding: "20px 20px", marginBottom: 24 }}>
+                <label style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 700, color: "var(--qz-muted)", letterSpacing: "0.08em", textTransform: "uppercase", display: "block", marginBottom: 8 }}>
+                  Your Display Name
+                </label>
+                <input
+                  className="qz-input"
+                  value={guestName}
+                  onChange={e => setGuestName(e.target.value)}
+                  placeholder="e.g. Bunty Fan 07"
+                />
+                <p style={{ fontSize: 11, color: "var(--qz-dim)", marginTop: 8, fontFamily: "'DM Sans',sans-serif", lineHeight: 1.5 }}>
+                  Or <a href="/login" style={{ color: "var(--qz-red)", fontWeight: 600, textDecoration: "none" }}>login</a> to link results to your public profile card.
+                </p>
               </div>
-            ) : (
-              quizzes.map((quiz) => (
-                <div 
-                  key={quiz.$id}
-                  className="bg-card border border-border rounded-2xl p-6 text-left flex justify-between items-center hover:border-primary/50 transition-all group cursor-pointer"
-                  onClick={() => handleStartQuiz(quiz)}
-                >
-                  <div className="space-y-1">
-                    <h3 className="text-xl font-heading font-bold group-hover:text-primary transition-colors">{quiz.title}</h3>
-                    <p className="text-sm text-muted-foreground">{quiz.description}</p>
-                  </div>
-                  <Button size="icon" className="shrink-0 group-hover:translate-x-1 transition-transform">
-                    <ArrowRight className="h-5 w-5" />
-                  </Button>
-                </div>
-              ))
             )}
-          </div>
-        </div>
-      )}
 
-      {/* ─── STEP 2: PLAYING QUIZ ─── */}
-      {step === "play" && selectedQuiz && questions[currentQuestionIndex] && (
-        <div className="max-w-2xl mx-auto w-full space-y-8">
-          {/* Progress Bar */}
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs text-muted-foreground font-bold tracking-wider uppercase">
-              <span>Question {currentQuestionIndex + 1} of {questions.length}</span>
-              <span>Score: {score} pts</span>
-            </div>
-            <div className="h-2 bg-muted rounded-full overflow-hidden">
-              <motion.div 
-                className="h-full bg-primary"
-                initial={{ width: 0 }}
-                animate={{ width: `${((currentQuestionIndex + 1) / questions.length) * 100}%` }}
-                transition={{ duration: 0.3 }}
-              />
-            </div>
-          </div>
-
-          {/* Question Box */}
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={currentQuestionIndex}
-              initial={{ opacity: 0, x: 50 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -50 }}
-              transition={{ duration: 0.3 }}
-              className="bg-card border border-border rounded-3xl p-8 space-y-6 shadow-xl"
-            >
-              <h2 className="text-2xl md:text-3xl font-heading font-black tracking-tight leading-snug">
-                {questions[currentQuestionIndex].question_text}
-              </h2>
-
-              <div className="grid gap-3 pt-4">
-                {JSON.parse(questions[currentQuestionIndex].options).map((option, index) => {
-                  let points = 0;
-                  try {
-                    points = JSON.parse(questions[currentQuestionIndex].points_mapping)[index] || 0;
-                  } catch { /* ignore error */ }
-
-                  return (
-                    <button
-                      key={index}
-                      onClick={() => handleAnswer(points)}
-                      className="w-full text-left p-5 rounded-xl border border-border bg-background hover:bg-primary/5 hover:border-primary transition-all flex items-center justify-between group"
-                    >
-                      <span className="font-medium text-lg group-hover:text-primary transition-colors">{option}</span>
-                      <span className="text-xs font-bold text-muted-foreground/30 group-hover:text-primary/50 transition-colors">Select</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      )}
-
-      {/* ─── STEP 3: CALCULATING RESULTS ─── */}
-      {step === "calculating" && (
-        <div className="text-center py-20 space-y-6">
-          <Loader2 className="h-16 w-16 mx-auto text-primary animate-spin" />
-          <h2 className="text-3xl font-heading font-black animate-pulse">Calculating BKP Quotient...</h2>
-          <p className="text-muted-foreground">Validating your answers against Emiway's lyrics and credentials.</p>
-        </div>
-      )}
-
-      {/* ─── STEP 4: RESULTS & ID CARD ─── */}
-      {step === "result" && (
-        <div className="space-y-12">
-          {/* Rank Banner */}
-          <div className="text-center space-y-4 max-w-xl mx-auto">
-            <span className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-black border ${rank.bg}`}>
-              {rank.icon}
-              {rank.badge}
-            </span>
-            <h1 className="text-4xl md:text-5xl font-black font-heading">
-              Your Score: <span className="text-primary">{score}</span> / {maxScore}
-            </h1>
-            <p className="text-muted-foreground">{rank.description}</p>
-          </div>
-
-          {/* Gamified ID Card */}
-          <div className="flex justify-center">
-            <div 
-              ref={cardRef}
-              className="w-full max-w-md bg-card border-2 border-border rounded-3xl p-8 relative overflow-hidden shadow-2xl"
-              style={{ minHeight: "450px" }}
-            >
-              {/* Card Hologram line */}
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-primary via-amber-500 to-red-500" />
-              
-              {/* Watermark Logo */}
-              <div className="absolute -bottom-10 -right-10 opacity-5 select-none pointer-events-none">
-                <Award className="w-64 h-64 text-white" />
-              </div>
-
-              {/* Card Header */}
-              <div className="flex justify-between items-start border-b border-border/50 pb-4 mb-6">
-                <div>
-                  <h3 className="font-heading font-black text-xl tracking-wider text-primary">BKP IDENTITY CARD</h3>
-                  <p className="text-[10px] text-muted-foreground tracking-widest uppercase">Verified Fan Network</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {quizzes.length === 0 ? (
+                <div style={{ padding: "48px 24px", border: "1.5px dashed var(--qz-border)", borderRadius: "var(--qz-radius)", textAlign: "center" }}>
+                  <HelpCircle size={28} color="var(--qz-dim)" style={{ margin: "0 auto 10px", display: "block" }} />
+                  <p style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 13, color: "var(--qz-muted)" }}>No active quizzes right now. Check back soon!</p>
                 </div>
-                <div className="px-2 py-0.5 bg-primary/10 text-primary text-[10px] rounded font-bold border border-primary/20">
-                  LEVEL 1
-                </div>
-              </div>
-
-              {/* Card Body */}
-              <div className="flex flex-col items-center text-center space-y-6">
-                {/* Photo */}
-                <div className="w-28 h-28 rounded-full overflow-hidden border-2 border-primary/40 bg-muted/50 p-1">
-                  {profile?.avatar_url ? (
-                    <img src={profile.avatar_url} alt="Profile" className="w-full h-full object-cover rounded-full" />
-                  ) : user?.name ? (
-                    <div className="w-full h-full bg-muted rounded-full flex items-center justify-center font-bold text-4xl text-primary">
-                      {user.name.charAt(0).toUpperCase()}
+              ) : (
+                quizzes.map(quiz => (
+                  <div key={quiz.$id} className="qz-quiz-row" onClick={() => handleStartQuiz(quiz)}>
+                    <div>
+                      <p className="qz-quiz-title">{quiz.title}</p>
+                      {quiz.description && <p className="qz-quiz-desc">{quiz.description}</p>}
                     </div>
-                  ) : (
-                    <div className="w-full h-full bg-muted rounded-full flex items-center justify-center">
-                      <User className="h-10 w-10 text-muted-foreground" />
+                    <div className="qz-arrow-btn">
+                      <ArrowRight size={16} color="#fff" />
                     </div>
-                  )}
-                </div>
-
-                {/* Name */}
-                <div className="space-y-1">
-                  <h2 className="text-2xl font-black font-heading tracking-wide">
-                    {profile?.username || user?.name || guestName}
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    @{profile?.username ? profile.username : (user?.name ? user.name.toLowerCase().replace(/\s+/g, "") : "bkp_guest")}
-                  </p>
-                </div>
-
-                {/* Rank Badge */}
-                <div className="space-y-1 w-full">
-                  <span className={`inline-flex items-center px-4 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-gradient-to-r ${rank.color} border border-white/10 shadow`}>
-                    {rank.badge}
-                  </span>
-                  <div className="text-[10px] text-muted-foreground uppercase pt-1">
-                    BKP Quotient Score: {score} pts ({Math.round((score / maxScore) * 100)}%)
                   </div>
-                </div>
+                ))
+              )}
+            </div>
+          </motion.div>
+        )}
 
-                {/* Card Footer Details */}
-                <div className="w-full pt-4 border-t border-border/50 grid grid-cols-2 text-left text-[10px] text-muted-foreground uppercase gap-4">
-                  <div>
-                    <span className="block text-[8px] opacity-60">Card Issued</span>
-                    <span className="font-bold text-foreground">{new Date().toLocaleDateString()}</span>
-                  </div>
-                  <div>
-                    <span className="block text-[8px] opacity-60">Verification Code</span>
-                    <span className="font-bold text-foreground">{verificationCode}</span>
-                  </div>
-                </div>
+        {/* ── PLAY ── */}
+        {step === "play" && selectedQuiz && questions[currentQ] && (
+          <div style={{ maxWidth: 600, margin: "0 auto" }}>
+            {/* Progress */}
+            <div style={{ marginBottom: 28 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+                <span style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 700, fontSize: 12, letterSpacing: "0.15em", textTransform: "uppercase", color: "var(--qz-muted)" }}>
+                  Question {currentQ + 1} of {questions.length}
+                </span>
+                <span style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 700, fontSize: 12, letterSpacing: "0.1em", color: "var(--qz-muted)" }}>
+                  {score} pts
+                </span>
+              </div>
+              <div className="qz-progress-track">
+                <div className="qz-progress-fill" style={{ width: `${((currentQ + 1) / questions.length) * 100}%` }} />
               </div>
             </div>
-          </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-wrap justify-center gap-4">
-            <Button onClick={handleDownloadCard} className="font-bold">
-              <Download className="mr-2 h-4 w-4" /> Save ID Card
-            </Button>
-
-            {user && !resultSaved && (
-              <Button 
-                variant="outline" 
-                onClick={handleSaveResult} 
-                disabled={savingResult}
-                className="border-primary/20 text-primary hover:bg-primary/10"
+            {/* Question */}
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={currentQ}
+                className="qz-question-box"
+                initial={{ opacity: 0, x: 40 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -40 }}
+                transition={{ duration: 0.25 }}
               >
-                {savingResult ? "Linking..." : <><Save className="mr-2 h-4 w-4" /> Link to Profile</>}
-              </Button>
-            )}
-
-            {user && resultSaved && (
-              <Button variant="outline" disabled className="text-emerald-500 border-emerald-500/20 bg-emerald-500/10">
-                <Check className="mr-2 h-4 w-4" /> Linked to Profile
-              </Button>
-            )}
-
-            <Button variant="outline" onClick={() => setStep("select")} className="font-bold">
-              <RotateCcw className="mr-2 h-4 w-4" /> Retake Quiz
-            </Button>
+                <p className="qz-question-text">{questions[currentQ].question_text}</p>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {JSON.parse(questions[currentQ].options).map((option, idx) => {
+                    let points = 0;
+                    try { points = JSON.parse(questions[currentQ].points_mapping)[idx] || 0; } catch { }
+                    return (
+                      <button key={idx} className="qz-option" onClick={() => handleAnswer(points)}>
+                        <span>{option}</span>
+                        <span className="qz-option-hint">Select</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            </AnimatePresence>
           </div>
-        </div>
-      )}
+        )}
+
+        {/* ── CALCULATING ── */}
+        {step === "calculating" && (
+          <div style={{ textAlign: "center", padding: "80px 24px" }}>
+            <Loader2 size={40} color="#D0021B" className="qz-spin" style={{ margin: "0 auto 20px", display: "block" }} />
+            <div className="qz-page-title qz-pulse" style={{ fontSize: 28, marginBottom: 10 }}>Calculating BKP Quotient...</div>
+            <p style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 13, color: "var(--qz-muted)" }}>
+              Validating your answers against Emiway's lyrics and credentials.
+            </p>
+          </div>
+        )}
+
+        {/* ── RESULT ── */}
+        {step === "result" && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
+            {/* Banner */}
+            <div style={{ textAlign: "center", marginBottom: 36 }}>
+              <span className="qz-rank-badge" style={{ background: rank.badgeBg, borderColor: rank.badgeBorder, color: rank.badgeColor, marginBottom: 16, display: "inline-flex" }}>
+                {rank.icon} {rank.badge}
+              </span>
+              <h1 className="qz-page-title" style={{ marginBottom: 10 }}>
+                Your Score: <span>{score}</span> / {maxScore}
+              </h1>
+              <p style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 14, color: "var(--qz-muted)", lineHeight: 1.6 }}>{rank.desc}</p>
+            </div>
+
+            {/* ID Card */}
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 32 }}>
+              <div ref={cardRef} className="qz-id-card">
+                <div className="qz-card-top-bar" style={{ background: `linear-gradient(90deg, ${rank.gradientFrom}, ${rank.gradientTo})` }} />
+                <div style={{ padding: "24px" }}>
+                  {/* Card header */}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid var(--qz-border)", paddingBottom: 14, marginBottom: 20 }}>
+                    <div>
+                      <div style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 900, fontSize: 18, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--qz-red)" }}>BKP IDENTITY CARD</div>
+                      <div className="qz-card-label">Verified Fan Network</div>
+                    </div>
+                    <div style={{ padding: "3px 8px", background: "rgba(208,2,27,0.1)", border: "1px solid rgba(208,2,27,0.2)", borderRadius: 4 }}>
+                      <span style={{ fontFamily: "'Barlow Condensed',sans-serif", fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", color: "var(--qz-red)" }}>LEVEL 1</span>
+                    </div>
+                  </div>
+
+                  {/* Card body */}
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, textAlign: "center" }}>
+                    {/* Avatar */}
+                    <div style={{ width: 84, height: 84, borderRadius: "50%", overflow: "hidden", border: "2px solid rgba(208,2,27,0.3)", background: "var(--qz-surface2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      {profile?.avatar_url
+                        ? <img src={profile.avatar_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        : user?.name
+                          ? <div style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 900, fontSize: 32, color: "var(--qz-red)" }}>{user.name.charAt(0).toUpperCase()}</div>
+                          : <User size={28} color="var(--qz-dim)" />}
+                    </div>
+
+                    {/* Name */}
+                    <div>
+                      <div style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 900, fontSize: 22, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--qz-text)", lineHeight: 1 }}>{displayName}</div>
+                      <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: "var(--qz-muted)", marginTop: 3 }}>@{profile?.username || displayName.toLowerCase().replace(/\s+/g, "")}</div>
+                    </div>
+
+                    {/* Rank badge */}
+                    <div style={{ background: rank.badgeBg, border: `1px solid ${rank.badgeBorder}`, borderRadius: 6, padding: "8px 16px" }}>
+                      <div style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 900, fontSize: 14, letterSpacing: "0.08em", textTransform: "uppercase", color: rank.badgeColor }}>{rank.badge}</div>
+                      <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 10, color: "var(--qz-muted)", marginTop: 2 }}>
+                        BKP Quotient: {score} pts ({Math.round((score / maxScore) * 100)}%)
+                      </div>
+                    </div>
+
+                    {/* Footer */}
+                    <div style={{ width: "100%", borderTop: "1px solid var(--qz-border)", paddingTop: 14, display: "grid", gridTemplateColumns: "1fr 1fr", textAlign: "left", gap: 12 }}>
+                      {[["Card Issued", new Date().toLocaleDateString()], ["Verification Code", verificationCode]].map(([lbl, val]) => (
+                        <div key={lbl}>
+                          <div className="qz-card-label" style={{ marginBottom: 2 }}>{lbl}</div>
+                          <div style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 700, fontSize: 13, color: "var(--qz-text)", letterSpacing: "0.04em" }}>{val}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Actions */}
+            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10 }}>
+              <button className="qz-btn qz-btn-primary" onClick={handleDownloadCard}>
+                <Download size={15} /> Save ID Card
+              </button>
+              {user && !resultSaved && (
+                <button className="qz-btn qz-btn-outline" onClick={handleSaveResult} disabled={savingResult}>
+                  {savingResult ? <Loader2 size={14} className="qz-spin" /> : <><Save size={14} /> Link to Profile</>}
+                </button>
+              )}
+              {user && resultSaved && (
+                <button className="qz-btn qz-btn-success" disabled>
+                  <Check size={14} /> Linked to Profile
+                </button>
+              )}
+              <button className="qz-btn qz-btn-outline" onClick={() => setStep("select")}>
+                <RotateCcw size={14} /> Retake Quiz
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </div>
     </div>
   );
 }

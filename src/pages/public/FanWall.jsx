@@ -1,40 +1,32 @@
-import { useState, useEffect } from "react";
+// FanWall.jsx — Barlow Condensed + DM Sans | smooth hover-only reactions
+import { useState, useEffect, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { client, databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { useQuery } from "@/hooks/useQuery";
-import { cacheKey, clearCache, setCache } from "@/lib/queryCache";
+import { cacheKey, clearCache } from "@/lib/queryCache";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
 import { motion, AnimatePresence } from "framer-motion";
-import { Button } from "@/components/ui/button";
-import { 
-  Heart, Flame, Send, MessageSquare, Loader2, 
-  Sparkles, CheckCircle2, User, Clock, AlertCircle,
-  Smile, Plus, Search, X, ChevronLeft
+import {
+  Send, MessageSquare, Loader2, CheckCircle2, User,
+  AlertCircle, Smile, Plus, X, ChevronLeft, Sparkles, Clock
 } from "lucide-react";
 
 const DB = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const POSTS = "fan_wall_posts";
 
-/* ── Emoji Frequency & Category Helpers ─────────────────────── */
-const DEFAULT_QUICK_EMOJIS = ["❤️", "😂", "😮", "😢", "😡"];
+/* ── Emoji helpers ───────────────────────────────────────────── */
+const DEFAULT_QUICK_EMOJIS = ["❤️", "🔥", "😂", "😮", "💯"];
 
 function getQuickEmojis() {
   try {
     const freq = JSON.parse(localStorage.getItem("bkp_emoji_freq") || "{}");
-    const sorted = Object.entries(freq)
-      .sort((a, b) => b[1] - a[1])
-      .map(entry => entry[0]);
+    const sorted = Object.entries(freq).sort((a, b) => b[1] - a[1]).map(e => e[0]);
     const list = [...sorted];
-    for (const def of DEFAULT_QUICK_EMOJIS) {
-      if (list.length >= 5) break;
-      if (!list.includes(def)) list.push(def);
-    }
+    for (const def of DEFAULT_QUICK_EMOJIS) { if (list.length >= 5) break; if (!list.includes(def)) list.push(def); }
     return list.slice(0, 5);
-  } catch {
-    return DEFAULT_QUICK_EMOJIS;
-  }
+  } catch { return DEFAULT_QUICK_EMOJIS; }
 }
 
 function trackEmojiUsage(emoji) {
@@ -46,43 +38,402 @@ function trackEmojiUsage(emoji) {
 }
 
 const EMOJI_KEYWORDS = {
-  "❤️": "heart love like red favorite", "🧡": "heart orange", "💛": "heart yellow",
-  "💚": "heart green", "💙": "heart blue", "💜": "heart purple",
-  "👍": "thumbs up ok yes cool like agree", "👎": "thumbs down no dislike disagree",
-  "👏": "clap hand celebrate congrats", "😂": "laugh cry fun smile happy lol lmfao",
-  "🤣": "laugh lol smile rofl", "😀": "smile happy joy",
-  "🔥": "fire hot lit clean trend warm flame", "✨": "sparkle shine clean star gold",
-  "🌟": "star shine gold celebrity", "💯": "100 percent perfect real true",
-  "💀": "dead skull rip lmfao lol bone", "💩": "poop dump brown crap",
-  "😮": "wow shock surprise oh stunned", "😢": "sad cry teardrop weep",
-  "😡": "angry mad rage furious", "🙏": "pray hand respect thank please namaste",
-  "🎉": "party celebrate pop balloon", "👀": "eyes look see spy alert",
+  "❤️": "heart love red", "🧡": "heart orange", "💛": "heart yellow", "💚": "heart green", "💙": "heart blue", "💜": "heart purple",
+  "👍": "thumbs up ok yes", "👎": "thumbs down no", "👏": "clap celebrate", "😂": "laugh lol fun",
+  "🤣": "rofl laugh", "😀": "smile happy", "🔥": "fire hot lit flame", "✨": "sparkle shine", "🌟": "star gold",
+  "💯": "100 perfect real", "💀": "dead skull lol", "😮": "wow shock", "😢": "sad cry", "😡": "angry mad",
+  "🙏": "pray respect thank", "🎉": "party celebrate", "👀": "eyes look see",
 };
 
 const CATEGORIZED_EMOJIS = [
-  { name: "Smileys", emojis: ["😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇", "🙂", "🙃", "😉", "😌", "😍", "🥰", "😘", "😋", "😛", "😝", "😜", "🤪", "🤨", "🧐", "🤓", "😎", "🤩", "🥳", "😏", "😒", "😞", "😔", "😟", "😕", "🙁", "☹️", "😣", "😖", "😫", "😩", "🥺", "😢", "😭", "😤", "😠", "😡", "🤬", "🤯", "😳", "🥵", "🥶", "😱", "😨", "😰", "😥", "😓", "🤗", "🤔", "🤭", "🤫", "🤥", "😶", "😐", "😑", "😬", "🙄", "😯", "😦", "😧", "😮", "😲", "😴", "🤤", "😪", "😵", "🤐", "🥴", "🤢", "🤮", "🤧", "😷", "🤒", "🤕"] },
-  { name: "Hearts & Hands", emojis: ["❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💔", "❣️", "💕", "💞", "💓", "💗", "💖", "💘", "💝", "💟", "🤝", "👍", "👎", "👊", "✊", "🤛", "🤜", "🤞", "🤟", "🤘", "👌", "🤌", "🤏", "👈", "👉", "👆", "👇", "☝️", "✋", "🤚", "🖐️", "🖖", "👋", "✍️", "👏", "🙌", "👐", "🤲", "🙏"] },
-  { name: "Fire & Life", emojis: ["🔥", "✨", "🌟", "⚡", "💥", "💯", "🎉", "👑", "💀", "👻", "👽", "🤖", "💩", "👀", "🧠", "❤️‍🔥", "❤️‍🩹"] },
-  { name: "Animals", emojis: ["🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯", "🦁", "🐮", "🐷", "🐸", "🐵", "🐔", "🐧", "🐦", "🦆", "🦅", "🦉", "🐺", "🦄", "🐝", "🦋", "🐢", "🐍", "🐙", "🦑", "🐠", "🐟", "🐬", "🐳", "🦈", "🐆", "🦓", "🦍", "🦒"] },
-  { name: "Activities", emojis: ["⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🎱", "🏓", "🏸", "⛳", "🎣", "🥋", "🥊", "🎿", "🏂", "🛹", "🧗", "🚴", "🏋️", "🏊", "🧘"] },
+  { name: "Smileys", emojis: ["😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇", "🙂", "😉", "😌", "😍", "🥰", "😘", "😋", "😛", "😜", "🤪", "🤨", "🧐", "🤓", "😎", "🤩", "🥳", "😏", "😒", "😞", "😟", "😕", "😣", "😫", "😩", "🥺", "😢", "😭", "😤", "😠", "😡", "🤬", "🤯", "😳", "😱", "😨", "😰", "🤗", "🤔", "😶", "😐", "😑", "😬", "🙄", "😯", "😮", "😴", "🤤", "😵", "🥴", "🤢", "🤮", "🤧", "😷"] },
+  { name: "Hearts & Hands", emojis: ["❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "💔", "❣️", "💕", "💞", "💓", "💗", "💖", "💘", "💝", "🤝", "👍", "👎", "👊", "✊", "🤞", "🤟", "🤘", "👌", "👈", "👉", "👆", "👇", "✋", "🖐️", "🖖", "👋", "✍️", "👏", "🙌", "🙏"] },
+  { name: "Fire & Life", emojis: ["🔥", "✨", "🌟", "⚡", "💥", "💯", "🎉", "👑", "💀", "👻", "💩", "👀", "🧠", "❤️‍🔥"] },
+  { name: "Animals", emojis: ["🐶", "🐱", "🐭", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯", "🦁", "🐮", "🐷", "🐸", "🐵", "🐔", "🐧", "🐦", "🦆", "🦅", "🦉", "🐺", "🦄", "🐝", "🦋", "🐢", "🐍", "🐙", "🐠", "🐬", "🐳", "🦈"] },
+  { name: "Activities", emojis: ["⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🎱", "🏓", "⛳", "🎣", "🥋", "🥊", "🧗", "🚴", "🏋️", "🏊", "🧘"] },
 ];
 
+/* ── Styles ─────────────────────────────────────────────────── */
+const STYLES = `
+  @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=DM+Sans:wght@400;500;600&display=swap');
+
+  :root {
+    --fw-red: #D0021B;
+    --fw-bg: #0c0c0c;
+    --fw-surface: #151515;
+    --fw-surface2: #1c1c1c;
+    --fw-border: #272727;
+    --fw-border-hover: #3a3a3a;
+    --fw-text: #f0f0f0;
+    --fw-muted: #777;
+    --fw-dim: #3a3a3a;
+    --fw-font-display: 'Barlow Condensed', sans-serif;
+    --fw-font-body: 'DM Sans', sans-serif;
+    --fw-radius: 8px;
+  }
+
+  .fw-wrap { font-family: var(--fw-font-body); background: var(--fw-bg); min-height: 100vh; }
+  .fw-wrap * { box-sizing: border-box; }
+
+  /* Header */
+  .fw-page-title {
+    font-family: var(--fw-font-display);
+    font-weight: 900; font-size: clamp(30px,5vw,48px);
+    letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--fw-text); line-height: 1; margin: 0;
+  }
+  .fw-eyebrow {
+    font-family: var(--fw-font-display);
+    font-size: 10px; font-weight: 700;
+    letter-spacing: 0.3em; text-transform: uppercase;
+    color: var(--fw-red);
+  }
+
+  /* Post card */
+  .fw-post {
+    background: var(--fw-surface);
+    border: 1px solid var(--fw-border);
+    border-radius: var(--fw-radius);
+    padding: 18px 18px 14px;
+    display: flex; flex-direction: column; gap: 12px;
+    transition: border-color 0.18s;
+  }
+  .fw-post:hover { border-color: var(--fw-border-hover); }
+  .fw-post-pinned {
+    border-color: rgba(245,158,11,0.3) !important;
+    background: linear-gradient(160deg, #151515 0%, #1a1500 100%);
+  }
+  .fw-pin-label {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: var(--fw-font-display);
+    font-size: 9px; font-weight: 700;
+    letter-spacing: 0.2em; text-transform: uppercase;
+    color: #f59e0b;
+    background: rgba(245,158,11,0.08);
+    border: 1px solid rgba(245,158,11,0.2);
+    border-radius: 30px; padding: 2px 8px;
+  }
+
+  /* Avatar */
+  .fw-avatar {
+    width: 36px; height: 36px; border-radius: 50%;
+    overflow: hidden; border: 1px solid var(--fw-border);
+    flex-shrink: 0; background: var(--fw-surface2);
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* Username */
+  .fw-username {
+    font-family: var(--fw-font-display);
+    font-weight: 700; font-size: 14px;
+    letter-spacing: 0.03em;
+    color: var(--fw-text); text-decoration: none;
+    transition: color 0.15s;
+  }
+  .fw-username:hover { color: var(--fw-red); }
+
+  /* Message */
+  .fw-message {
+    font-family: var(--fw-font-body);
+    font-size: 13.5px; font-weight: 500;
+    line-height: 1.65; color: #ccc;
+    word-break: break-word;
+  }
+
+  /* Reaction pill — NO permanent animations */
+  .fw-reaction {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 11px;
+    background: var(--fw-surface2);
+    border: 1px solid var(--fw-border);
+    border-radius: 30px;
+    font-family: var(--fw-font-body);
+    font-size: 12px; font-weight: 600;
+    color: var(--fw-muted);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, color 0.15s, transform 0.12s;
+    user-select: none;
+  }
+  .fw-reaction:hover {
+    border-color: rgba(208,2,27,0.4);
+    background: rgba(208,2,27,0.06);
+    color: var(--fw-text);
+    transform: translateY(-1px);
+  }
+  .fw-reaction:active { transform: scale(0.95); }
+  .fw-reaction-active {
+    background: rgba(208,2,27,0.1) !important;
+    border-color: rgba(208,2,27,0.4) !important;
+    color: #ff4455 !important;
+  }
+
+  /* Smiley button */
+  .fw-react-btn {
+    width: 32px; height: 32px; border-radius: 50%;
+    background: var(--fw-surface2);
+    border: 1px solid var(--fw-border);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; color: var(--fw-muted);
+    transition: border-color 0.15s, color 0.15s, background 0.15s, transform 0.12s;
+  }
+  .fw-react-btn:hover { border-color: rgba(208,2,27,0.4); color: var(--fw-text); transform: scale(1.1); }
+  .fw-react-btn-active { border-color: rgba(208,2,27,0.4) !important; color: var(--fw-red) !important; background: rgba(208,2,27,0.08) !important; }
+
+  /* Quick reaction bar */
+  .fw-reaction-bar {
+    display: flex; align-items: center; gap: 3px;
+    background: #111;
+    border: 1px solid #2a2a2a;
+    border-radius: 30px;
+    padding: 5px 8px;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.6);
+  }
+
+  /* Emoji button in bar */
+  .fw-emoji-btn {
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px;
+    cursor: pointer; background: none; border: none;
+    transition: background 0.12s, transform 0.12s;
+    user-select: none;
+  }
+  .fw-emoji-btn:hover { background: rgba(255,255,255,0.08); transform: scale(1.25) translateY(-2px); }
+  .fw-emoji-btn:active { transform: scale(0.95); }
+  .fw-emoji-btn-reacted {
+    background: rgba(208,2,27,0.2) !important;
+    outline: 2px solid rgba(208,2,27,0.5);
+    outline-offset: 1px;
+  }
+
+  /* Plus button in bar */
+  .fw-plus-btn {
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    background: var(--fw-surface2);
+    border: 1px solid var(--fw-border);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; color: var(--fw-muted);
+    transition: border-color 0.15s, color 0.15s, background 0.15s;
+    margin-left: 2px;
+  }
+  .fw-plus-btn:hover { background: var(--fw-dim); border-color: var(--fw-border-hover); color: var(--fw-text); }
+
+  /* Emoji picker panel */
+  .fw-picker {
+    background: #111;
+    border: 1px solid #2a2a2a;
+    border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.7);
+    width: 240px;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .fw-picker-search {
+    background: var(--fw-surface2);
+    border: 1px solid var(--fw-border);
+    border-radius: 5px;
+    color: var(--fw-text);
+    font-family: var(--fw-font-body);
+    font-size: 12px;
+    padding: 6px 10px;
+    outline: none;
+    flex: 1;
+    transition: border-color 0.15s;
+  }
+  .fw-picker-search:focus { border-color: var(--fw-red); }
+  .fw-picker-search::placeholder { color: var(--fw-dim); }
+  .fw-cat-label {
+    font-family: var(--fw-font-display);
+    font-size: 8px; font-weight: 700;
+    letter-spacing: 0.2em; text-transform: uppercase;
+    color: var(--fw-dim);
+    margin-bottom: 4px;
+  }
+  .fw-picker-emoji {
+    width: 30px; height: 30px;
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; cursor: pointer;
+    background: none; border: none;
+    transition: background 0.12s, transform 0.12s;
+    user-select: none;
+  }
+  .fw-picker-emoji:hover { background: rgba(255,255,255,0.07); transform: scale(1.18); }
+  .fw-picker-emoji-reacted { background: rgba(208,2,27,0.18) !important; outline: 1px solid rgba(208,2,27,0.4); }
+
+  /* Compose area */
+  .fw-compose-bar {
+    background: rgba(21,21,21,0.92);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--fw-border);
+    border-radius: var(--fw-radius);
+    padding: 18px 20px;
+  }
+  .fw-compose-input {
+    flex: 1;
+    background: var(--fw-surface2);
+    border: 1px solid var(--fw-border);
+    border-radius: 6px;
+    color: var(--fw-text);
+    font-family: var(--fw-font-body);
+    font-size: 13.5px;
+    padding: 10px 14px;
+    outline: none;
+    min-width: 0;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .fw-compose-input:focus { border-color: var(--fw-red); box-shadow: 0 0 0 3px rgba(208,2,27,0.08); }
+  .fw-compose-input::placeholder { color: var(--fw-dim); }
+
+  .fw-send-btn {
+    width: 42px; height: 42px; border-radius: 6px;
+    background: var(--fw-red); border: none;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0;
+    transition: background 0.15s, transform 0.1s;
+  }
+  .fw-send-btn:hover { background: #aa0015; }
+  .fw-send-btn:active { transform: scale(0.95); }
+  .fw-send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Divider */
+  .fw-divider { height: 1px; background: var(--fw-border); }
+
+  @keyframes fw-spin { to { transform: rotate(360deg); } }
+  .fw-spin { animation: fw-spin 0.9s linear infinite; }
+
+  /* Scrollbar */
+  .fw-scroll::-webkit-scrollbar { width: 3px; }
+  .fw-scroll::-webkit-scrollbar-track { background: transparent; }
+  .fw-scroll::-webkit-scrollbar-thumb { background: var(--fw-border); border-radius: 3px; }
+`;
+
+function injectStyles() {
+  if (document.getElementById("fw-styles")) return;
+  const el = document.createElement("style");
+  el.id = "fw-styles";
+  el.textContent = STYLES;
+  document.head.appendChild(el);
+}
+
+function fmtCount(n) {
+  if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+  if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+  return String(n);
+}
+
+/* ── Reaction Popover ────────────────────────────────────────── */
+function ReactionPopover({ postId, postReactions, userId, onReact, onClose }) {
+  const [view, setView] = useState("bar");
+  const [query, setQuery] = useState("");
+  const ref = useRef(null);
+
+  const quickEmojis = getQuickEmojis();
+
+  // Close on outside click
+  useEffect(() => {
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [onClose]);
+
+  const myReacted = postReactions.find(r => r.user_id === userId)?.emoji;
+
+  const handlePick = (emoji) => {
+    trackEmojiUsage(emoji);
+    onReact(postId, emoji);
+    onClose();
+  };
+
+  return (
+    <motion.div
+      ref={ref}
+      initial={{ opacity: 0, scale: 0.92, y: 6 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.92, y: 6 }}
+      transition={{ type: "spring", stiffness: 500, damping: 32 }}
+      style={{ position: "absolute", bottom: "calc(100% + 8px)", left: 0, zIndex: 50 }}
+    >
+      {view === "bar" ? (
+        <div className="fw-reaction-bar">
+          {quickEmojis.map(emoji => (
+            <button key={emoji} className={`fw-emoji-btn ${myReacted === emoji ? "fw-emoji-btn-reacted" : ""}`}
+              onClick={() => handlePick(emoji)}>
+              {emoji}
+            </button>
+          ))}
+          <button className="fw-plus-btn" onClick={() => setView("picker")} title="More emojis">
+            <Plus size={13} />
+          </button>
+        </div>
+      ) : (
+        <div className="fw-picker" style={{ maxHeight: 220 }}>
+          {/* Search row */}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 10px", borderBottom: "1px solid #222" }}>
+            <button onClick={() => { setView("bar"); setQuery(""); }}
+              style={{ width: 24, height: 24, borderRadius: 5, border: "1px solid #333", background: "none", color: "#888", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <ChevronLeft size={13} />
+            </button>
+            <input
+              className="fw-picker-search"
+              autoFocus
+              placeholder="Search emojis..."
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+            />
+            {query && (
+              <button onClick={() => setQuery("")} style={{ background: "none", border: "none", color: "#555", cursor: "pointer", padding: 0 }}>
+                <X size={12} />
+              </button>
+            )}
+          </div>
+          {/* Grid */}
+          <div className="fw-scroll" style={{ flex: 1, overflowY: "auto", padding: "8px 10px", display: "flex", flexDirection: "column", gap: 8 }}>
+            {(() => {
+              const q = query.trim().toLowerCase();
+              let total = 0;
+              const rows = CATEGORIZED_EMOJIS.map(cat => {
+                const filtered = cat.emojis.filter(e => !q || e.includes(q) || (EMOJI_KEYWORDS[e] || "").includes(q));
+                if (!filtered.length) return null;
+                total += filtered.length;
+                return (
+                  <div key={cat.name}>
+                    <div className="fw-cat-label">{cat.name}</div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(6,1fr)", gap: 2 }}>
+                      {filtered.map(emoji => (
+                        <button key={emoji} className={`fw-picker-emoji ${myReacted === emoji ? "fw-picker-emoji-reacted" : ""}`}
+                          onClick={() => handlePick(emoji)}>{emoji}</button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              });
+              return total === 0
+                ? <p style={{ textAlign: "center", fontSize: 11, color: "#555", padding: "16px 0" }}>No results.</p>
+                : rows;
+            })()}
+          </div>
+        </div>
+      )}
+    </motion.div>
+  );
+}
+
+/* ── Main ────────────────────────────────────────────────────── */
 export function FanWall() {
+  injectStyles();
   const { user, profile } = useAuthStore();
   const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
 
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
-
-  // Dynamic reactions schema variables
   const [reactionsMap, setReactionsMap] = useState({});
   const [activeReactPostId, setActiveReactPostId] = useState(null);
-  const [reactionView, setReactionView] = useState("bar");
-  const [searchQuery, setSearchQuery] = useState("");
 
-  // Fetch approved wall posts (cache for 2 minutes)
-  const { data: postsRaw, loading, refetch } = useQuery(
+  const { data: postsRaw, loading } = useQuery(
     cacheKey("fanwall", "posts"),
     async () => {
       const res = await databases.listDocuments(DB, POSTS, [
@@ -95,44 +446,24 @@ export function FanWall() {
     { ttl: 2 * 60 * 1000 }
   );
 
-  // Reset reaction popover views when target post shifts
+  // Fetch reactions
   useEffect(() => {
-    setReactionView("bar");
-    setSearchQuery("");
-  }, [activeReactPostId]);
-
-  // Click outside to collapse active popover safely
-  useEffect(() => {
-    const handleOutsideClick = (e) => {
-      if (activeReactPostId && !e.target.closest(".reaction-popover-container")) {
-        setActiveReactPostId(null);
-      }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, [activeReactPostId]);
-
-  // Fetch reactions relational list from Appwrite (maximum 1000 items)
-  useEffect(() => {
-    const fetchReactions = async () => {
+    (async () => {
       try {
         const res = await databases.listDocuments(DB, "fan_wall_reactions", [Query.limit(1000)]);
         const map = {};
-        res.documents.forEach((doc) => {
+        res.documents.forEach(doc => {
           if (!map[doc.post_id]) map[doc.post_id] = [];
           map[doc.post_id].push(doc);
         });
         setReactionsMap(map);
-      } catch (err) {
-        console.error("Failed to load reactions:", err);
-      }
-    };
-    fetchReactions();
+      } catch (err) { console.error(err); }
+    })();
   }, [postsRaw]);
 
-  // Real-time server push binding for instant interaction updates
+  // Realtime reactions
   useEffect(() => {
-    const unsubReactions = client.subscribe(
+    const unsub = client.subscribe(
       `databases.${DB}.collections.fan_wall_reactions.documents`,
       ({ events, payload }) => {
         if (!events?.length) return;
@@ -140,37 +471,25 @@ export function FanWall() {
           setReactionsMap(prev => {
             const existing = prev[payload.post_id] || [];
             if (existing.some(r => r.$id === payload.$id)) return prev;
-            return {
-              ...prev,
-              [payload.post_id]: [...existing, payload],
-            };
+            return { ...prev, [payload.post_id]: [...existing, payload] };
           });
         } else if (events.some(e => e.endsWith(".delete"))) {
-          setReactionsMap(prev => {
-            const existing = prev[payload.post_id] || [];
-            return {
-              ...prev,
-              [payload.post_id]: existing.filter(r => r.$id !== payload.$id),
-            };
-          });
+          setReactionsMap(prev => ({
+            ...prev,
+            [payload.post_id]: (prev[payload.post_id] || []).filter(r => r.$id !== payload.$id),
+          }));
         } else if (events.some(e => e.endsWith(".update"))) {
-          setReactionsMap(prev => {
-            const existing = prev[payload.post_id] || [];
-            return {
-              ...prev,
-              [payload.post_id]: existing.map(r => r.$id === payload.$id ? payload : r),
-            };
-          });
+          setReactionsMap(prev => ({
+            ...prev,
+            [payload.post_id]: (prev[payload.post_id] || []).map(r => r.$id === payload.$id ? payload : r),
+          }));
         }
       }
     );
-    return () => unsubReactions();
+    return () => unsub();
   }, []);
 
-  const rawList = postsRaw ?? [];
-
-  // Sort: Pinned first, then by created_at desc
-  const posts = [...rawList].sort((a, b) => {
+  const posts = [...(postsRaw ?? [])].sort((a, b) => {
     if (a.is_pinned && !b.is_pinned) return -1;
     if (!a.is_pinned && b.is_pinned) return 1;
     return new Date(b.created_at) - new Date(a.created_at);
@@ -178,18 +497,9 @@ export function FanWall() {
 
   const handlePostSubmit = async (e) => {
     e.preventDefault();
-    if (!user) {
-      navigate("/login");
-      return;
-    }
-
+    if (!user) { navigate("/login"); return; }
     const trimmed = message.trim();
-    if (!trimmed) return;
-    if (trimmed.length > 150) {
-      showError("Message exceeds 150 characters.");
-      return;
-    }
-
+    if (!trimmed || trimmed.length > 150) { showError("Message exceeds 150 characters."); return; }
     setSubmitting(true);
     try {
       await databases.createDocument(DB, POSTS, ID.unique(), {
@@ -203,437 +513,220 @@ export function FanWall() {
         is_approved: false,
         created_at: new Date().toISOString(),
       });
-
       setMessage("");
       showSuccess("Your message is under review by moderators! 🔥");
       clearCache("fanwall");
-    } catch (err) {
-      showError("Could not post message: " + err.message);
-    } finally {
-      setSubmitting(false);
-    }
+    } catch (err) { showError("Could not post: " + err.message); }
+    finally { setSubmitting(false); }
   };
 
   const handleToggleReaction = async (postId, emoji) => {
-    if (!user) {
-      navigate("/login");
-      return;
-    }
-
+    if (!user) { navigate("/login"); return; }
     const postReactions = reactionsMap[postId] || [];
     const myReaction = postReactions.find(r => r.user_id === user.$id);
-
     try {
       if (!myReaction) {
-        // Case A: No reaction yet. Create one!
-        const payload = {
-          post_id: postId,
-          user_id: user.$id,
+        await databases.createDocument(DB, "fan_wall_reactions", ID.unique(), {
+          post_id: postId, user_id: user.$id,
           username: profile?.username || user.name,
           avatar_url: profile?.avatar_url || "",
-          emoji,
-          reacted_at: new Date().toISOString(),
-        };
-        await databases.createDocument(DB, "fan_wall_reactions", ID.unique(), payload);
+          emoji, reacted_at: new Date().toISOString(),
+        });
       } else if (myReaction.emoji === emoji) {
-        // Case B: Same emoji. Toggle off! Delete it!
         await databases.deleteDocument(DB, "fan_wall_reactions", myReaction.$id);
       } else {
-        // Case C: Different emoji. Update to the new one!
-        await databases.updateDocument(DB, "fan_wall_reactions", myReaction.$id, {
-          emoji,
-          reacted_at: new Date().toISOString(),
-        });
+        await databases.updateDocument(DB, "fan_wall_reactions", myReaction.$id, { emoji, reacted_at: new Date().toISOString() });
       }
-    } catch (err) {
-      showError("Reaction update failed: " + err.message);
-    }
-  };
-
-  const formatCount = (num) => {
-    if (num >= 1000000) return (num / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
-    if (num >= 1000) return (num / 1000).toFixed(1).replace(/\.0$/, "") + "K";
-    return num.toString();
-  };
-
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    show: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.05
-      }
-    }
-  };
-
-  const cardVariants = {
-    hidden: { opacity: 0, y: 20 },
-    show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 100 } }
+    } catch (err) { showError("Reaction failed: " + err.message); }
   };
 
   return (
-    <div className="container mx-auto px-6 py-12 max-w-4xl min-h-screen flex flex-col justify-between">
-      <div>
+    <div className="fw-wrap">
+      <div style={{ maxWidth: 860, margin: "0 auto", padding: "40px 16px 100px" }}>
+
         {/* Header */}
-        <div className="text-center space-y-4 mb-12">
-          <div className="inline-flex items-center gap-2 bg-primary/10 border border-primary/20 px-3 py-1.5 rounded-full text-xs font-black text-primary tracking-wider uppercase animate-pulse">
-            <Sparkles className="h-3.5 w-3.5" /> BKP Fan Wall
-          </div>
-          <h1 className="text-4xl md:text-6xl font-black font-heading tracking-tight">
-            Leave Your <span className="bg-gradient-to-r from-orange-500 to-amber-500 bg-clip-text text-transparent">Mark</span>
-          </h1>
-          <p className="text-muted-foreground text-lg max-w-xl mx-auto">
-            Share your message, support Emiway Bantai, and react to fellow organic fans. Keep it real, keep it organic!
+        <motion.div initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}
+          style={{ textAlign: "center", marginBottom: 44, position: "relative" }}>
+          <div style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: -20, width: 40, height: 2, background: "var(--fw-red)" }} />
+          <div className="fw-eyebrow" style={{ marginBottom: 10 }}>Community</div>
+          <h1 className="fw-page-title">BKP Fan <span style={{ color: "var(--fw-red)" }}>Wall</span></h1>
+          <p style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 14, color: "var(--fw-muted)", marginTop: 12, lineHeight: 1.6, maxWidth: 440, margin: "10px auto 0" }}>
+            Share your message, support Emiway Bantai, and react to fellow organic fans.
           </p>
-        </div>
+        </motion.div>
 
-        {/* Wall Messages Grid */}
-        <div className="flex-1">
-          {loading && posts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-32 space-y-4">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
-              <p className="text-sm text-muted-foreground">Reading the wall...</p>
-            </div>
-          ) : posts.length === 0 ? (
-            <div className="py-20 text-center border-2 border-dashed border-border rounded-3xl p-8 space-y-4">
-              <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mx-auto text-muted-foreground">
-                <MessageSquare className="h-8 w-8" />
-              </div>
-              <h2 className="text-2xl font-bold font-heading">The wall is clean!</h2>
-              <p className="text-muted-foreground max-w-sm mx-auto text-sm">
-                Be the very first fan to write a message on Emiway Bantai's Fan Wall!
-              </p>
-            </div>
-          ) : (
-            <motion.div
-              variants={containerVariants}
-              initial="hidden"
-              animate="show"
-              className="grid gap-6 md:grid-cols-2"
-            >
-              {posts.map((post) => {
-                const postReactions = reactionsMap[post.$id] || [];
-                const emojiGroups = {};
-                postReactions.forEach(r => {
-                  if (!emojiGroups[r.emoji]) {
-                    emojiGroups[r.emoji] = {
-                      emoji: r.emoji,
-                      count: 0,
-                      users: []
-                    };
-                  }
-                  emojiGroups[r.emoji].count++;
-                  emojiGroups[r.emoji].users.push(r.user_id);
-                });
-                const sortedGroups = Object.values(emojiGroups).sort((a, b) => b.count - a.count);
-                const top3 = sortedGroups.slice(0, 3);
-                const remainingGroups = sortedGroups.slice(3);
-                const remainingCount = remainingGroups.reduce((sum, g) => sum + g.count, 0);
-                const myReaction = postReactions.find(r => r.user_id === user?.$id);
-                const myReactedEmoji = myReaction?.emoji;
+        {/* Posts */}
+        {loading && posts.length === 0 ? (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "80px 24px" }}>
+            <Loader2 size={24} color="#D0021B" className="fw-spin" style={{ marginBottom: 12 }} />
+            <span style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 700, fontSize: 12, letterSpacing: "0.2em", textTransform: "uppercase", color: "var(--fw-muted)" }}>Reading the wall...</span>
+          </div>
+        ) : posts.length === 0 ? (
+          <div style={{ textAlign: "center", border: "1.5px dashed var(--fw-border)", borderRadius: "var(--fw-radius)", padding: "56px 24px" }}>
+            <MessageSquare size={28} color="var(--fw-dim)" style={{ margin: "0 auto 12px", display: "block" }} />
+            <div style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 800, fontSize: 20, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--fw-text)", marginBottom: 6 }}>The wall is clean!</div>
+            <p style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 13, color: "var(--fw-muted)" }}>Be the very first fan to write a message!</p>
+          </div>
+        ) : (
+          <motion.div
+            initial="hidden" animate="show"
+            variants={{ hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.04 } } }}
+            style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 12 }}
+          >
+            {posts.map(post => {
+              const postReactions = reactionsMap[post.$id] || [];
+              // Group by emoji
+              const groups = {};
+              postReactions.forEach(r => {
+                if (!groups[r.emoji]) groups[r.emoji] = { emoji: r.emoji, count: 0, users: [] };
+                groups[r.emoji].count++;
+                groups[r.emoji].users.push(r.user_id);
+              });
+              const sorted = Object.values(groups).sort((a, b) => b.count - a.count);
+              const top3 = sorted.slice(0, 3);
+              const rest = sorted.slice(3);
+              const restCount = rest.reduce((s, g) => s + g.count, 0);
+              const myEmoji = postReactions.find(r => r.user_id === user?.$id)?.emoji;
 
-                const formattedDate = new Date(post.created_at).toLocaleDateString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit"
-                });
+              const formattedDate = new Date(post.created_at).toLocaleDateString(undefined, {
+                month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+              });
 
-                return (
-                  <motion.div
-                    key={post.$id}
-                    variants={cardVariants}
-                    className={`relative p-6 rounded-2xl bg-card border transition-all duration-300 flex flex-col justify-between ${
-                      post.is_pinned
-                        ? "border-amber-500/40 shadow-xl shadow-amber-500/5 bg-gradient-to-b from-card to-amber-950/10"
-                        : "border-border hover:border-primary/30 hover:shadow-lg hover:shadow-primary/5"
-                    }`}
-                  >
-                    {/* Pin Indicator */}
-                    {post.is_pinned && (
-                      <div className="absolute top-4 right-4 flex items-center gap-1 bg-amber-500/10 border border-amber-500/30 text-amber-500 text-[10px] font-black uppercase px-2 py-0.5 rounded-full tracking-wider">
-                        <Sparkles className="h-3 w-3 animate-spin" /> Pinned
+              return (
+                <motion.div
+                  key={post.$id}
+                  variants={{ hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 120 } } }}
+                  className={`fw-post ${post.is_pinned ? "fw-post-pinned" : ""}`}
+                >
+                  {/* Pin label */}
+                  {post.is_pinned && (
+                    <div><span className="fw-pin-label"><Sparkles size={9} /> Pinned</span></div>
+                  )}
+
+                  {/* Author */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <div className="fw-avatar">
+                      {post.avatar_url
+                        ? <img src={post.avatar_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        : <User size={16} color="var(--fw-dim)" />}
+                    </div>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                        <Link to={`/profile/${post.username}`} className="fw-username">{post.username}</Link>
+                        <CheckCircle2 size={12} color="var(--fw-red)" />
                       </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 1 }}>
+                        <Clock size={10} color="var(--fw-dim)" />
+                        <span style={{ fontSize: 10, color: "var(--fw-dim)", fontFamily: "'DM Sans',sans-serif" }}>{formattedDate}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Message */}
+                  <p className="fw-message">"{post.message}"</p>
+
+                  {/* Reactions footer */}
+                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, paddingTop: 10, borderTop: "1px solid var(--fw-border)" }}>
+                    {/* Top 3 emoji pills */}
+                    {top3.map(g => (
+                      <button key={g.emoji}
+                        className={`fw-reaction ${myEmoji === g.emoji ? "fw-reaction-active" : ""}`}
+                        onClick={() => handleToggleReaction(post.$id, g.emoji)}>
+                        <span style={{ fontSize: 14, lineHeight: 1 }}>{g.emoji}</span>
+                        <span>{fmtCount(g.count)}</span>
+                      </button>
+                    ))}
+                    {/* Overflow count */}
+                    {restCount > 0 && (
+                      <button className={`fw-reaction ${rest.some(g => g.emoji === myEmoji) ? "fw-reaction-active" : ""}`}
+                        onClick={() => setActiveReactPostId(activeReactPostId === post.$id ? null : post.$id)}>
+                        +{fmtCount(restCount)}
+                      </button>
                     )}
 
-                    {/* Header: User Profile info */}
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-10 h-10 rounded-full overflow-hidden border border-border shrink-0 bg-muted flex items-center justify-center">
-                        {post.avatar_url ? (
-                          <img src={post.avatar_url} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <User className="h-5 w-5 text-muted-foreground" />
+                    {/* Smiley trigger */}
+                    <div style={{ position: "relative" }}>
+                      <button
+                        className={`fw-react-btn ${activeReactPostId === post.$id ? "fw-react-btn-active" : ""}`}
+                        onClick={() => setActiveReactPostId(activeReactPostId === post.$id ? null : post.$id)}
+                        title="React"
+                      >
+                        <Smile size={14} />
+                      </button>
+
+                      <AnimatePresence>
+                        {activeReactPostId === post.$id && (
+                          <ReactionPopover
+                            postId={post.$id}
+                            postReactions={postReactions}
+                            userId={user?.$id}
+                            onReact={handleToggleReaction}
+                            onClose={() => setActiveReactPostId(null)}
+                          />
                         )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
-                          <Link 
-                            to={`/profile/${post.username}`}
-                            className="font-bold text-sm truncate hover:text-primary transition-colors"
-                          >
-                            {post.username}
-                          </Link>
-                          <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />
-                        </div>
-                        <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-                          <Clock className="h-3 w-3" /> {formattedDate}
-                        </span>
-                      </div>
+                      </AnimatePresence>
                     </div>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </motion.div>
+        )}
 
-                    {/* Body: Message text */}
-                    <p className="text-foreground text-sm font-medium leading-relaxed mb-6 break-words flex-1">
-                      "{post.message}"
-                    </p>
-
-                    {/* Footer: Reactions (Instagram Broadcast style) */}
-                    <div className="flex items-center flex-wrap gap-2 pt-3 border-t border-border/60">
-                      {top3.map((group) => {
-                        const hasReactedThis = myReactedEmoji === group.emoji;
-                        return (
-                          <button
-                            key={group.emoji}
-                            onClick={() => handleToggleReaction(post.$id, group.emoji)}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all border select-none ${
-                              hasReactedThis
-                                ? "bg-primary/10 border-primary/30 text-primary shadow-[0_0_12px_rgba(239,68,68,0.15)] animate-pulse"
-                                : "bg-muted border-border text-muted-foreground hover:border-primary/30 hover:text-primary transition-all"
-                            }`}
-                          >
-                            <span className="text-sm select-none leading-none">{group.emoji}</span>
-                            <span>{formatCount(group.count)}</span>
-                          </button>
-                        );
-                      })}
-
-                      {remainingCount > 0 && (
-                        <button
-                          onClick={() => setActiveReactPostId(post.$id)}
-                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all border select-none ${
-                            remainingGroups.some(g => g.emoji === myReactedEmoji)
-                              ? "bg-primary/10 border-primary/30 text-primary shadow-[0_0_12px_rgba(239,68,68,0.15)]"
-                              : "bg-muted border-border text-muted-foreground hover:border-primary/30 hover:text-primary transition-all"
-                          }`}
-                        >
-                          <span>+{formatCount(remainingCount)}</span>
-                        </button>
-                      )}
-
-                      {/* Smiley Plus React Trigger */}
-                      <div className="relative reaction-popover-container inline-flex">
-                        <button
-                          onClick={() => setActiveReactPostId(activeReactPostId === post.$id ? null : post.$id)}
-                          className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all ${
-                            activeReactPostId === post.$id
-                              ? "bg-primary/10 border-primary/30 text-primary scale-110"
-                              : "bg-muted border-border text-muted-foreground hover:border-primary/30 hover:text-primary hover:scale-105"
-                          }`}
-                          title="React to post"
-                        >
-                          <Smile className="h-4 w-4" />
-                        </button>
-
-                        {/* Reaction popup overlay */}
-                        <AnimatePresence>
-                          {activeReactPostId === post.$id && (
-                            <motion.div
-                              initial={{ opacity: 0, scale: 0.95, y: 8 }}
-                              animate={{ opacity: 1, scale: 1, y: 0 }}
-                              exit={{ opacity: 0, scale: 0.95, y: 8 }}
-                              transition={{ type: "spring", stiffness: 450, damping: 28 }}
-                              className="absolute bottom-full left-0 mb-2 z-30"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              {reactionView === "bar" ? (
-                                <div className="flex items-center gap-0.5 bg-[#18181b]/95 border border-zinc-800 px-1.5 py-1 rounded-full shadow-[0_8px_32px_rgba(0,0,0,0.65)] backdrop-blur-md">
-                                  {getQuickEmojis().map((emoji) => {
-                                    const hasReacted = postReactions.some(r => r.user_id === user?.$id && r.emoji === emoji);
-                                    return (
-                                      <motion.button
-                                        key={emoji}
-                                        type="button"
-                                        whileHover={{ scale: 1.25, y: -2 }}
-                                        whileTap={{ scale: 0.9 }}
-                                        onClick={() => {
-                                          trackEmojiUsage(emoji);
-                                          handleToggleReaction(post.$id, emoji);
-                                          setActiveReactPostId(null);
-                                        }}
-                                        className={`text-lg w-8 h-8 rounded-full flex items-center justify-center select-none transition-all duration-150 ${
-                                          hasReacted
-                                            ? "bg-primary/20 ring-2 ring-primary ring-offset-1 ring-offset-[#18181b] scale-110"
-                                            : "hover:bg-zinc-800"
-                                        }`}
-                                      >
-                                        {emoji}
-                                      </motion.button>
-                                    );
-                                  })}
-
-                                  {/* Plus Button */}
-                                  <motion.button
-                                    type="button"
-                                    whileHover={{ scale: 1.15 }}
-                                    whileTap={{ scale: 0.9 }}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setReactionView("picker");
-                                    }}
-                                    className="w-7 h-7 rounded-full flex items-center justify-center select-none ml-0.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 hover:text-white transition-all animate-pulse"
-                                    title="More emojis"
-                                  >
-                                    <Plus className="w-3.5 h-3.5" />
-                                  </motion.button>
-                                </div>
-                              ) : (
-                                <div
-                                  className="bg-zinc-950 border border-zinc-800 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.7)] flex flex-col backdrop-blur-xl"
-                                  style={{ width: 240, height: 220 }}
-                                >
-                                  {/* Back + search */}
-                                  <div className="flex items-center gap-2 px-2.5 pt-2.5 pb-2 shrink-0 border-b border-zinc-900">
-                                    <button
-                                      onClick={() => { setReactionView("bar"); setSearchQuery(""); }}
-                                      className="w-6 h-6 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all shrink-0 border border-zinc-800"
-                                    >
-                                      <ChevronLeft className="w-3.5 h-3.5" />
-                                    </button>
-                                    <div className="relative flex-1 min-w-0">
-                                      <input
-                                        type="text"
-                                        autoFocus
-                                        placeholder="Search..."
-                                        value={searchQuery}
-                                        onChange={(e) => setSearchQuery(e.target.value)}
-                                        className="w-full bg-zinc-900 border border-zinc-800 rounded-lg pl-2 pr-6 py-1 text-[11px] text-white placeholder:text-zinc-600 outline-none focus:border-primary/50 transition-colors"
-                                      />
-                                      {searchQuery && (
-                                        <button
-                                          onClick={() => setSearchQuery("")}
-                                          className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
-                                        >
-                                          <X className="w-3 h-3" />
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
-
-                                  {/* Scrollable emoji grid */}
-                                  <div className="flex-1 overflow-y-auto no-scrollbar px-2.5 pb-2.5 pt-2 space-y-2">
-                                    {(() => {
-                                      let totalMatch = 0;
-                                      const q = searchQuery.trim().toLowerCase();
-                                      const rows = CATEGORIZED_EMOJIS.map((cat) => {
-                                        const filtered = cat.emojis.filter(emoji => {
-                                          if (!q) return true;
-                                          return emoji.includes(q) || (EMOJI_KEYWORDS[emoji] || "").toLowerCase().includes(q);
-                                        });
-                                        if (!filtered.length) return null;
-                                        totalMatch += filtered.length;
-                                        return (
-                                          <div key={cat.name}>
-                                            <p className="text-[8px] font-bold text-zinc-600 uppercase tracking-widest mb-1">{cat.name}</p>
-                                            <div className="grid grid-cols-6 gap-[2px] justify-items-center">
-                                              {filtered.map((emoji) => {
-                                                const hasReacted = postReactions.some(r => r.user_id === user?.$id && r.emoji === emoji);
-                                                return (
-                                                  <motion.button
-                                                    key={emoji} type="button"
-                                                    whileHover={{ scale: 1.22 }} whileTap={{ scale: 0.9 }}
-                                                    onClick={() => {
-                                                      trackEmojiUsage(emoji);
-                                                      handleToggleReaction(post.$id, emoji);
-                                                      setActiveReactPostId(null);
-                                                    }}
-                                                    className={`text-base w-7 h-7 rounded-lg flex items-center justify-center select-none transition-all ${
-                                                      hasReacted
-                                                        ? "bg-primary/20 ring-1 ring-primary ring-offset-1 ring-offset-zinc-950 scale-105"
-                                                        : "hover:bg-zinc-800"
-                                                    }`}
-                                                  >
-                                                    {emoji}
-                                                  </motion.button>
-                                                );
-                                              })}
-                                            </div>
-                                          </div>
-                                        );
-                                      });
-                                      return totalMatch === 0
-                                        ? <p className="text-center text-xs text-zinc-600 py-8">No results.</p>
-                                        : rows;
-                                    })()}
-                                  </div>
-                                </div>
-                              )}
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </motion.div>
-          )}
-        </div>
-      </div>
-
-      {/* Write on the Wall Floating Section / Bottom Form */}
-      <div className="mt-16 sticky bottom-6 z-20">
-        <div className="bg-card/90 backdrop-blur-xl border border-border p-6 rounded-3xl shadow-2xl max-w-2xl mx-auto">
-          {user ? (
-            <form onSubmit={handlePostSubmit} className="space-y-4">
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-bold font-heading flex items-center gap-2">
-                  <MessageSquare className="h-4 w-4 text-primary" /> Write on the Fan Wall
-                </label>
-                <span className={`text-xs ${message.length > 150 ? "text-red-500 font-bold" : "text-muted-foreground"}`}>
-                  {message.length} / 150
-                </span>
-              </div>
-              <div className="flex gap-3 items-end">
-                <div className="relative flex-1">
+        {/* Compose bar */}
+        <div style={{ position: "sticky", bottom: 16, marginTop: 40, zIndex: 20 }}>
+          <div className="fw-compose-bar" style={{ maxWidth: 640, margin: "0 auto" }}>
+            {user ? (
+              <form onSubmit={handlePostSubmit}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                    <MessageSquare size={13} color="var(--fw-red)" />
+                    <span style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 700, fontSize: 13, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--fw-text)" }}>
+                      Write on the Fan Wall
+                    </span>
+                  </div>
+                  <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: message.length > 150 ? "#ff4455" : "var(--fw-dim)" }}>
+                    {message.length}/150
+                  </span>
+                </div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <input
-                    type="text"
+                    className="fw-compose-input"
                     value={message}
-                    onChange={(e) => setMessage(e.target.value.slice(0, 150))}
-                    placeholder="Emiway has changed the Indian hip-hop scene forever! Organic flows only..."
-                    className="w-full bg-background border border-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent placeholder:text-muted-foreground/60 pr-10"
+                    onChange={e => setMessage(e.target.value.slice(0, 150))}
+                    placeholder="Emiway has changed Indian hip-hop forever! Organic flows only..."
                     required
                   />
-                  <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center text-xs text-muted-foreground pointer-events-none">
-                    Enter
-                  </div>
+                  <button type="submit" className="fw-send-btn" disabled={submitting || !message.trim()}>
+                    {submitting ? <Loader2 size={16} color="#fff" className="fw-spin" /> : <Send size={16} color="#fff" />}
+                  </button>
                 </div>
-                <Button 
-                  type="submit" 
-                  disabled={submitting || !message.trim()} 
-                  className="rounded-xl px-4 py-3 shrink-0 h-[46px]"
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 5, marginTop: 8 }}>
+                  <AlertCircle size={11} color="#f59e0b" style={{ flexShrink: 0, marginTop: 1 }} />
+                  <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 10, color: "var(--fw-muted)", lineHeight: 1.5 }}>
+                    All posts are moderated before going public to keep the wall clean and organic.
+                  </span>
+                </div>
+              </form>
+            ) : (
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <div>
+                  <div style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 700, fontSize: 15, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--fw-text)", marginBottom: 2 }}>
+                    Join the Organic Movement
+                  </div>
+                  <p style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 12, color: "var(--fw-muted)", margin: 0 }}>Login to write messages and react on the Fan Wall.</p>
+                </div>
+                <button
+                  onClick={() => navigate("/login")}
+                  style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 700, fontSize: 14, letterSpacing: "0.08em", textTransform: "uppercase", background: "var(--fw-red)", color: "#fff", border: "none", borderRadius: 6, padding: "11px 20px", cursor: "pointer", transition: "background 0.15s", flexShrink: 0 }}
+                  onMouseEnter={e => e.currentTarget.style.background = "#aa0015"}
+                  onMouseLeave={e => e.currentTarget.style.background = "var(--fw-red)"}
                 >
-                  {submitting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Send className="h-4 w-4" />
-                  )}
-                </Button>
+                  Login / Register
+                </button>
               </div>
-              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                <AlertCircle className="h-3 w-3 shrink-0 text-amber-500" />
-                <span>To keep the wall clean and organic, all posts are moderated before they go public.</span>
-              </div>
-            </form>
-          ) : (
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-              <div>
-                <p className="font-bold text-sm">Join the organic movement</p>
-                <p className="text-xs text-muted-foreground">Login to write your message and react on the Fan Wall.</p>
-              </div>
-              <Button onClick={() => navigate("/login")} className="shrink-0 w-full sm:w-auto font-bold">
-                Login / Register
-              </Button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </div>
