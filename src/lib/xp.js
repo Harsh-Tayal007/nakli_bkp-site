@@ -3,6 +3,7 @@ import { databases, ID } from "@/lib/appwrite";
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const COLLECTION_USERS = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
 const COLLECTION_NOTIFICATIONS = import.meta.env.VITE_APPWRITE_COLLECTION_NOTIFICATIONS || "notifications";
+const COLLECTION_XP_HISTORY = import.meta.env.VITE_APPWRITE_COLLECTION_XP_HISTORY || "xp_history";
 
 const RANKS = [
   { label: "Nakli", color: "gray", minXp: 0 },
@@ -40,6 +41,23 @@ export async function awardXP(userId, amount, reason) {
     };
 
     await databases.updateDocument(DATABASE_ID, COLLECTION_USERS, userId, updatePayload);
+
+    // Log to xp_history collection for auditability and dashboard ledger
+    try {
+      await databases.createDocument(
+        DATABASE_ID,
+        COLLECTION_XP_HISTORY,
+        "unique()",
+        {
+          user_id: userId,
+          amount: amount,
+          reason: reason || "Activity reward",
+          timestamp: new Date().toISOString()
+        }
+      );
+    } catch (historyErr) {
+      console.error("Failed to log XP history event:", historyErr);
+    }
 
     // Notify if rank increased
     if (newRank.label !== oldRank.label && newRank.minXp > oldRank.minXp) {

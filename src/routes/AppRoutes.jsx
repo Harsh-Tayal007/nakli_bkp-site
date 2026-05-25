@@ -1,11 +1,23 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, Link, Outlet } from "react-router-dom";
 import { PageSpinner } from "@/components/ui/PageSpinner";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Button } from "@/components/ui/button";
 import { useStreak } from "@/hooks/useStreak";
-import { RefreshCw, Loader2, ShieldAlert } from "lucide-react";
+import { 
+  RefreshCw, Loader2, ShieldAlert, Flame, Trophy, Award, 
+  History, PlayCircle, Sparkles, Calendar, MessageSquare, Image, Check
+} from "lucide-react";
 import { useToast } from "@/context/ToastContext";
+import { client, databases } from "@/lib/appwrite";
+import { Query } from "appwrite";
+import { isQuizActive, getHumanScheduleDescription } from "@/lib/scheduleUtils";
+import { getRank } from "@/lib/xp";
+
+const DATABASE_ID = "nakli_bkp_db";
+const QUIZ_COLL = "quizzes";
+const RESULTS_COLL = "quiz_results";
+const DAILY_Q_COLL = "daily_questions";
 
 function StreakTracker() {
   useStreak();
@@ -326,59 +338,322 @@ function AdminDashboardHome() {
 }
 
 
-/* User Dashboard Home (For Everyone) */
+/* User Dashboard Home (Redesigned BKP Command Center) */
 function UserDashboardHome() {
   const { user, profile } = useAuthStore();
   const isProfileSetup = profile && profile.username && profile.bio && profile.avatar_url;
 
+  const [featuredQuiz, setFeaturedQuiz] = useState(null);
+  const [hasCompletedFeatured, setHasCompletedFeatured] = useState(false);
+  const [xpHistory, setXpHistory] = useState([]);
+  const [loadingDash, setLoadingDash] = useState(true);
+
+  const fetchFeaturedAndHistory = async (showLoading = false) => {
+    if (!user) return;
+    if (showLoading) setLoadingDash(true);
+    try {
+      // 1. Fetch quizzes and daily questions to check for active featured event
+      const quizzesRes = await databases.listDocuments(DATABASE_ID, QUIZ_COLL, [
+        Query.equal("is_active", true)
+      ]);
+      
+      let activeFeatured = quizzesRes.documents.find(q => !q.archived_at && q.is_featured && isQuizActive(q));
+      
+      if (!activeFeatured) {
+        try {
+          const dailyQsRes = await databases.listDocuments(DATABASE_ID, DAILY_Q_COLL, [
+            Query.equal("is_active", true)
+          ]);
+          activeFeatured = dailyQsRes.documents.find(dq => !dq.archived_at && dq.is_featured && isQuizActive(dq));
+        } catch (dqErr) {
+          console.error("Dashboard daily questions load error:", dqErr);
+        }
+      }
+      
+      setFeaturedQuiz(activeFeatured || null);
+      
+      if (activeFeatured) {
+        const resultCheck = await databases.listDocuments(DATABASE_ID, RESULTS_COLL, [
+          Query.equal("user_id", user.$id),
+          Query.equal("quiz_id", activeFeatured.$id)
+        ]);
+        setHasCompletedFeatured(resultCheck.documents.length > 0);
+      } else {
+        setHasCompletedFeatured(false);
+      }
+      
+      // 2. Fetch XP History (last 8 events)
+      const historyRes = await databases.listDocuments(DATABASE_ID, "xp_history", [
+        Query.equal("user_id", user.$id),
+        Query.orderDesc("timestamp"),
+        Query.limit(8)
+      ]);
+      setXpHistory(historyRes.documents);
+    } catch (err) {
+      console.error("Dashboard overview load error:", err);
+    } finally {
+      if (showLoading) setLoadingDash(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    fetchFeaturedAndHistory(true);
+
+    const channels = [
+      `databases.${DATABASE_ID}.collections.${QUIZ_COLL}.documents`,
+      `databases.${DATABASE_ID}.collections.${DAILY_Q_COLL}.documents`,
+      `databases.${DATABASE_ID}.collections.${RESULTS_COLL}.documents`,
+      `databases.${DATABASE_ID}.collections.xp_history.documents`
+    ];
+
+    const unsubscribe = client.subscribe(channels, (response) => {
+      fetchFeaturedAndHistory(false);
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [user]);
+
+  // Next level milestones
+  const userXP = profile?.xp || 0;
+  const currentRank = getRank(userXP);
+  const RANKS = [
+    { label: "Nakli", minXp: 0 },
+    { label: "BKP Member", minXp: 100 },
+    { label: "Macha", minXp: 500 },
+    { label: "Bantai", minXp: 2000 },
+    { label: "Legend", minXp: 5000 },
+  ];
+  let nextRank = null;
+  for (const r of RANKS) {
+    if (r.minXp > userXP) {
+      nextRank = r;
+      break;
+    }
+  }
+  
+  const currentProgress = nextRank 
+    ? Math.min(100, Math.round(((userXP - currentRank.minXp) / (nextRank.minXp - currentRank.minXp)) * 100))
+    : 100;
+
+  const xpRemaining = nextRank ? nextRank.minXp - userXP : 0;
+
   return (
-    <div className="space-y-8 max-w-4xl">
-      <div className="bg-card border border-border p-8 rounded-3xl space-y-4 shadow-sm relative overflow-hidden">
-        {/* Decorative radial gradient */}
-        <div className="absolute inset-0 bg-gradient-to-r from-primary/5 via-transparent to-transparent pointer-events-none" />
-        
-        <h1 className="text-3xl md:text-4xl font-heading font-black tracking-tight">
-          Welcome back, <span className="text-primary">{profile?.username || user?.name || "BKP Member"}</span>!
-        </h1>
-        <p className="text-muted-foreground text-sm max-w-xl">
-          This is your private BKP membership dashboard. Manage your credentials, view your badges, and prove your knowledge.
-        </p>
+    <div className="space-y-6 max-w-4xl">
+      {/* ── Welcome Banner ── */}
+      <div className="relative overflow-hidden bg-gradient-to-br from-[#18181b] via-[#121214] to-[#0c0c0e] border border-white/5 p-6 md:p-8 rounded-3xl space-y-4 shadow-xl">
+        <div className="absolute inset-0 bg-radial-gradient from-primary/10 via-transparent to-transparent pointer-events-none" />
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-primary animate-pulse" />
+              <span className="font-mono text-[10px] uppercase tracking-widest text-[#E8B84B]">verified organic profile</span>
+            </div>
+            <h1 className="text-3xl md:text-4xl font-heading font-black tracking-tight text-white leading-tight">
+              Welcome back, <span className="text-[#E8B84B]">{profile?.username || user?.name || "BKP Member"}</span>!
+            </h1>
+            <p className="text-muted-foreground text-sm max-w-md leading-relaxed">
+              This is your private street network headquarters. Complete daily featured quizzes and build your score credentials.
+            </p>
+          </div>
+
+          {/* Level progress bar badge */}
+          <div className="bg-white/[0.02] border border-white/5 p-5 rounded-2xl md:w-80 space-y-3">
+            <div className="flex justify-between items-center text-xs">
+              <span className="font-semibold text-white/50 uppercase tracking-wider text-[10px]">Rank Progress</span>
+              <span className="font-mono font-medium text-white/80">{userXP.toLocaleString()} / {nextRank ? nextRank.minXp.toLocaleString() : "MAX"} XP</span>
+            </div>
+            <div className="h-2 bg-white/5 rounded-full overflow-hidden">
+              <div className="h-full bg-[#E8B84B] rounded-full transition-all duration-500 ease-out" style={{ width: `${currentProgress}%` }} />
+            </div>
+            <div className="flex justify-between items-center text-[10px] font-mono text-muted-foreground">
+              <span className="text-[#E8B84B] font-bold">{currentRank.label}</span>
+              {nextRank ? <span>{xpRemaining.toLocaleString()} XP until {nextRank.label}</span> : <span>Max level reached</span>}
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        {/* Profile Status card */}
-        <div className="p-6 bg-card border border-border rounded-2xl shadow-sm space-y-4">
-          <h3 className="text-lg font-bold font-heading">Profile Card Status</h3>
-          {isProfileSetup ? (
-            <p className="text-sm text-emerald-400 font-medium">✨ Your public profile card is active and verified!</p>
-          ) : (
-            <p className="text-sm text-amber-400 font-medium">⚠️ Your profile is incomplete. Please setup your bio, avatar, and social links.</p>
-          )}
-          
-          <div className="flex gap-3 pt-2">
-            <Button asChild variant="default" size="sm">
-              <Link to="/dashboard/settings">Edit Settings</Link>
-            </Button>
-            {profile?.username && (
-              <Button asChild variant="outline" size="sm">
-                <a href={`/profile/${profile.username}`} target="_blank" rel="noopener noreferrer">
-                  View Public Card
-                </a>
+      {/* ── Column Grid Stats Overview ── */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Streak card */}
+        <div className="flex items-center gap-4 p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
+          <div className="w-12 h-12 rounded-xl bg-orange-500/10 text-orange-500 flex items-center justify-center flex-shrink-0">
+            <Flame className="h-6 w-6 animate-pulse" />
+          </div>
+          <div>
+            <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground block">Active streak</span>
+            <span className="font-heading text-lg font-black text-white">
+              {profile?.streak_days ? `${profile.streak_days} Day Streak` : "0 Days Active"}
+            </span>
+          </div>
+        </div>
+
+        {/* Badge rank card */}
+        <div className="flex items-center gap-4 p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
+          <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
+            <Award className="h-6 w-6" />
+          </div>
+          <div>
+            <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground block">Visual Rank</span>
+            <span className="font-heading text-lg font-black text-white" style={{ color: currentRank.label === "Legend" ? "#ef4444" : currentRank.label === "Bantai" ? "#f59e0b" : "#fff" }}>
+              {currentRank.label}
+            </span>
+          </div>
+        </div>
+
+        {/* Points Total card */}
+        <div className="flex items-center gap-4 p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
+          <div className="w-12 h-12 rounded-xl bg-[#E8B84B]/10 text-[#E8B84B] flex items-center justify-center flex-shrink-0">
+            <Trophy className="h-6 w-6" />
+          </div>
+          <div>
+            <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground block">Street Points</span>
+            <span className="font-heading text-lg font-black text-[#E8B84B]">
+              {userXP.toLocaleString()} XP
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* ── FEATURED EVENT NOTIFICATION CALLOUT ── */}
+      {loadingDash ? (
+        <div className="p-8 text-center bg-[#141416] border border-white/5 rounded-2xl flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-[#E8B84B]" /></div>
+      ) : featuredQuiz ? (
+        <div className="relative overflow-hidden bg-gradient-to-r from-yellow-500/5 to-transparent border border-[#E8B84B]/20 p-6 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="bg-[#E8B84B] text-black text-[9px] font-bold px-2 py-0.5 rounded font-mono uppercase">daily featured event</span>
+              <span className="text-xs text-white/50 font-mono">{getHumanScheduleDescription(featuredQuiz)}</span>
+            </div>
+            <h3 className="text-lg font-black font-heading text-white">{featuredQuiz.title || featuredQuiz.question_text}</h3>
+            <p className="text-muted-foreground text-xs">{featuredQuiz.description || "Answer this standalone daily question now to score premium credentials!"}</p>
+          </div>
+
+          <div className="flex-shrink-0">
+            {hasCompletedFeatured ? (
+              <span className="inline-flex items-center gap-1 text-[#10B981] bg-[#10B981]/10 text-xs font-semibold px-4 py-2 rounded-xl border border-[#10B981]/20">
+                <Check className="h-4 w-4" /> Completed & Claimed
+              </span>
+            ) : (
+              <Button asChild className="bg-[#E8B84B] hover:bg-[#dca93a] text-black font-semibold rounded-xl text-xs py-5 px-6 shadow-lg shadow-yellow-500/10">
+                <Link to="/quiz" className="flex items-center gap-1.5">
+                  <PlayCircle className="h-4 w-4" /> Start Daily Event
+                </Link>
               </Button>
             )}
           </div>
         </div>
+      ) : (
+        <div className="p-5 bg-white/[0.01] border border-white/5 rounded-2xl text-center text-xs text-muted-foreground">
+          📡 Street network active. No featured event right now. Take other trivia quizzes below!
+        </div>
+      )}
 
-        {/* Quizzes quick links */}
-        <div className="p-6 bg-card border border-border rounded-2xl shadow-sm space-y-4">
-          <h3 className="text-lg font-bold font-heading">BKP Quiz</h3>
-          <p className="text-sm text-muted-foreground">
-            Think you have what it takes? Take the certified BKP quotient quiz to earn badges on your profile card.
-          </p>
-          <div className="pt-2">
-            <Button asChild variant="outline" size="sm" className="border-primary/20 text-primary hover:bg-primary/10">
-              <Link to="/quiz">Play BKP Quiz</Link>
-            </Button>
+      {/* ── Columns section ── */}
+      <div className="grid gap-6 md:grid-cols-5">
+        {/* COLUMN 1: Hub shortcuts (2/5 size) */}
+        <div className="md:col-span-2 space-y-4">
+          <h3 className="font-heading font-black text-sm uppercase tracking-wider text-white/60">Community Hubs</h3>
+          
+          <div className="flex flex-col gap-3">
+            {/* Play Quiz */}
+            <div className="p-4 bg-[#141416] border border-white/5 rounded-2xl flex items-center justify-between hover:border-white/10 transition-all duration-200">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center"><Trophy className="h-5 w-5" /></div>
+                <div>
+                  <h4 className="font-semibold text-xs text-white">BKP Quiz Hub</h4>
+                  <p className="text-[10px] text-muted-foreground">Verify street credentials</p>
+                </div>
+              </div>
+              <Button asChild size="sm" variant="outline" className="h-8 rounded-lg text-[10px] border-white/10 hover:bg-white/5">
+                <Link to="/quiz">Enter</Link>
+              </Button>
+            </div>
+
+            {/* Chatroom */}
+            <div className="p-4 bg-[#141416] border border-white/5 rounded-2xl flex items-center justify-between hover:border-white/10 transition-all duration-200">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center"><MessageSquare className="h-5 w-5" /></div>
+                <div>
+                  <h4 className="font-semibold text-xs text-white">Organic Chat</h4>
+                  <p className="text-[10px] text-muted-foreground">Hang out with organic fans</p>
+                </div>
+              </div>
+              <Button asChild size="sm" variant="outline" className="h-8 rounded-lg text-[10px] border-white/10 hover:bg-white/5">
+                <Link to="/chat">Join Chat</Link>
+              </Button>
+            </div>
+
+            {/* Profile Status */}
+            <div className="p-4 bg-[#141416] border border-white/5 rounded-2xl space-y-3">
+              <div>
+                <h4 className="font-semibold text-xs text-white">Card Setup Status</h4>
+                {isProfileSetup ? (
+                  <p className="text-[10px] text-[#10B981] font-medium mt-1">✨ Credentials completely active and public!</p>
+                ) : (
+                  <p className="text-[10px] text-[#E8B84B] font-medium mt-1">⚠️ Profile details incomplete. Socials needed.</p>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Button asChild size="sm" variant="outline" className="h-8 rounded-lg text-[10px] flex-1 border-white/10 hover:bg-white/5">
+                  <Link to="/dashboard/settings">Settings</Link>
+                </Button>
+                {profile?.username && (
+                  <Button asChild size="sm" variant="outline" className="h-8 rounded-lg text-[10px] flex-1 border-white/10 hover:bg-white/5">
+                    <a href={`/profile/${profile.username}`} target="_blank" rel="noopener noreferrer">View Public</a>
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* COLUMN 2: Chronological XP History Ledger (3/5 size) */}
+        <div className="md:col-span-3 space-y-4">
+          <h3 className="font-heading font-black text-sm uppercase tracking-wider text-white/60 flex items-center gap-2">
+            <History className="h-4 w-4 text-primary" /> XP History Ledger
+          </h3>
+
+          <div className="bg-[#141416] border border-white/5 rounded-2xl overflow-hidden shadow-sm">
+            {loadingDash ? (
+              <div className="p-8 text-center"><Loader2 className="h-5 w-5 animate-spin mx-auto text-primary" /></div>
+            ) : xpHistory.length === 0 ? (
+              <div className="p-8 text-center text-xs text-muted-foreground leading-relaxed">
+                🗂️ No history logged in the new transaction ledger yet.<br />
+                Earn XP by completing quizzes or logging in streak days!
+              </div>
+            ) : (
+              <div className="divide-y divide-white/5">
+                {xpHistory.map((item) => {
+                  const date = new Date(item.timestamp).toLocaleDateString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit"
+                  });
+                  return (
+                    <div key={item.$id} className="p-4 flex items-center justify-between gap-4 transition-all duration-150 hover:bg-white/[0.01]">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0 text-white/60">
+                          {item.reason.toLowerCase().includes("quiz") ? <Trophy className="h-4 w-4" /> : <Calendar className="h-4 w-4" />}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-white truncate">{item.reason}</p>
+                          <span className="text-[10px] text-muted-foreground font-mono">{date}</span>
+                        </div>
+                      </div>
+                      
+                      <span className="text-xs font-bold font-mono text-[#E8B84B] bg-[#E8B84B]/5 border border-[#E8B84B]/10 px-2 py-0.5 rounded-lg flex-shrink-0">
+                        +{item.amount} XP
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </div>
