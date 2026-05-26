@@ -12,9 +12,10 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState(false);
   const [localError, setLocalError] = useState("");
   
-  const { login, checkSession, user, isLoading } = useAuthStore();
+  const { login, loginWithGoogle, checkSession, user, isNewUser, isLoading } = useAuthStore();
   const navigate = useNavigate();
 
   // On mount, try to restore any existing session silently
@@ -22,12 +23,16 @@ export function Login() {
     checkSession();
   }, [checkSession]);
 
-  // If session is already active, redirect away
+  // If session is already active, redirect away atomically
   useEffect(() => {
     if (user) {
-      navigate("/dashboard", { replace: true });
+      if (isNewUser) {
+        navigate("/dashboard/settings", { replace: true });
+      } else {
+        navigate("/dashboard", { replace: true });
+      }
     }
-  }, [user, navigate]);
+  }, [user, isNewUser, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -35,12 +40,11 @@ export function Login() {
     try {
       setSubmitting(true);
       await login(email, password);
-      navigate("/dashboard", { replace: true });
+      // navigation is handled by the user/isNewUser useEffect above
     } catch (err) {
       if (err.message && err.message.includes("session is active")) {
         try {
           await checkSession();
-          navigate("/dashboard", { replace: true });
           return;
         } catch {
           setLocalError("You are already signed in. Redirecting...");
@@ -51,6 +55,17 @@ export function Login() {
       setLocalError(err.message || "Login failed. Please check your credentials.");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setLocalError("");
+    try {
+      setOauthLoading(true);
+      await loginWithGoogle();
+    } catch (err) {
+      setLocalError(err.message || "Google sign-in failed. Please try again.");
+      setOauthLoading(false);
     }
   };
 
@@ -143,6 +158,47 @@ export function Login() {
             ) : "Sign In"}
           </Button>
         </form>
+
+        <div className="relative my-6">
+          <div className="absolute inset-0 flex items-center">
+            <div className="w-full border-t border-border/80" />
+          </div>
+          <div className="relative flex justify-center text-xs uppercase font-bold tracking-wider">
+            <span className="bg-card/90 px-3 text-muted-foreground">Or continue with</span>
+          </div>
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full h-11 bg-background hover:bg-white/[0.03] border-border hover:border-muted-foreground/30 active:scale-[0.98] transition-all flex items-center justify-center gap-3 font-semibold text-sm shadow-md"
+          onClick={handleGoogleLogin}
+          disabled={submitting || oauthLoading}
+        >
+          {oauthLoading ? (
+            <Loader2 className="h-4 w-4 animate-spin text-primary" />
+          ) : (
+            <svg className="h-4 w-4" viewBox="0 0 24 24">
+              <path
+                fill="#EA4335"
+                d="M5.266 9.765A7.077 7.077 0 0 1 12 4.909c1.69 0 3.218.6 4.418 1.582L19.91 3C17.782 1.145 15.055 0 12 0 7.33 0 3.357 2.72 1.5 6.662l3.766 3.103z"
+              />
+              <path
+                fill="#4285F4"
+                d="M23.49 12.275c0-.825-.074-1.62-.21-2.386H12v4.512h6.444a5.508 5.508 0 0 1-2.39 3.613l3.71 2.876c2.17-2 3.426-4.943 3.426-8.615z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.266 14.235A7.077 7.077 0 0 1 4.909 12c0-.79.13-1.554.357-2.265L1.5 6.633A11.968 11.968 0 0 0 0 12c0 1.92.455 3.73 1.258 5.345l4.008-3.11z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.955-1.075 7.94-2.913l-3.71-2.876c-1.03.69-2.34 1.1-4.23 1.1-3.255 0-6.014-2.2-7-5.164L1.227 17.26A11.964 11.964 0 0 0 12 24z"
+              />
+            </svg>
+          )}
+          Continue with Google
+        </Button>
 
         <div className="mt-8 text-center text-sm text-muted-foreground">
           Don&apos;t have an account?{" "}
