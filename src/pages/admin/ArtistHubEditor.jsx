@@ -165,7 +165,7 @@ function AvatarUpload({ avatarUrl, setAvatarUrl, setMessage }) {
     try {
       const res = await fetch(workerUrl, { method: "POST", body: formData });
       const data = await res.json();
-      if (data.secure_url) { setAvatarUrl(data.secure_url); setMessage({ type: "success", text: "Image uploaded — click Save to publish." }); }
+      if (data.secure_url) { setAvatarUrl(data.secure_url); setMessage({ type: "success", text: "Image uploaded! Click Save to publish." }); }
       else throw new Error("Upload failed");
     } catch { setMessage({ type: "error", text: "Failed to upload image." }); }
     finally { setUploading(false); }
@@ -215,7 +215,7 @@ function AvatarUpload({ avatarUrl, setAvatarUrl, setMessage }) {
         <p style={{ margin: 0, fontSize: 13, color: "rgba(255,255,255,0.5)" }}>
           Drag & drop or <span style={{ color: GOLD, textDecoration: "underline" }}>browse</span>
         </p>
-        <p style={{ margin: "4px 0 0", fontSize: 11, color: "rgba(255,255,255,0.25)" }}>JPG, PNG, WEBP — Cloudinary CDN</p>
+        <p style={{ margin: "4px 0 0", fontSize: 11, color: "rgba(255,255,255,0.25)" }}>JPG, PNG, WEBP (Cloudinary CDN)</p>
       </div>
 
       {avatarUrl && (
@@ -350,7 +350,7 @@ export function ArtistHubEditor() {
     try {
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" } });
       const data = await res.json();
-      if (data.success) { setMessage({ type: "success", text: `Merch sync complete — ${data.total_saved} items saved.` }); clearCache("hub"); }
+      if (data.success) { setMessage({ type: "success", text: `Merch sync complete: ${data.total_saved} items saved.` }); clearCache("hub"); }
       else throw new Error(data.error);
     } catch { setMessage({ type: "error", text: "Merch sync failed. Check console." }); }
     finally { setSyncingMerch(false); }
@@ -363,7 +363,7 @@ export function ArtistHubEditor() {
     try {
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" } });
       const data = await res.json();
-      if (data.success) { setMessage({ type: "success", text: `Releases sync complete — ${data.total_saved} releases saved.` }); clearCache("hub"); }
+      if (data.success) { setMessage({ type: "success", text: `Releases sync complete: ${data.total_saved} releases saved.` }); clearCache("hub"); }
       else throw new Error(data.error);
     } catch { setMessage({ type: "error", text: "Releases sync failed. Check console." }); }
     finally { setSyncingReleases(false); }

@@ -93,7 +93,7 @@ const DEFAULT_LINKS = [
   { $id: "d4", title: "Official Booking Channel", url: "https://instagram.com/emiway_bantai", platform: "instagram", category: "developer_team", description: "Connect with official management" },
 ];
 const MOCK_SHOWS = [
-  { $id: "s1", title: "Bantai India Tour — Mumbai", date: "2026-08-15T19:00:00Z", location: "Jio World Garden, BKC", ticket_url: "https://bookmyshow.com", image_url: "https://images.unsplash.com/photo-1540039155732-d6741b687c08?auto=format&fit=crop&q=80&w=800", status: "Upcoming" },
+  { $id: "s1", title: "Bantai India Tour: Mumbai", date: "2026-08-15T19:00:00Z", location: "Jio World Garden, BKC", ticket_url: "https://bookmyshow.com", image_url: "https://images.unsplash.com/photo-1540039155732-d6741b687c08?auto=format&fit=crop&q=80&w=800", status: "Upcoming" },
   { $id: "s2", title: "Underground Hip Hop Fest", date: "2026-09-02T18:00:00Z", location: "Delhi", ticket_url: "https://insider.in", image_url: "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?auto=format&fit=crop&q=80&w=800", status: "Selling Fast" },
 ];
 const MOCK_MERCH = [
@@ -147,7 +147,7 @@ export function ArtistHub() {
   let streams = { ...DEFAULT_STREAMS };
   let socials = { ...DEFAULT_SOCIALS };
   let artistName = "Emiway Bantai";
-  let artistDesc = "Independent Hip-Hop artist from India. Building an empire without a label — one verse at a time.";
+  let artistDesc = "Independent Hip-Hop artist from India, building an empire without a label, one verse at a time.";
   let avatarUrl = "/logo.png";
   let birthDate = null;
 

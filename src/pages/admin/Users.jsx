@@ -67,17 +67,32 @@ function RoleBadge({ role }) {
 }
 
 /* ── Avatar ── */
-function Avatar({ username, size = 36 }) {
-  const initials = username ? username.slice(0, 2).toUpperCase() : "??";
+function Avatar({ username, avatarUrl, size = 36 }) {
+  const initials = username
+    ? username.replace(/^@/, "").slice(0, 1).toUpperCase()
+    : "?";
   const hue = username ? [...username].reduce((acc, c) => acc + c.charCodeAt(0), 0) % 360 : 200;
+
+  if (avatarUrl) {
+    return (
+      <div style={{
+        width: size, height: size, borderRadius: 8, flexShrink: 0,
+        border: "1px solid rgba(255,255,255,0.08)",
+        overflow: "hidden", background: "rgba(255,255,255,0.02)",
+      }}>
+        <img src={avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      </div>
+    );
+  }
+
   return (
     <div style={{
       width: size, height: size, borderRadius: 8, flexShrink: 0,
       background: `hsla(${hue},45%,22%,1)`,
       border: `1px solid hsla(${hue},45%,40%,0.4)`,
       display: "flex", alignItems: "center", justifyContent: "center",
-      fontFamily: "'DM Mono', monospace", fontSize: size * 0.33,
-      color: `hsla(${hue},60%,75%,1)`, fontWeight: 500,
+      fontFamily: "'DM Mono', monospace", fontSize: size * 0.38,
+      color: `hsla(${hue},60%,75%,1)`, fontWeight: 600,
     }}>
       {initials}
     </div>
@@ -241,10 +256,10 @@ function UserRow({ u, onRoleChange, onDelete, isSaving }) {
       }}
     >
       {/* Avatar + Identity */}
-      <Avatar username={u.username} />
+      <Avatar username={u.username} avatarUrl={u.avatar_url} />
       <div style={{ flex: 1, minWidth: 120 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 14, fontWeight: 600, color: "#fff" }}>@{u.username || "—"}</span>
+          <span style={{ fontSize: 14, fontWeight: 600, color: "#fff" }}>@{u.username || "N/A"}</span>
           <RoleBadge role={localRole} />
         </div>
         {u.join_date && (

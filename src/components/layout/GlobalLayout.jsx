@@ -76,7 +76,7 @@ function AuthModal({ onClose }) {
         <div className="space-y-1.5">
           <h2 className="text-lg font-heading font-black tracking-tight">Sign in required</h2>
           <p className="text-muted-foreground text-xs leading-relaxed">
-            Take quizzes, post on the Fan Wall, or join the live chatroom — create a free account to unlock everything.
+            Take quizzes, post on the Fan Wall, or join the live chatroom. Just create a free account to unlock everything!
           </p>
         </div>
         <div className="grid grid-cols-2 gap-3">

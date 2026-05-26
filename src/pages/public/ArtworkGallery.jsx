@@ -57,7 +57,7 @@ const downloadImage = async (imageUrl, title, onSuccess) => {
 
 const shareArtwork = async (art, onSuccess, onError) => {
   const url = `${window.location.origin}/gallery?search=${encodeURIComponent(art.title)}`;
-  const data = { title: `BKP Fan Art — ${art.title}`, text: `Check out "${art.title}" by @${art.username} on HailBantai! 🔥`, url };
+  const data = { title: `BKP Fan Art: ${art.title}`, text: `Check out "${art.title}" by @${art.username} on HailBantai! 🔥`, url };
   if (navigator.share && navigator.canShare?.(data)) {
     try { await navigator.share(data); onSuccess?.("Shared!"); return; }
     catch (e) { if (e.name === "AbortError") return; }
@@ -207,6 +207,24 @@ const GLOBAL_CSS = `
   transition: border-color 0.2s ease, transform 0.2s ease;
 }
 .art-card:hover { border-color: rgba(225,29,72,0.22); transform: translateY(-2px); }
+
+/* Touch/Hover safety overlay for artwork cards */
+.art-card-overlay {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .art-card:hover .art-card-overlay {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .art-card-overlay {
+    display: none !important;
+  }
+}
 
 .folder-card {
   background: rgba(24,24,27,0.9);
@@ -545,7 +563,7 @@ function SubmitModal({ onClose, onSuccess }) {
                   <>
                     <Upload className="h-7 w-7 text-zinc-700 mb-2" />
                     <p className="font-body text-sm text-zinc-500 font-light">Click to upload artwork</p>
-                    <p className="font-body text-xs text-zinc-700 font-light mt-1">PNG, JPG, WEBP — max 10 MB</p>
+                    <p className="font-body text-xs text-zinc-700 font-light mt-1">PNG, JPG, WEBP (max 10 MB)</p>
                   </>
                 )}
               </label>
@@ -629,7 +647,7 @@ function EditModal({ art, onClose, onSuccess }) {
         status: "pending",
         is_edited: true,
       });
-      showSuccess("Artwork updated — sent back for review.");
+      showSuccess("Artwork updated and sent back for review.");
       clearCache("gallery");
       clearCache("admin");
       onSuccess(art.$id);
@@ -696,7 +714,7 @@ function EditModal({ art, onClose, onSuccess }) {
           <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/6 border border-amber-500/20">
             <AlertCircle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
             <p className="font-body text-[11px] text-zinc-500 font-light leading-relaxed">
-              Saving will revert status to <strong className="text-amber-400 font-500">Pending Review</strong> — hidden from gallery until re-approved.
+               Saving will set this back to <strong className="text-amber-400 font-500">Pending Review</strong> and hide it from the gallery until approved again.
             </p>
           </div>
 
@@ -731,7 +749,7 @@ function ArtworkCard({ art, onOpen, onEditClick, likedIds, onLike, isLiking, cur
           style={{ background: "#18181b" }}
         />
         {/* Hover overlay */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10 flex items-end justify-between p-2.5">
+        <div className="art-card-overlay absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent z-10 flex items-end justify-between p-2.5">
           <div className="flex gap-1.5">
             {canEdit && (
               <button
@@ -1056,7 +1074,7 @@ export function ArtworkGallery() {
               Artwork <span className="text-rose-500">Gallery</span>
             </h1>
             <p className="font-body text-sm text-zinc-500 font-light max-w-lg leading-relaxed">
-              Community-made art celebrating Emiway Bantai — original designs with verified creator credits.
+               Community-made art celebrating Emiway Bantai, featuring original designs with verified creator credits.
             </p>
           </div>
 

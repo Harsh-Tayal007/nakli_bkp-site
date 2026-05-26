@@ -445,7 +445,7 @@ const MessageBubble = memo(function MessageBubble({
                           whileHover={{ scale: 1.28, y: -3 }}
                           whileTap={{ scale: 0.88 }}
                           onClick={() => { trackEmojiUsage(emoji); onToggleReaction(emoji); onExitDrag(); }}
-                          className={`text-lg w-9 h-9 rounded-full flex items-center justify-center select-none transition-all duration-150
+                          className={`text-xl w-10 h-10 rounded-full flex items-center justify-center select-none transition-all duration-150
                           ${hasReacted
                               ? "bg-primary/30 ring-2 ring-primary ring-offset-1 ring-offset-[#28282a] scale-110"
                               : "hover:bg-white/[0.12]"
@@ -534,7 +534,7 @@ const MessageBubble = memo(function MessageBubble({
                                       key={emoji} type="button"
                                       whileHover={{ scale: 1.22 }} whileTap={{ scale: 0.9 }}
                                       onClick={() => { trackEmojiUsage(emoji); onToggleReaction(emoji); onExitDrag(); }}
-                                      className={`text-base w-8 h-8 rounded-lg flex items-center justify-center select-none transition-all
+                                      className={`text-lg w-9 h-9 rounded-lg flex items-center justify-center select-none transition-all
                                       ${hasReacted
                                           ? "bg-primary/30 ring-2 ring-primary ring-offset-1 ring-offset-[#1e1e20] scale-105"
                                           : "hover:bg-white/[0.10]"
@@ -758,10 +758,10 @@ const MessageBubble = memo(function MessageBubble({
                     bg-[#1e1e20] border border-white/[0.10] hover:border-white/25
                     px-1.5 py-0.5 rounded-full shadow-lg
                     cursor-pointer hover:scale-105 active:scale-95 transition-all
-                    text-[11px] select-none text-white/90
+                    text-xs select-none text-white/90
                     ${isMe ? "left-3" : "right-3"}`}
                   >
-                    <span className="drop-shadow-sm select-none leading-none">{reactions[0]?.emoji}</span>
+                    <span className="drop-shadow-sm select-none text-sm leading-none">{reactions[0]?.emoji}</span>
                     {reactions.length > 1 && (
                       <span className="text-[10px] font-semibold text-white/55 pl-0.5 select-none">+{reactions.length - 1}</span>
                     )}
@@ -1774,7 +1774,7 @@ export function Chatroom() {
           ) : messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full py-16 gap-3 text-center">
               <MessageSquare className="h-8 w-8 text-white/10" />
-              <p className="text-xs text-white/30 font-medium">No messages yet — break the silence.</p>
+              <p className="text-xs text-white/30 font-medium">No messages here yet. Say hello to start the chat!</p>
             </div>
           ) : (
             messages.map((msg, index) => {
@@ -2173,7 +2173,7 @@ export function Chatroom() {
                                 ? "bg-white/[0.08] text-white"
                                 : "text-white/40 hover:text-white/60 hover:bg-white/5"}`}
                           >
-                            <span>{emoji}</span>
+                            <span className="text-sm select-none">{emoji}</span>
                             <span className="text-[10px] font-normal text-white/50">{count}</span>
                           </button>
                         );
@@ -2206,7 +2206,7 @@ export function Chatroom() {
                                 </span>
                               </div>
                             </div>
-                            <span className="text-base select-none shrink-0 pr-1">{react.emoji}</span>
+                            <span className="text-lg select-none shrink-0 pr-1">{react.emoji}</span>
                           </Link>
                         ))
                       )}

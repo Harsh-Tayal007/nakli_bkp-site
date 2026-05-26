@@ -117,7 +117,7 @@ export function UpdatesPage() {
               <span className="text-rose-500"> Updates</span>
             </h1>
             <p className="mt-3 font-body text-sm text-zinc-400 font-light max-w-md leading-relaxed">
-              New features, improvements, and fixes shipped to the HailBantai fan platform — tracked in real time.
+              New features, improvements, and fixes shipped to the HailBantai fan platform, tracked in real time.
             </p>
           </div>
         </div>

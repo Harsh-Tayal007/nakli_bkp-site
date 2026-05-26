@@ -299,7 +299,7 @@ export function AdminLeaderboard() {
                             {user.streak_days}d
                           </span>
                         ) : (
-                          <span className="text-xs text-muted-foreground/30">—</span>
+                          <span className="text-xs text-muted-foreground/30">-</span>
                         )}
                       </td>
 

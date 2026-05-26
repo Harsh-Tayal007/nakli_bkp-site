@@ -776,7 +776,7 @@ export function HomepageBuilder() {
       >
         <CheckCircle2 style={{ height: "16px", width: "16px", color: "#10B981", flexShrink: 0, marginTop: "2px" }} />
         <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "13px", color: "rgba(255,255,255,0.45)" }}>
-          <p style={{ margin: 0 }}><span style={{ fontWeight: 600, color: "#fff" }}>Featured Proofs</span> auto-shows the 3 latest published proofs — no manual editing needed.</p>
+          <p style={{ margin: 0 }}><span style={{ fontWeight: 600, color: "#fff" }}>Featured Proofs</span> automatically shows the 3 latest published proofs, with no manual editing needed.</p>
           <p style={{ margin: 0 }}><span style={{ fontWeight: 600, color: "#fff" }}>Quiz CTA</span> is static. Toggle visibility above to show or hide it.</p>
         </div>
       </div>

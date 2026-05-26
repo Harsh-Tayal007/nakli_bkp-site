@@ -505,7 +505,7 @@ export function AdminUpdates() {
                     </td>
                     <td style={{ padding: "14px 16px" }}>
                       <span style={{ fontSize: "12px", fontFamily: "'DM Mono', monospace", color: "rgba(255,255,255,0.4)" }}>
-                        {log.version ? `v${log.version}` : "—"}
+                        {log.version ? `v${log.version}` : "-"}
                       </span>
                     </td>
                     <td style={{ padding: "14px 16px" }}>
@@ -531,7 +531,7 @@ export function AdminUpdates() {
                       </div>
                     </td>
                     <td style={{ padding: "14px 16px", fontSize: "12px", color: "rgba(255,255,255,0.4)", whiteSpace: "nowrap" }}>
-                      {log.publishedAt ? new Date(log.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—"}
+                      {log.publishedAt ? new Date(log.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "-"}
                     </td>
                     <td style={{ padding: "14px 16px" }}>
                       <button

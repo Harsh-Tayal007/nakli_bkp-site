@@ -589,8 +589,54 @@ export function ProfileSettings() {
     setSaving(true); setMessage({ type: "", text: "" });
     try {
       const clean = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+      const oldUsername = profile.username;
       const updatedDoc = { ...profile, username: clean, bio: bio.trim(), avatar_url: avatarUrl, instagram_link: instagram.trim(), twitter_link: twitter.trim(), discord_link: discord.trim(), reddit_link: reddit.trim() };
+      
+      // 1. Update primary user profile document
       await databases.updateDocument(DATABASE_ID, COLLECTION_ID, user.$id, { username: clean, bio: updatedDoc.bio, avatar_url: updatedDoc.avatar_url, instagram_link: updatedDoc.instagram_link, twitter_link: updatedDoc.twitter_link, discord_link: updatedDoc.discord_link, reddit_link: updatedDoc.reddit_link });
+
+      // 2. If the username changed, propagate to low-frequency public tables to avoid anomalies
+      if (clean !== oldUsername) {
+        // Propagate to concert_proofs (badges)
+        try {
+          const proofs = await databases.listDocuments(DATABASE_ID, CONCERT_COLL, [
+            Query.equal("user_id", user.$id),
+            Query.limit(100)
+          ]);
+          for (const doc of proofs.documents) {
+            await databases.updateDocument(DATABASE_ID, CONCERT_COLL, doc.$id, { username: clean });
+          }
+        } catch (err) {
+          console.warn("Failed to propagate username to concert_proofs:", err);
+        }
+
+        // Propagate to artworks (gallery)
+        try {
+          const artworks = await databases.listDocuments(DATABASE_ID, "artworks", [
+            Query.equal("user_id", user.$id),
+            Query.limit(100)
+          ]);
+          for (const doc of artworks.documents) {
+            await databases.updateDocument(DATABASE_ID, "artworks", doc.$id, { username: clean });
+          }
+        } catch (err) {
+          console.warn("Failed to propagate username to artworks:", err);
+        }
+
+        // Propagate to fan_wall_posts (fan wall)
+        try {
+          const posts = await databases.listDocuments(DATABASE_ID, "fan_wall_posts", [
+            Query.equal("user_id", user.$id),
+            Query.limit(100)
+          ]);
+          for (const doc of posts.documents) {
+            await databases.updateDocument(DATABASE_ID, "fan_wall_posts", doc.$id, { username: clean });
+          }
+        } catch (err) {
+          console.warn("Failed to propagate username to fan_wall_posts:", err);
+        }
+      }
+
       setProfile(updatedDoc); setGlobalProfile(updatedDoc);
       setMessage({ type: "success", text: "Profile saved successfully!" });
     } catch (err) {
@@ -658,7 +704,7 @@ export function ProfileSettings() {
             </div>
             <div>
               <div style={{ fontFamily: "var(--font-body)", fontSize: 14, color: "var(--text-muted)", lineHeight: 1.6 }}>
-                Supports JPG, PNG, WEBP — max 2MB.<br />
+                Supports JPG, PNG, WEBP (max 2MB).<br />
                 Your photo is cropped into a circle.
               </div>
               {uploading && (
@@ -746,7 +792,7 @@ export function ProfileSettings() {
                 />
               </FieldGroup>
 
-              <FieldGroup label="Proof Image — Ticket or Live Photo *">
+              <FieldGroup label="Proof Image: Ticket or Live Photo *">
                 {proofPreview ? (
                   <div style={{ position: "relative", height: 130, borderRadius: "var(--radius-sm)", overflow: "hidden", border: "1px solid var(--border)" }}>
                     <img src={proofPreview} alt="Proof" style={{ width: "100%", height: "100%", objectFit: "cover" }} />

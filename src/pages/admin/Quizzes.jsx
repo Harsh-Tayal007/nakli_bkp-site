@@ -570,13 +570,13 @@ function QuestionForm({ editing, saving, onSubmit, onCancel, showOrderField = tr
         <Field label="Question text">
           <FInput value={text} required placeholder="e.g. What is Emiway's real name?" onChange={(e) => setText(e.target.value)} />
         </Field>
-        <Field label="Image URL" hint="Optional — shown above the question">
+        <Field label="Image URL" hint="Optional, shown above the question">
           <FInput value={imageUrl} placeholder="https://..." onChange={(e) => setImageUrl(e.target.value)} />
         </Field>
 
         <div>
           <span style={{ fontSize: 11, fontWeight: 500, color: textMuted, letterSpacing: "0.05em", textTransform: "uppercase", display: "block", marginBottom: 8 }}>
-            Options — select radio to mark correct
+            Options: select the correct answer below
           </span>
           <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
             {opts.map((opt, i) => (
@@ -783,12 +783,12 @@ function QuizSettingsForm({ quiz, saving, onSave }) {
             <Field label="XP reward" hint="0 = award the user's actual score">
               <FInput type="number" min={0} value={xpReward} onChange={(e) => setXpReward(e.target.value)} />
             </Field>
-            <Field label="Time limit" hint="Seconds — 0 means untimed">
+            <Field label="Time limit" hint="Seconds, 0 means untimed">
               <FInput type="number" min={0} value={timeLimit} onChange={(e) => setTimeLimit(e.target.value)} />
             </Field>
           </div>
           <div style={{ border, borderRadius: 9, overflow: "hidden" }}>
-            <ToggleRow label="Active" description="Master switch — overrides all schedule settings" checked={active} onChange={setActive} />
+            <ToggleRow label="Active" description="Master switch that overrides all schedule settings" checked={active} onChange={setActive} />
             <ToggleRow label="Featured quiz" description="Shown in the Featured section with a highlight badge" checked={featured} onChange={setFeatured} />
             <div style={{ padding: "12px 14px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
               <div>
@@ -1014,13 +1014,13 @@ function DailyQForm({ dq, saving, onSave, onCancel }) {
           <Field label="Question text">
             <FInput value={text} required placeholder="e.g. What year did Emiway drop Machayenge?" onChange={(e) => setText(e.target.value)} />
           </Field>
-          <Field label="Image URL" hint="Optional — shown above the question to users">
+          <Field label="Image URL" hint="Optional, shown above the question to users">
             <FInput value={imageUrl} placeholder="https://..." onChange={(e) => setImageUrl(e.target.value)} />
           </Field>
 
           <div>
             <span style={{ fontSize: 11, fontWeight: 500, color: textMuted, letterSpacing: "0.05em", textTransform: "uppercase", display: "block", marginBottom: 8 }}>
-              Options — select radio to mark correct
+              Options: select the correct answer below
             </span>
             <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
               {opts.map((opt, i) => (
@@ -1070,7 +1070,7 @@ function DailyQForm({ dq, saving, onSave, onCancel }) {
             <FInput type="number" min={0} value={xpReward} onChange={(e) => setXpReward(e.target.value)} style={{ maxWidth: 120 }} />
           </Field>
           <div style={{ border, borderRadius: 9, overflow: "hidden" }}>
-            <ToggleRow label="Active" description="Master switch — controls visibility to users" checked={active} onChange={setActive} />
+            <ToggleRow label="Active" description="Master switch that controls visibility to users" checked={active} onChange={setActive} />
             <ToggleRow label="Featured" description="Shown prominently in the Featured section" checked={featured} onChange={setFeatured} />
             <div style={{ padding: "12px 14px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
               <div>
@@ -1264,7 +1264,7 @@ function DailyQuestionsPanel() {
               <EmptyState
                 icon="?"
                 title="No daily question selected"
-                body="Pick a daily question from the sidebar to edit it, or create a new standalone question — no quiz container needed."
+                body="Pick a daily question from the sidebar to edit, or create a new standalone question without a quiz container."
                 action={
                   <button onClick={() => setIsCreating(true)} style={{
                     marginTop: 4, padding: "7px 18px", borderRadius: 8,
@@ -1285,7 +1285,7 @@ function DailyQuestionsPanel() {
                   <div>
                     <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500, color: "#fff" }}>New daily question</h2>
                     <p style={{ margin: "4px 0 0", fontSize: 12, color: textDim }}>
-                      A standalone question shown directly to users — no quiz wrapper needed.
+                      A standalone question shown directly to users, with no quiz wrapper needed.
                     </p>
                   </div>
                   <button onClick={() => setIsCreating(false)} style={{ background: "none", border: "none", color: textMuted, cursor: "pointer", fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
@@ -1659,7 +1659,7 @@ export function Quizzes() {
                   <div style={S.mainTitleRow}>
                     <div>
                       <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500, color: "#fff" }}>New quiz</h2>
-                      <p style={{ margin: "4px 0 0", fontSize: 12, color: textDim }}>Fill in settings and save — you can add questions after.</p>
+                      <p style={{ margin: "4px 0 0", fontSize: 12, color: textDim }}>Fill in settings and save, then you can add questions afterward.</p>
                     </div>
                     <button onClick={() => setIsCreatingQuiz(false)} style={{ background: "none", border: "none", color: textMuted, cursor: "pointer", fontSize: 20, lineHeight: 1, padding: 4 }}>×</button>
                   </div>
