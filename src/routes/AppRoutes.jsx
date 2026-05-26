@@ -60,6 +60,7 @@ const Register = lazy(() => import("@/pages/auth/Register").then(m => ({ default
 const VerifyEmail = lazy(() => import("@/pages/auth/VerifyEmail").then(m => ({ default: m.VerifyEmail })));
 const ForgotPassword = lazy(() => import("@/pages/auth/ForgotPassword").then(m => ({ default: m.ForgotPassword })));
 const ResetPassword = lazy(() => import("@/pages/auth/ResetPassword").then(m => ({ default: m.ResetPassword })));
+const OAuthCallback = lazy(() => import("@/pages/auth/OAuthCallback").then(m => ({ default: m.OAuthCallback })));
 
 /* Admin/Dashboard Lazy Routes */
 const Proofs = lazy(() => import("@/pages/admin/Proofs").then(m => ({ default: m.Proofs })));
@@ -731,6 +732,7 @@ export function AppRoutes() {
           <Route path="/verify-email" element={<VerifyEmail />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/oauth/callback" element={<OAuthCallback />} />
 
           {/* Catch All */}
           <Route path="*" element={<Navigate to="/" />} />

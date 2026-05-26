@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { account, databases, ID } from "@/lib/appwrite";
+import { Permission, Role, Query } from "appwrite";
 
 const DATABASE_ID   = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
@@ -21,17 +22,27 @@ function clearCache() {
 }
 
 /* ─── Background revalidation (no UI block) ─── */
-async function revalidateInBackground(set) {
+async function revalidateInBackground(set, get) {
   try {
     const user = await account.get();
     let profile = null;
-    try { profile = await databases.getDocument(DATABASE_ID, COLLECTION_ID, user.$id); } catch { /* optional */ }
+    try {
+      profile = await databases.getDocument(DATABASE_ID, COLLECTION_ID, user.$id);
+    } catch (err) {
+      if (err.code === 404) {
+        // Safe check: delegate to blocking checkSession to create the profile document properly
+        set({ sessionChecked: false });
+        get().checkSession();
+        return;
+      }
+      throw err;
+    }
     writeCache(user, profile);
-    set({ user, profile });
+    set({ user, profile, isNewUser: false });
   } catch {
     // Session expired or network issue — clear state
     clearCache();
-    set({ user: null, profile: null, sessionChecked: true });
+    set({ user: null, profile: null, isNewUser: false, sessionChecked: true });
   }
 }
 
@@ -41,6 +52,7 @@ const _cached = readCache();
 export const useAuthStore = create((set, get) => ({
   user:           _cached?.user    ?? null,
   profile:        _cached?.profile ?? null,
+  isNewUser:      false, // In-memory routing flag, never written to localStorage cache
   isLoading:      false,
   // If we have a cache hit, mark session as already checked → no spinner on load
   sessionChecked: !!_cached,
@@ -52,7 +64,7 @@ export const useAuthStore = create((set, get) => ({
 
     if (sessionChecked) {
       // Cache hit: revalidate quietly in background without blocking the UI
-      revalidateInBackground(set);
+      revalidateInBackground(set, get);
       return;
     }
 
@@ -61,12 +73,55 @@ export const useAuthStore = create((set, get) => ({
     try {
       const user = await account.get();
       let profile = null;
-      try { profile = await databases.getDocument(DATABASE_ID, COLLECTION_ID, user.$id); } catch { /* optional */ }
+      let isNew = false;
+      try {
+        profile = await databases.getDocument(DATABASE_ID, COLLECTION_ID, user.$id);
+      } catch (err) {
+        if (err.code === 404) {
+          // First-time Google OAuth user (or email registration without profile document)
+          // Create default profile document atomically
+          const sanitized = (user.name || user.email.split("@")[0])
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "")
+            .slice(0, 12);
+          const defaultUsername = `${sanitized}_${Math.floor(100000 + Math.random() * 900000)}`;
+
+          // Find if there is any user already to determine role (first user gets super_admin)
+          const listAll = await databases.listDocuments(DATABASE_ID, COLLECTION_ID, [Query.limit(1)]);
+
+          profile = await databases.createDocument(
+            DATABASE_ID,
+            COLLECTION_ID,
+            user.$id,
+            {
+              user_id: user.$id,
+              username: defaultUsername,
+              bio: "",
+              avatar_url: "",
+              role: listAll.total === 0 ? "super_admin" : "user",
+              join_date: new Date().toISOString(),
+              instagram_link: "",
+              twitter_link: "",
+              discord_link: "",
+              reddit_link: ""
+            },
+            [
+              Permission.read(Role.any()),
+              Permission.update(Role.user(user.$id)),
+              Permission.delete(Role.user(user.$id))
+            ]
+          );
+          isNew = true;
+        } else {
+          throw err;
+        }
+      }
       writeCache(user, profile);
-      set({ user, profile, isLoading: false, sessionChecked: true });
+      // Single atomic set — no race condition possible
+      set({ user, profile, isNewUser: isNew, isLoading: false, sessionChecked: true });
     } catch {
       clearCache();
-      set({ user: null, profile: null, isLoading: false, sessionChecked: true });
+      set({ user: null, profile: null, isNewUser: false, isLoading: false, sessionChecked: true });
     }
   },
 
@@ -76,10 +131,61 @@ export const useAuthStore = create((set, get) => ({
       await account.createEmailPasswordSession(email, password);
       const user = await account.get();
       let profile = null;
-      try { profile = await databases.getDocument(DATABASE_ID, COLLECTION_ID, user.$id); } catch { /* optional */ }
+      let isNew = false;
+      try {
+        profile = await databases.getDocument(DATABASE_ID, COLLECTION_ID, user.$id);
+      } catch (err) {
+        if (err.code === 404) {
+          // Relilient profile creation for existing users with missing profile records
+          const sanitized = (user.name || user.email.split("@")[0])
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "")
+            .slice(0, 12);
+          const defaultUsername = `${sanitized}_${Math.floor(100000 + Math.random() * 900000)}`;
+          const listAll = await databases.listDocuments(DATABASE_ID, COLLECTION_ID, [Query.limit(1)]);
+
+          profile = await databases.createDocument(
+            DATABASE_ID,
+            COLLECTION_ID,
+            user.$id,
+            {
+              user_id: user.$id,
+              username: defaultUsername,
+              bio: "",
+              avatar_url: "",
+              role: listAll.total === 0 ? "super_admin" : "user",
+              join_date: new Date().toISOString(),
+              instagram_link: "",
+              twitter_link: "",
+              discord_link: "",
+              reddit_link: ""
+            },
+            [
+              Permission.read(Role.any()),
+              Permission.update(Role.user(user.$id)),
+              Permission.delete(Role.user(user.$id))
+            ]
+          );
+          isNew = true;
+        } else {
+          throw err;
+        }
+      }
       writeCache(user, profile);
-      set({ user, profile, isLoading: false, sessionChecked: true });
+      set({ user, profile, isNewUser: isNew, isLoading: false, sessionChecked: true });
       return user;
+    } catch (error) {
+      set({ error: error.message, isLoading: false });
+      throw error;
+    }
+  },
+
+  loginWithGoogle: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      const successUrl = `${window.location.origin}/oauth/callback`;
+      const failureUrl = `${window.location.origin}/oauth/callback?error=true`;
+      await account.createOAuth2Session("google", successUrl, failureUrl);
     } catch (error) {
       set({ error: error.message, isLoading: false });
       throw error;

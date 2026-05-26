@@ -1,5 +1,5 @@
-/* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect } from "react";
+/* eslint-disable react-hooks/exhaustive-deps */
+import { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { account } from "@/lib/appwrite";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -12,70 +12,116 @@ export function VerifyEmail() {
   const userId = searchParams.get("userId");
   const secret = searchParams.get("secret");
   const navigate = useNavigate();
+
+  // Pull stable refs from the store — avoids stale closure issues
   const { user, checkSession } = useAuthStore();
 
-  const [status, setStatus] = useState("loading"); // loading, verify_sent, verified, error
+  const [status, setStatus] = useState("loading"); // loading | verify_sent | verified | error
   const [errorMessage, setErrorMessage] = useState("");
   const [resending, setResending] = useState(false);
 
+  // Guard against running the verification effect twice (React StrictMode / double-mount)
+  const verificationRan = useRef(false);
+
+  /* ─────────────────────────────────────────────────────────────
+     CASE A: URL contains userId + secret  →  perform verification
+     ───────────────────────────────────────────────────────────── */
   useEffect(() => {
-    // If userId and secret are present in URL, we perform the verification action
-    if (userId && secret) {
-      const verifyToken = async () => {
-        try {
-          setStatus("loading");
-          await account.updateVerification(userId, secret);
-          setStatus("verified");
+    if (!userId || !secret) return;
+    if (verificationRan.current) return;
+    verificationRan.current = true;
 
-          // Try automatic login using cached registration credentials
+    const verifyToken = async () => {
+      setStatus("loading");
+
+      try {
+        // 1. Confirm the email token with Appwrite
+        await account.updateVerification(userId, secret);
+
+        // 2. At this point the user already has an active session (created at registration).
+        //    Just refresh the auth store so emailVerification flag is updated.
+        await checkSession();
+
+        // 3. Clean up the one-time registration credentials — they're no longer needed
+        try { localStorage.removeItem("hb_temp_creds"); } catch { /* ignore */ }
+
+        setStatus("verified");
+
+        // 4. After a brief success moment, send the user to Profile Settings
+        //    so they can complete their profile (avatar, bio, socials).
+        setTimeout(() => {
+          navigate("/dashboard/settings", { replace: true });
+        }, 2500);
+      } catch (error) {
+        // Only treat it as an error if verification itself failed.
+        // A "session already active" error here would be caught above in checkSession — that's fine.
+        console.error("Email verification error:", error);
+
+        // If the token is already consumed but the session is valid, redirect anyway.
+        // Appwrite returns AppwriteException code 401 for invalid/expired tokens.
+        const isTokenError =
+          error?.code === 401 ||
+          error?.type === "user_invalid_token" ||
+          error?.message?.toLowerCase().includes("token") ||
+          error?.message?.toLowerCase().includes("invalid") ||
+          error?.message?.toLowerCase().includes("expired");
+
+        if (isTokenError) {
+          // Check whether a valid session exists despite the token error
+          // (e.g. user clicked the link a second time)
           try {
-            const raw = localStorage.getItem("hb_temp_creds");
-            if (raw) {
-              const { email, password, timestamp } = JSON.parse(raw);
-              // Max age: 1 hour (3600000 ms)
-              if (Date.now() - timestamp < 3600000) {
-                const { login } = useAuthStore.getState();
-                await login(email, password);
-              }
+            await checkSession();
+            const freshUser = useAuthStore.getState().user;
+            if (freshUser?.emailVerification) {
+              // Already verified — skip the error and go straight to settings
+              setStatus("verified");
+              setTimeout(() => navigate("/dashboard/settings", { replace: true }), 2500);
+              return;
             }
-          } catch (autoLoginError) {
-            console.warn("Automatic login after verification failed:", autoLoginError);
-          } finally {
-            try { localStorage.removeItem("hb_temp_creds"); } catch {}
-          }
+          } catch { /* session also invalid; fall through to error */ }
 
-          // Refresh session store
-          await checkSession();
-          setTimeout(() => {
-            navigate("/dashboard");
-          }, 3000);
-        } catch (error) {
           setStatus("error");
-          setErrorMessage(error.message || "Failed to verify email token.");
-        }
-      };
-      verifyToken();
-    } else {
-      // Just showing the "Please check your inbox" page
-      if (user) {
-        if (user.emailVerification) {
-          navigate("/dashboard");
+          setErrorMessage(
+            "This verification link has already been used or has expired. " +
+            "If you are already logged in, use the button below to resend a fresh link."
+          );
         } else {
-          setStatus("verify_sent");
+          setStatus("error");
+          setErrorMessage(error.message || "Failed to verify email. Please try again.");
         }
-      } else {
-        setStatus("error");
-        setErrorMessage("You must be logged in to view this page or request verification.");
       }
-    }
-  }, [userId, secret, user, checkSession, navigate]);
+    };
 
+    verifyToken();
+  }, [userId, secret]); // intentionally omit checkSession/navigate — stable refs
+
+  /* ─────────────────────────────────────────────────────────────
+     CASE B: No token in URL  →  show "check your inbox" page
+     ───────────────────────────────────────────────────────────── */
+  useEffect(() => {
+    if (userId && secret) return; // handled by Case A above
+
+    if (!user) {
+      setStatus("error");
+      setErrorMessage("You must be logged in to view this page or request a verification email.");
+      return;
+    }
+
+    if (user.emailVerification) {
+      // Already verified — send them to settings to complete profile
+      navigate("/dashboard/settings", { replace: true });
+      return;
+    }
+
+    setStatus("verify_sent");
+  }, [userId, secret, user]);
+
+  /* ─── Resend handler ─── */
   const handleResend = async () => {
     try {
       setResending(true);
-      // Trigger Appwrite native verification
       await account.createVerification(window.location.origin + "/verify-email");
-      alert("Verification email has been resent to your inbox!");
+      alert("Verification email resent! Please check your inbox (and spam folder).");
     } catch (error) {
       alert("Failed to resend: " + error.message);
     } finally {
@@ -83,12 +129,13 @@ export function VerifyEmail() {
     }
   };
 
+  /* ─── Logout handler ─── */
   const handleLogout = async () => {
-    const { logout } = useAuthStore.getState();
-    await logout();
-    navigate("/login");
+    await useAuthStore.getState().logout();
+    navigate("/login", { replace: true });
   };
 
+  /* ─────────── Render ─────────── */
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 relative overflow-hidden">
       {/* Background decoration */}
@@ -99,34 +146,46 @@ export function VerifyEmail() {
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-md bg-card border border-border rounded-2xl p-8 shadow-xl relative z-10 text-center"
       >
+        {/* Icon */}
         <div className="flex justify-center mb-6">
           <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center">
             <Shield className="h-8 w-8 text-primary animate-pulse" />
           </div>
         </div>
 
+        {/* ── Loading ── */}
         {status === "loading" && (
           <div className="space-y-4">
             <h2 className="text-2xl font-black font-heading">Verifying Token</h2>
-            <p className="text-muted-foreground">Please wait while we confirm your email address...</p>
+            <p className="text-muted-foreground">
+              Please wait while we confirm your email address…
+            </p>
             <div className="flex justify-center py-4">
               <Loader2 className="h-8 w-8 text-primary animate-spin" />
             </div>
           </div>
         )}
 
+        {/* ── Verified ── */}
         {status === "verified" && (
           <div className="space-y-4">
             <div className="flex justify-center py-2">
               <CheckCircle className="h-12 w-12 text-emerald-500" />
             </div>
-            <h2 className="text-2xl font-black font-heading text-emerald-500">Email Verified!</h2>
+            <h2 className="text-2xl font-black font-heading text-emerald-500">
+              Email Verified!
+            </h2>
             <p className="text-muted-foreground">
-              Thank you! Your email has been verified. Redirecting you to the dashboard...
+              Your email has been confirmed. Taking you to your profile settings to
+              finish setting up your account…
             </p>
+            <div className="flex justify-center pt-2">
+              <Loader2 className="h-5 w-5 text-primary animate-spin" />
+            </div>
           </div>
         )}
 
+        {/* ── Verification email sent / waiting ── */}
         {status === "verify_sent" && (
           <div className="space-y-4">
             <div className="flex justify-center py-2">
@@ -134,48 +193,43 @@ export function VerifyEmail() {
             </div>
             <h2 className="text-2xl font-black font-heading">Verify Your Email</h2>
             <p className="text-muted-foreground">
-              A verification link has been sent to your inbox <strong>{user?.email}</strong>. 
-              Please click the link in the email to activate your account.
+              A verification link was sent to{" "}
+              <strong className="text-foreground">{user?.email}</strong>.
+              Click the link in that email to activate your account.
             </p>
-
             <div className="pt-6 space-y-3">
-              <Button 
-                onClick={handleResend} 
-                disabled={resending} 
-                className="w-full"
-              >
+              <Button onClick={handleResend} disabled={resending} className="w-full">
                 {resending ? (
                   <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Resending...
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Resending…
                   </>
                 ) : (
                   "Resend Verification Email"
                 )}
               </Button>
-              <Button 
-                variant="outline" 
-                onClick={handleLogout} 
-                className="w-full"
-              >
+              <Button variant="outline" onClick={handleLogout} className="w-full">
                 Log Out / Switch Account
               </Button>
             </div>
           </div>
         )}
 
+        {/* ── Error ── */}
         {status === "error" && (
           <div className="space-y-4">
             <div className="flex justify-center py-2">
               <AlertTriangle className="h-12 w-12 text-destructive" />
             </div>
-            <h2 className="text-2xl font-black font-heading text-destructive">Verification Error</h2>
+            <h2 className="text-2xl font-black font-heading text-destructive">
+              Verification Error
+            </h2>
             <p className="text-muted-foreground">
               {errorMessage || "The verification link might be invalid or expired."}
             </p>
             <div className="pt-6 space-y-3">
               {user ? (
                 <Button onClick={() => setStatus("verify_sent")} className="w-full">
-                  Try Resending Email
+                  Resend Verification Email
                 </Button>
               ) : (
                 <Button onClick={() => navigate("/login")} className="w-full">
