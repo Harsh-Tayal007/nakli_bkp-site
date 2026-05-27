@@ -5,7 +5,7 @@ import {
   LayoutDashboard, Settings, Menu, X, Pin, PinOff, LogOut,
   ArrowLeft, Trophy, MessageSquare, CheckSquare, HelpCircle,
   ChevronDown, Flame, User, Home, Sparkles, Link2, Compass, Search, ShieldAlert, Megaphone,
-  Image
+  Image, MessagesSquare
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useSidebar } from "@/context/SidebarContext";
@@ -185,6 +185,7 @@ function DashboardSidebar({ onSearchOpen }) {
       { name: "Leaderboard", path: "/leaderboard", icon: Trophy },
       { name: "Fan Wall", path: "/wall", icon: MessageSquare },
       { name: "Live Chatroom", path: "/chat", icon: HelpCircle },
+      { name: "Community Forum", path: "/forum", icon: MessagesSquare },
     ],
   };
 
@@ -447,6 +448,8 @@ export function DashboardLayout() {
     if (p === "/chat") return "Live Chatroom";
     if (p === "/updates") return "Update Logs";
     if (p === "/gallery") return "Artwork Gallery";
+    if (p === "/forum") return "Community Forum";
+    if (p.startsWith("/forum/")) return "Discussion Thread";
     if (p.startsWith("/profile")) return "My Profile";
     return "Dashboard";
   })();

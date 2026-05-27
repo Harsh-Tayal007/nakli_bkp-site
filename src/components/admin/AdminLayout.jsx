@@ -5,11 +5,12 @@ import {
   ShieldAlert, Database, Users, ImageIcon,
   Menu, X, Pin, PinOff, LogOut, Link2, CheckSquare, Trophy,
   Palette, MessageSquare, Award, ArrowLeft, Megaphone,
-  Shield, Settings, Layers
+  Shield, Settings, Layers, MessagesSquare
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useSidebar } from "@/context/SidebarContext";
 import { useToast } from "@/context/ToastContext";
+import { fetchPendingReports } from "@/services/forum/reportService";
 
 function useFonts() {
   useEffect(() => {
@@ -75,6 +76,11 @@ function AdminSidebarLink({ link, active, expanded, onClick }) {
       >
         {link.name}
       </motion.span>
+      {expanded && link.badge > 0 && (
+        <span className="ml-auto px-1.5 py-0.5 text-[9px] font-mono font-extrabold rounded-full bg-rose-600 text-white leading-none">
+          {link.badge > 99 ? "99+" : link.badge}
+        </span>
+      )}
     </Link>
   );
 }
@@ -92,6 +98,14 @@ function AdminSidebarContent() {
 
   const currentPath = location.pathname;
   const expanded = isOpen || isPinned;
+
+  const [badgeCount, setBadgeCount] = useState(0);
+
+  useEffect(() => {
+    fetchPendingReports()
+      .then(docs => setBadgeCount(docs.length))
+      .catch(() => {});
+  }, []);
 
   const handleLogout = async () => {
     await logout();
@@ -114,6 +128,7 @@ function AdminSidebarContent() {
     { name: "Home Builder", path: "/admin/builder", icon: Shield },
     { name: "Footer Config", path: "/admin/footer", icon: Settings },
     { name: "About Builder", path: "/admin/about", icon: Layers },
+    { name: "Moderation Panel", path: "/admin/forum", icon: ShieldAlert, badge: badgeCount },
   ];
 
   return (

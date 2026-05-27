@@ -6,13 +6,15 @@ import { Button } from "@/components/ui/button";
 import { useStreak } from "@/hooks/useStreak";
 import { 
   RefreshCw, Loader2, ShieldAlert, Flame, Trophy, Award, 
-  History, PlayCircle, Sparkles, Calendar, MessageSquare, Image, Check
+  History, PlayCircle, Sparkles, Calendar, MessageSquare, Image, Check, Bookmark
 } from "lucide-react";
 import { useToast } from "@/context/ToastContext";
 import { client, databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { isQuizActive, getHumanScheduleDescription } from "@/lib/scheduleUtils";
 import { getRank } from "@/lib/xp";
+import { useBookmarks } from "@/hooks/forum/useBookmarks";
+import { fetchPendingReports } from "@/services/forum/reportService";
 
 const DATABASE_ID = "nakli_bkp_db";
 const QUIZ_COLL = "quizzes";
@@ -53,6 +55,8 @@ const Chatroom = lazy(() => import("@/pages/public/Chatroom").then(m => ({ defau
 const LyricsAnnotations = lazy(() => import("@/pages/public/LyricsAnnotations").then(m => ({ default: m.LyricsAnnotations })));
 const UpdatesPage = lazy(() => import("@/pages/updates/UpdatesPage").then(m => ({ default: m.UpdatesPage })));
 const About = lazy(() => import("@/pages/public/About").then(m => ({ default: m.About })));
+const Forum = lazy(() => import("@/pages/public/Forum").then(m => ({ default: m.Forum })));
+const ThreadDetail = lazy(() => import("@/pages/public/ThreadDetail").then(m => ({ default: m.ThreadDetail })));
 
 /* Auth Lazy Routes */
 const Login = lazy(() => import("@/pages/auth/Login").then(m => ({ default: m.Login })));
@@ -77,12 +81,23 @@ const ConcertProofs = lazy(() => import("@/pages/admin/ConcertProofs").then(m =>
 const AdminUpdates = lazy(() => import("@/pages/admin/AdminUpdates").then(m => ({ default: m.AdminUpdates })));
 const FooterEditor = lazy(() => import("@/pages/admin/FooterEditor").then(m => ({ default: m.FooterEditor })));
 const AboutEditor = lazy(() => import("@/pages/admin/AboutEditor").then(m => ({ default: m.AboutEditor })));
+const AdminForum = lazy(() => import("@/pages/admin/AdminForum").then(m => ({ default: m.AdminForum })));
 
 /* Admin Dashboard Home (Only for Admins) */
 function AdminDashboardHome() {
   const { showSuccess, showError } = useToast();
   const [isRunning, setIsRunning] = useState(false);
   const [isBtnHovered, setIsBtnHovered] = useState(false);
+  const [pendingCount, setPendingCount] = useState(null);
+
+  useEffect(() => {
+    fetchPendingReports()
+      .then(docs => setPendingCount(docs.length))
+      .catch(err => {
+        console.error("Failed to load reports count:", err);
+        setPendingCount(0);
+      });
+  }, []);
 
   const handleManualCleanup = async () => {
     setIsRunning(true);
@@ -224,9 +239,9 @@ function AdminDashboardHome() {
             fontFamily: "'Inter', sans-serif",
             fontWeight: 600,
             fontSize: "32px",
-            color: "#fff"
+            color: pendingCount > 0 ? "#ef4444" : "#fff"
           }}>
-            0
+            {pendingCount === null ? "..." : pendingCount}
           </span>
         </div>
       </div>
@@ -349,6 +364,8 @@ function UserDashboardHome() {
   const [xpHistory, setXpHistory] = useState([]);
   const [loadingDash, setLoadingDash] = useState(true);
 
+  const { bookmarks, loading: loadingBookmarks, toggle: handleBookmarkToggle } = useBookmarks(user?.$id);
+
   const fetchFeaturedAndHistory = async (showLoading = false) => {
     if (!user) return;
     if (showLoading) setLoadingDash(true);
@@ -452,7 +469,7 @@ function UserDashboardHome() {
               <Sparkles className="h-4 w-4 text-primary animate-pulse" />
               <span className="font-mono text-[10px] uppercase tracking-widest text-[#E8B84B]">verified organic profile</span>
             </div>
-            <h1 className="text-3xl md:text-4xl font-heading font-black tracking-tight text-white leading-tight">
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-heading font-black tracking-tight text-white leading-tight">
               Welcome back, <span className="text-[#E8B84B]">{profile?.username || user?.name || "BKP Member"}</span>!
             </h1>
             <p className="text-muted-foreground text-sm max-w-md leading-relaxed">
@@ -480,7 +497,7 @@ function UserDashboardHome() {
       {/* ── Column Grid Stats Overview ── */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Streak card */}
-        <div className="flex items-center gap-4 p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
+        <div className="flex items-center gap-4 p-4 sm:p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
           <div className="w-12 h-12 rounded-xl bg-orange-500/10 text-orange-500 flex items-center justify-center flex-shrink-0">
             <Flame className="h-6 w-6 animate-pulse" />
           </div>
@@ -493,7 +510,7 @@ function UserDashboardHome() {
         </div>
 
         {/* Badge rank card */}
-        <div className="flex items-center gap-4 p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
+        <div className="flex items-center gap-4 p-4 sm:p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
           <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
             <Award className="h-6 w-6" />
           </div>
@@ -506,7 +523,7 @@ function UserDashboardHome() {
         </div>
 
         {/* Points Total card */}
-        <div className="flex items-center gap-4 p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
+        <div className="flex items-center gap-4 p-4 sm:p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
           <div className="w-12 h-12 rounded-xl bg-[#E8B84B]/10 text-[#E8B84B] flex items-center justify-center flex-shrink-0">
             <Trophy className="h-6 w-6" />
           </div>
@@ -523,8 +540,8 @@ function UserDashboardHome() {
       {loadingDash ? (
         <div className="p-8 text-center bg-[#141416] border border-white/5 rounded-2xl flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-[#E8B84B]" /></div>
       ) : featuredQuiz ? (
-        <div className="relative overflow-hidden bg-gradient-to-r from-yellow-500/5 to-transparent border border-[#E8B84B]/20 p-6 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="space-y-2">
+        <div className="relative overflow-hidden bg-gradient-to-r from-yellow-500/5 to-transparent border border-[#E8B84B]/20 p-6 rounded-2xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+          <div className="space-y-2 flex-1">
             <div className="flex items-center gap-2">
               <span className="bg-[#E8B84B] text-black text-[9px] font-bold px-2 py-0.5 rounded font-mono uppercase">daily featured event</span>
               <span className="text-xs text-white/50 font-mono">{getHumanScheduleDescription(featuredQuiz)}</span>
@@ -533,14 +550,14 @@ function UserDashboardHome() {
             <p className="text-muted-foreground text-xs">{featuredQuiz.description || "Answer this standalone daily question now to score premium credentials!"}</p>
           </div>
 
-          <div className="flex-shrink-0">
+          <div className="flex-shrink-0 w-full md:w-auto flex items-center">
             {hasCompletedFeatured ? (
-              <span className="inline-flex items-center gap-1 text-[#10B981] bg-[#10B981]/10 text-xs font-semibold px-4 py-2 rounded-xl border border-[#10B981]/20">
+              <span className="w-full md:w-auto justify-center inline-flex items-center gap-1 text-[#10B981] bg-[#10B981]/10 text-xs font-semibold px-4 py-2 rounded-xl border border-[#10B981]/20">
                 <Check className="h-4 w-4" /> Completed & Claimed
               </span>
             ) : (
-              <Button asChild className="bg-[#E8B84B] hover:bg-[#dca93a] text-black font-semibold rounded-xl text-xs py-5 px-6 shadow-lg shadow-yellow-500/10">
-                <Link to="/quiz" className="flex items-center gap-1.5">
+              <Button asChild className="w-full md:w-auto justify-center bg-[#E8B84B] hover:bg-[#dca93a] text-black font-semibold rounded-xl text-xs py-5 px-6 shadow-lg shadow-yellow-500/10">
+                <Link to="/quiz" className="flex items-center gap-1.5 justify-center">
                   <PlayCircle className="h-4 w-4" /> Start Daily Event
                 </Link>
               </Button>
@@ -554,14 +571,14 @@ function UserDashboardHome() {
       )}
 
       {/* ── Columns section ── */}
-      <div className="grid gap-6 md:grid-cols-5">
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
         {/* COLUMN 1: Hub shortcuts (2/5 size) */}
         <div className="md:col-span-2 space-y-4">
           <h3 className="font-heading font-black text-sm uppercase tracking-wider text-white/60">Community Hubs</h3>
           
           <div className="flex flex-col gap-3">
             {/* Play Quiz */}
-            <div className="p-4 bg-[#141416] border border-white/5 rounded-2xl flex items-center justify-between hover:border-white/10 transition-all duration-200">
+            <div className="p-3.5 sm:p-4 bg-[#141416] border border-white/5 rounded-2xl flex items-center justify-between hover:border-white/10 transition-all duration-200">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center"><Trophy className="h-5 w-5" /></div>
                 <div>
@@ -575,7 +592,7 @@ function UserDashboardHome() {
             </div>
 
             {/* Chatroom */}
-            <div className="p-4 bg-[#141416] border border-white/5 rounded-2xl flex items-center justify-between hover:border-white/10 transition-all duration-200">
+            <div className="p-3.5 sm:p-4 bg-[#141416] border border-white/5 rounded-2xl flex items-center justify-between hover:border-white/10 transition-all duration-200">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center"><MessageSquare className="h-5 w-5" /></div>
                 <div>
@@ -589,7 +606,7 @@ function UserDashboardHome() {
             </div>
 
             {/* Profile Status */}
-            <div className="p-4 bg-[#141416] border border-white/5 rounded-2xl space-y-3">
+            <div className="p-3.5 sm:p-4 bg-[#141416] border border-white/5 rounded-2xl space-y-3">
               <div>
                 <h4 className="font-semibold text-xs text-white">Card Setup Status</h4>
                 {isProfileSetup ? (
@@ -613,48 +630,103 @@ function UserDashboardHome() {
         </div>
 
         {/* COLUMN 2: Chronological XP History Ledger (3/5 size) */}
-        <div className="md:col-span-3 space-y-4">
-          <h3 className="font-heading font-black text-sm uppercase tracking-wider text-white/60 flex items-center gap-2">
-            <History className="h-4 w-4 text-primary" /> XP History Ledger
-          </h3>
+        <div className="md:col-span-3 space-y-6">
+          <div className="space-y-4">
+            <h3 className="font-heading font-black text-sm uppercase tracking-wider text-white/60 flex items-center gap-2">
+              <History className="h-4 w-4 text-primary" /> XP History Ledger
+            </h3>
 
-          <div className="bg-[#141416] border border-white/5 rounded-2xl overflow-hidden shadow-sm">
-            {loadingDash ? (
-              <div className="p-8 text-center"><Loader2 className="h-5 w-5 animate-spin mx-auto text-primary" /></div>
-            ) : xpHistory.length === 0 ? (
-              <div className="p-8 text-center text-xs text-muted-foreground leading-relaxed">
-                🗂️ No history logged in the new transaction ledger yet.<br />
-                Earn XP by completing quizzes or logging in streak days!
-              </div>
-            ) : (
-              <div className="divide-y divide-white/5">
-                {xpHistory.map((item) => {
-                  const date = new Date(item.timestamp).toLocaleDateString(undefined, {
-                    month: "short",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit"
-                  });
-                  return (
-                    <div key={item.$id} className="p-4 flex items-center justify-between gap-4 transition-all duration-150 hover:bg-white/[0.01]">
+            <div className="bg-[#141416] border border-white/5 rounded-2xl overflow-hidden shadow-sm">
+              {loadingDash ? (
+                <div className="p-8 text-center"><Loader2 className="h-5 w-5 animate-spin mx-auto text-primary" /></div>
+              ) : xpHistory.length === 0 ? (
+                <div className="p-8 text-center text-xs text-muted-foreground leading-relaxed">
+                  🗂️ No history logged in the new transaction ledger yet.<br />
+                  Earn XP by completing quizzes or logging in streak days!
+                </div>
+              ) : (
+                <div className="divide-y divide-white/5">
+                  {xpHistory.map((item) => {
+                    const date = new Date(item.timestamp).toLocaleDateString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit"
+                    });
+                    return (
+                      <div key={item.$id} className="p-4 flex items-center justify-between gap-4 transition-all duration-150 hover:bg-white/[0.01]">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0 text-white/60">
+                            {item.reason.toLowerCase().includes("quiz") ? <Trophy className="h-4 w-4" /> : <Calendar className="h-4 w-4" />}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">{item.reason}</p>
+                            <span className="text-[10px] text-muted-foreground font-mono">{date}</span>
+                          </div>
+                        </div>
+                        
+                        <span className="text-xs font-bold font-mono text-[#E8B84B] bg-[#E8B84B]/5 border border-[#E8B84B]/10 px-2 py-0.5 rounded-lg flex-shrink-0">
+                          +{item.amount} XP
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Saved Bookmarks */}
+          <div className="space-y-4">
+            <h3 className="font-heading font-black text-sm uppercase tracking-wider text-white/60 flex items-center gap-2">
+              <Bookmark className="h-4 w-4 text-[#E8B84B]" /> Bookmarked Discussions
+            </h3>
+
+            <div className="bg-[#141416] border border-white/5 rounded-2xl overflow-hidden shadow-sm">
+              {loadingBookmarks ? (
+                <div className="p-8 text-center"><Loader2 className="h-5 w-5 animate-spin mx-auto text-primary" /></div>
+              ) : bookmarks.length === 0 ? (
+                <div className="p-8 text-center text-xs text-muted-foreground leading-relaxed">
+                  🔖 No bookmarked discussions yet.<br />
+                  Save interesting topics from the forum to read them later!
+                </div>
+              ) : (
+                <div className="divide-y divide-white/5">
+                  {bookmarks.map((thread) => (
+                    <Link 
+                      key={thread.$id} 
+                      to={`/forum/${thread.$id}`}
+                      className="p-4 flex items-center justify-between gap-4 transition-all duration-150 hover:bg-white/[0.01]"
+                    >
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0 text-white/60">
-                          {item.reason.toLowerCase().includes("quiz") ? <Trophy className="h-4 w-4" /> : <Calendar className="h-4 w-4" />}
+                          <MessageSquare className="h-4 w-4" />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-white truncate">{item.reason}</p>
-                          <span className="text-[10px] text-muted-foreground font-mono">{date}</span>
+                          <span className="text-xs font-semibold text-white hover:text-[#E8B84B] transition-colors truncate block">
+                            {thread.title}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground font-mono">
+                            {thread.repliesCount ?? 0} replies · {thread.viewCount ?? 0} views
+                          </span>
                         </div>
                       </div>
-                      
-                      <span className="text-xs font-bold font-mono text-[#E8B84B] bg-[#E8B84B]/5 border border-[#E8B84B]/10 px-2 py-0.5 rounded-lg flex-shrink-0">
-                        +{item.amount} XP
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                      <button
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleBookmarkToggle(thread);
+                        }}
+                        className="p-1.5 rounded-lg border border-transparent hover:border-white/10 hover:bg-white/[0.02] text-amber-500 hover:text-amber-400 transition-colors cursor-pointer"
+                        title="Unsave Bookmark"
+                      >
+                        <Bookmark className="h-3.5 w-3.5 fill-current" />
+                      </button>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -704,26 +776,29 @@ export function AppRoutes() {
               <Route path="/dashboard/settings" element={<ProfileSettings />} />
               <Route path="/chat" element={<Chatroom />} />
               <Route path="/quiz" element={<Quiz />} />
+              <Route path="/forum" element={<Forum />} />
+              <Route path="/forum/:threadId" element={<ThreadDetail />} />
             </Route>
           </Route>
 
-          {/* Admin Dashboard Layout (Dedicated Admin Sidebar, No Global Navbar) */}
-          <Route path="/admin" element={<AdminRoute><SidebarProvider><AdminLayout /></SidebarProvider></AdminRoute>}>
-            <Route index element={<AdminDashboardHome />} />
-            <Route path="milestones" element={<Proofs />} />
-            <Route path="artist" element={<ArtistHubEditor />} />
-            <Route path="artworks" element={<AdminArtworks />} />
-            <Route path="wall" element={<AdminFanWall />} />
-            <Route path="links" element={<CommunityLinks />} />
-            <Route path="users" element={<Users />} />
-            <Route path="builder" element={<HomepageBuilder />} />
-            <Route path="quizzes" element={<Quizzes />} />
-            <Route path="leaderboard" element={<AdminLeaderboard />} />
-            <Route path="concerts" element={<ConcertProofs />} />
-            <Route path="updates" element={<AdminUpdates />} />
-            <Route path="footer" element={<FooterEditor />} />
-            <Route path="about" element={<AboutEditor />} />
-          </Route>
+            {/* Admin Dashboard Layout (Dedicated Admin Sidebar, No Global Navbar) */}
+            <Route path="/admin" element={<AdminRoute><SidebarProvider><AdminLayout /></SidebarProvider></AdminRoute>}>
+              <Route index element={<AdminDashboardHome />} />
+              <Route path="milestones" element={<Proofs />} />
+              <Route path="artist" element={<ArtistHubEditor />} />
+              <Route path="artworks" element={<AdminArtworks />} />
+              <Route path="wall" element={<AdminFanWall />} />
+              <Route path="links" element={<CommunityLinks />} />
+              <Route path="users" element={<Users />} />
+              <Route path="builder" element={<HomepageBuilder />} />
+              <Route path="quizzes" element={<Quizzes />} />
+              <Route path="leaderboard" element={<AdminLeaderboard />} />
+              <Route path="concerts" element={<ConcertProofs />} />
+              <Route path="updates" element={<AdminUpdates />} />
+              <Route path="footer" element={<FooterEditor />} />
+              <Route path="about" element={<AboutEditor />} />
+              <Route path="forum" element={<AdminForum />} />
+            </Route>
 
 
           {/* ─── Auth routes (no sidebar) ─── */}
