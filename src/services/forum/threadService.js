@@ -271,3 +271,21 @@ export async function toggleVoteThread(threadId, userId, voteType) {
   }
 }
 
+/**
+ * Fetch threads authored by a specific user (for profile Posts tab).
+ * @param {string} authorId  The Appwrite Auth $id of the author
+ * @param {number} limit     Max documents to return (default 15)
+ * @param {number} offset    Pagination offset (default 0)
+ * @returns {Promise<{ documents: object[], total: number }>}
+ */
+export async function getThreadsByAuthor(authorId, limit = 15, offset = 0) {
+  return databases.listDocuments(DATABASE_ID, THREADS_COL, [
+    Query.equal("authorId", authorId),
+    Query.equal("deleted", false),
+    Query.orderDesc("$createdAt"),
+    Query.limit(limit),
+    Query.offset(offset),
+  ]);
+}
+
+

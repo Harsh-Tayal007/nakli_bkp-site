@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useSearchParams, Link, useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/store/useAuthStore";
 import { fetchThreadById, incrementViewCount, deleteThread } from "@/services/forum/threadService";
@@ -8,7 +8,7 @@ import { useBookmarks } from "@/hooks/forum/useBookmarks";
 import { RepliesProvider, RepliesSection, ConfirmModal, ReportModal } from "@/components/forum";
 import {
   ArrowLeft, ArrowUp, ArrowDown, MessageSquare, Eye,
-  Pin, Lock, Calendar, Tag, Bookmark, ShieldAlert, Trash2, Share2, Flag
+  Pin, Lock, Calendar, Tag, Bookmark, ShieldAlert, Trash2, Share2, Flag, MoreHorizontal
 } from "lucide-react";
 import { useToast } from "@/context/ToastContext";
 import { databases } from "@/lib/appwrite";
@@ -69,7 +69,8 @@ export function ThreadDetail() {
   const { score, upvoted, downvoted, handleVote } = useThreadVotes(
     threadId,
     user?.$id,
-    thread?.upvotes || 0
+    thread?.upvotes || 0,
+    thread?.authorId ?? null
   );
 
   const { isBookmarked, toggle: handleBookmarkToggle } = useBookmarks(user?.$id);
@@ -79,6 +80,46 @@ export function ThreadDetail() {
     const link = `${window.location.origin}/forum/${threadId}`;
     navigator.clipboard.writeText(link);
     showSuccess("Discussion link copied to clipboard!");
+  };
+
+  // State & Ref for unified options menu
+  const [showMenu, setShowMenu] = useState(false);
+  const [openUpward, setOpenUpward] = useState(false);
+  const menuButtonRef = useRef(null);
+
+  const handleMenuToggle = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!showMenu && menuButtonRef.current) {
+      const rect = menuButtonRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      setOpenUpward(spaceBelow < 180);
+    }
+    setShowMenu(!showMenu);
+  };
+
+  const handleProfilePinToggle = async () => {
+    if (!profile || user?.$id !== thread?.authorId) return;
+    
+    const isCurrentlyPinned = profile.pinned_thread_id === threadId;
+    const newPinnedId = isCurrentlyPinned ? "" : threadId;
+    
+    try {
+      const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
+      await databases.updateDocument(DATABASE_ID, COLLECTION_ID, profile.$id, {
+        pinned_thread_id: newPinnedId
+      });
+      
+      // Update global auth store state
+      const { setProfile } = useAuthStore.getState();
+      const updatedProfile = { ...profile, pinned_thread_id: newPinnedId };
+      setProfile(updatedProfile);
+      
+      showSuccess(isCurrentlyPinned ? "Post unpinned from profile." : "Post pinned to profile!");
+    } catch (err) {
+      console.error(err);
+      showError("Failed to update pinned post.");
+    }
   };
 
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -135,11 +176,28 @@ export function ThreadDetail() {
   const avatarUrl = authorProfile?.avatar_url || "";
   const initial = username.charAt(0).toUpperCase();
 
-  const formattedDate = new Date(thread.$createdAt).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric"
-  });
+  const getRelativeTime = (dateStr) => {
+    try {
+      const diff = Date.now() - new Date(dateStr).getTime();
+      const mins = Math.floor(diff / 60000);
+      if (mins < 1) return "just now";
+      if (mins < 60) return `${mins} min. ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs} hr. ago`;
+      const days = Math.floor(hrs / 24);
+      if (days < 7) return `${days} days ago`;
+      const weeks = Math.floor(days / 7);
+      if (weeks < 4) return `${weeks} weeks ago`;
+      const months = Math.floor(days / 30);
+      if (months < 12) return `${months} months ago`;
+      const years = Math.floor(days / 365);
+      return `${years} yr. ago`;
+    } catch {
+      return "";
+    }
+  };
+
+  const formattedDate = getRelativeTime(thread.$createdAt);
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 font-body relative overflow-hidden pb-20">
@@ -181,7 +239,7 @@ export function ThreadDetail() {
                 </h1>
 
                 {/* Badges */}
-                <div className="flex flex-wrap gap-1.5 select-none">
+                <div className="flex flex-wrap gap-1.5 select-none items-center">
                   {flair && (
                     <span
                       style={{
@@ -205,11 +263,21 @@ export function ThreadDetail() {
                       <Lock size={8} /> Locked
                     </span>
                   )}
+                  
+                  {/* Green Profile Pin - Stickied Post hover alert popup */}
+                  {(authorProfile?.pinned_thread_id === thread.$id || (profile?.user_id === thread.authorId && profile?.pinned_thread_id === thread.$id)) && (
+                    <div 
+                      className="text-emerald-500 p-1 cursor-help hover:scale-105 transition-transform"
+                      title="Stickied post"
+                    >
+                      <Pin size={13} className="fill-emerald-500 rotate-45" />
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* ── Share + Save buttons ── always on same row, right-aligned */}
-              <div className="flex items-center gap-2 shrink-0 self-start sm:pt-1">
+              {/* ── Share + Options buttons ── always on same row, right-aligned */}
+              <div className="flex items-center gap-2 shrink-0 self-start sm:pt-1 relative">
                 {/* Share Button — uses Share2 icon for a proper share arrow */}
                 <button
                   onClick={handleShare}
@@ -220,35 +288,98 @@ export function ThreadDetail() {
                   <span>Share</span>
                 </button>
 
-                {/* Save / Bookmark Button */}
+                {/* Three-dots options button */}
                 <button
-                  onClick={() => handleBookmarkToggle(thread)}
-                  className={`flex items-center gap-1.5 h-8 px-3.5 rounded-full border transition-all duration-150 cursor-pointer active:scale-95 text-[10px] font-mono font-bold uppercase tracking-wider select-none
-                    ${isBookmarked(threadId)
-                      ? "text-amber-500 border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/15"
-                      : "border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 hover:bg-zinc-800/70"}`}
-                  title={isBookmarked(threadId) ? "Remove Bookmark" : "Save Discussion"}
+                  ref={menuButtonRef}
+                  onClick={handleMenuToggle}
+                  className="flex items-center justify-center w-8 h-8 rounded-full border border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 hover:bg-zinc-800/70 transition-colors cursor-pointer select-none"
+                  title="Options"
                 >
-                  <Bookmark size={11} className={isBookmarked(threadId) ? "fill-amber-500 text-amber-500" : ""} />
-                  <span>{isBookmarked(threadId) ? "Saved" : "Save"}</span>
+                  <MoreHorizontal size={14} />
                 </button>
 
-                {/* Report Button */}
-                {user && thread.authorId !== user.$id && (
-                  <button
-                    onClick={() => setReportTarget({
-                      targetType: "thread",
-                      targetId: threadId,
-                      targetAuthorId: thread.authorId,
-                      targetAuthorUsername: username,
-                      contentPreview: thread.title,
-                    })}
-                    className="flex items-center gap-1.5 h-8 px-3.5 rounded-full border border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:text-rose-400 hover:border-rose-500/20 hover:bg-rose-500/5 text-[10px] font-mono font-bold uppercase tracking-wider transition-all duration-150 cursor-pointer active:scale-95 select-none"
-                    title="Report Discussion"
-                  >
-                    <Flag size={11} />
-                    <span>Report</span>
-                  </button>
+                {/* Options Dropdown Menu */}
+                {showMenu && (
+                  <>
+                    <div 
+                      className="fixed inset-0 z-40 cursor-default" 
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowMenu(false); }} 
+                    />
+                    
+                    <div 
+                      className={`absolute right-0 w-48 bg-zinc-950 border border-zinc-800 rounded-xl py-1.5 shadow-2xl z-50 flex flex-col font-sans text-xs text-zinc-300
+                        ${openUpward ? "bottom-9 mb-1" : "top-9 mt-1"}`}
+                      onClick={(e) => { e.stopPropagation(); }}
+                    >
+                      {/* Save / Unsave (Bookmark) option */}
+                      <button
+                        onClick={(e) => { 
+                          e.preventDefault(); 
+                          e.stopPropagation(); 
+                          setShowMenu(false); 
+                          handleBookmarkToggle(thread); 
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer font-medium"
+                      >
+                        <Bookmark size={12} className={isBookmarked(threadId) ? "text-amber-500 fill-amber-500" : "text-zinc-500"} />
+                        {isBookmarked(threadId) ? "Remove Bookmark" : "Save Discussion"}
+                      </button>
+
+                      {/* Pin/Unpin on profile option - only for author */}
+                      {user && user.$id === thread.authorId && profile && (
+                        <button
+                          onClick={(e) => { 
+                            e.preventDefault(); 
+                            e.stopPropagation(); 
+                            setShowMenu(false); 
+                            handleProfilePinToggle(); 
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer font-semibold border-t border-zinc-900"
+                        >
+                          <Pin size={12} className={profile.pinned_thread_id === threadId ? "text-emerald-500 fill-emerald-500" : "text-zinc-500"} />
+                          {profile.pinned_thread_id === threadId ? "Unpin From Profile" : "Pin to Profile"}
+                        </button>
+                      )}
+
+                      {/* Report option - only for non-authors */}
+                      {user && thread.authorId !== user.$id && (
+                        <button
+                          onClick={(e) => { 
+                            e.preventDefault(); 
+                            e.stopPropagation(); 
+                            setShowMenu(false); 
+                            setReportTarget({
+                              targetType: "thread",
+                              targetId: threadId,
+                              targetAuthorId: thread.authorId,
+                              targetAuthorUsername: username,
+                              contentPreview: thread.title,
+                            });
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-rose-400 flex items-center gap-2 transition-colors cursor-pointer font-medium border-t border-zinc-900"
+                        >
+                          <Flag size={12} className="text-zinc-500" />
+                          <span>Report Discussion</span>
+                        </button>
+                      )}
+
+                      {/* Delete option - only for Admin */}
+                      {isAdmin && (
+                        <button
+                          onClick={(e) => { 
+                            e.preventDefault(); 
+                            e.stopPropagation(); 
+                            setShowMenu(false); 
+                            handleAdminDelete(); 
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-red-400 text-red-500/80 flex items-center gap-2 transition-colors cursor-pointer font-semibold border-t border-zinc-900"
+                        >
+                          <Trash2 size={12} />
+                          <span>Delete Discussion</span>
+                        </button>
+                      )}
+                    </div>
+                  </>
                 )}
               </div>
             </div>

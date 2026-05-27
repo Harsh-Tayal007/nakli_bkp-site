@@ -1,10 +1,13 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useThreadVotes } from "@/hooks/forum/useThreadVotes";
 import { 
-  ArrowUp, ArrowDown, MessageSquare, Eye, Pin, Lock, User, Calendar, Tag, Bookmark
+  ArrowUp, ArrowDown, MessageSquare, Eye, Pin, Lock, User, Calendar, Tag, Bookmark, MoreHorizontal
 } from "lucide-react";
 import ConfirmModal from "./ConfirmModal";
+import { useAuthStore } from "@/store/useAuthStore";
+import { useToast } from "@/context/ToastContext";
+import { databases } from "@/lib/appwrite";
 
 /**
  * Premium glassmorphic ThreadCard aligned with nakli_bkp-site aesthetics
@@ -17,6 +20,10 @@ import ConfirmModal from "./ConfirmModal";
  * @param {function} [param0.onBookmarkToggle]
  * @param {boolean} [param0.isAdmin]
  * @param {function} [param0.onDelete] - admin soft-delete action
+ * @param {boolean} [param0.isProfileView] - true if rendered inside profile page
+ * @param {boolean} [param0.isProfilePinned] - true if pinned to profile by owner
+ * @param {boolean} [param0.isOwnProfile] - true if viewing own profile
+ * @param {function} [param0.onProfilePinToggle] - pins/unpins this post on profile
  * @returns {React.ReactElement}
  */
 export function ThreadCard({ 
@@ -27,39 +34,204 @@ export function ThreadCard({
   isBookmarked = false,
   onBookmarkToggle = null,
   isAdmin = false,
-  onDelete = null
+  onDelete = null,
+  isProfileView = false,
+  isProfilePinned = false,
+  isOwnProfile = false,
+  onProfilePinToggle = null
 }) {
-  const { score, upvoted, downvoted, handleVote } = useThreadVotes(thread.$id, currentUserId, thread.upvotes || 0);
-  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const { profile: currentUserProfile, setProfile: setCurrentUserProfile } = useAuthStore();
+  const { showSuccess, showError } = useToast();
 
-  const formattedDate = new Date(thread.$createdAt).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  });
+  const { score, upvoted, downvoted, handleVote } = useThreadVotes(thread.$id, currentUserId, thread.upvotes || 0, thread.authorId ?? null);
+
+  // Compute profile pin status dynamically
+  const isPostPinnedToProfile = authorProfile?.pinned_thread_id === thread.$id || 
+                                (currentUserProfile?.user_id === thread.authorId && currentUserProfile?.pinned_thread_id === thread.$id);
+
+  const handleProfilePinToggleLocal = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!currentUserProfile) return;
+    
+    const isCurrentlyPinned = currentUserProfile.pinned_thread_id === thread.$id;
+    const newPinnedId = isCurrentlyPinned ? "" : thread.$id;
+    
+    try {
+      const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
+      const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
+      
+      await databases.updateDocument(DATABASE_ID, COLLECTION_ID, currentUserProfile.$id, {
+        pinned_thread_id: newPinnedId
+      });
+      
+      // Update global auth store state
+      const updatedProfile = { ...currentUserProfile, pinned_thread_id: newPinnedId };
+      setCurrentUserProfile(updatedProfile);
+      
+      // Trigger parent callback if provided
+      if (onProfilePinToggle) {
+        onProfilePinToggle(thread.$id);
+      } else {
+        showSuccess(isCurrentlyPinned ? "Post unpinned from profile." : "Post pinned to profile!");
+      }
+    } catch (err) {
+      console.error(err);
+      showError("Failed to update pinned post.");
+    }
+  };
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const [openUpward, setOpenUpward] = useState(false);
+  const buttonRef = useRef(null);
+
+  const getRelativeTime = (dateStr) => {
+    try {
+      const diff = Date.now() - new Date(dateStr).getTime();
+      const mins = Math.floor(diff / 60000);
+      if (mins < 1) return "just now";
+      if (mins < 60) return `${mins} min. ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs} hr. ago`;
+      const days = Math.floor(hrs / 24);
+      if (days < 7) return `${days} days ago`;
+      const weeks = Math.floor(days / 7);
+      if (weeks < 4) return `${weeks} weeks ago`;
+      const months = Math.floor(days / 30);
+      if (months < 12) return `${months} months ago`;
+      const years = Math.floor(days / 365);
+      return `${years} yr. ago`;
+    } catch {
+      return "";
+    }
+  };
+
+  const formattedDate = getRelativeTime(thread.$createdAt);
 
   const username = authorProfile?.username || "unknown";
   const avatarUrl = authorProfile?.avatar_url || "";
   const initial = username.charAt(0).toUpperCase();
 
-  const isPinned = thread.isPinned === true;
+  // In profile view, global forum pin is hidden to avoid visual clutter
+  const isPinned = !isProfileView && thread.isPinned === true;
   const isLocked = thread.isLocked === true;
   const flairColor = flair?.color || "#71717a";
+
+  const handleMenuToggle = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!showMenu && buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      // If less than 180px space below, open upward!
+      setOpenUpward(spaceBelow < 180);
+    }
+    setShowMenu(!showMenu);
+  };
 
   return (
     <>
       <Link
         to={`/forum/${thread.$id}`}
-        className={`relative overflow-hidden rounded-2xl border transition-all duration-200 group/card bg-zinc-950/60 block
-          ${isPinned 
-            ? "border-amber-500/25 bg-gradient-to-br from-zinc-950/80 to-amber-500/5 shadow-[0_0_15px_rgba(232,184,75,0.06)]" 
-            : "border-zinc-800/80 hover:border-rose-500/20 hover:bg-zinc-950/80"}`}
+        className={`relative rounded-2xl border transition-all duration-200 group/card bg-zinc-950/60 block overflow-visible
+          ${isProfilePinned
+            ? "border-emerald-500/35 bg-gradient-to-br from-zinc-950/80 to-emerald-500/5 shadow-[0_0_15px_rgba(16,185,129,0.06)]"
+            : isPinned 
+              ? "border-amber-500/25 bg-gradient-to-br from-zinc-950/80 to-amber-500/5 shadow-[0_0_15px_rgba(232,184,75,0.06)]" 
+              : "border-zinc-800/80 hover:border-rose-500/20 hover:bg-zinc-950/80"}`}
       >
         {/* Background radial glow on card hover */}
-        <div className="absolute inset-0 bg-radial-gradient from-rose-500/3 via-transparent to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 pointer-events-none" />
+        <div className="absolute inset-0 rounded-2xl bg-radial-gradient from-rose-500/3 via-transparent to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 pointer-events-none" />
 
-        <div className="p-5 flex gap-4">
+        <div className="p-5 flex gap-4 relative">
+          
+          {/* Top-Right Pin Indicator & Options Actions */}
+          <div className="absolute right-4 top-4 flex items-center gap-2 z-20">
+            {/* Green Profile Pin - displays Stickied Post title alert on mouse hover */}
+            {isPostPinnedToProfile && (
+              <div 
+                className="text-emerald-500 p-1 cursor-help hover:scale-105 transition-transform"
+                title="Stickied post"
+              >
+                <Pin size={13} className="fill-emerald-500 rotate-45" />
+              </div>
+            )}
+
+            {/* Three-dots options button */}
+            <button
+              ref={buttonRef}
+              onClick={handleMenuToggle}
+              className="p-1 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900 transition-colors cursor-pointer"
+              title="Options"
+            >
+              <MoreHorizontal size={15} />
+            </button>
+
+            {/* Options Dropdown Menu */}
+            {showMenu && (
+              <>
+                {/* Backdrop interceptor overlay */}
+                <div 
+                  className="fixed inset-0 z-40 cursor-default" 
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowMenu(false); }} 
+                />
+                
+                <div 
+                  className={`absolute right-0 w-48 bg-zinc-950 border border-zinc-800 rounded-xl py-1.5 shadow-2xl z-50 flex flex-col font-sans text-xs text-zinc-300
+                    ${openUpward ? "bottom-8 mb-1" : "top-8 mt-1"}`}
+                  onClick={(e) => { e.stopPropagation(); }}
+                >
+                  {/* Pin/Unpin on profile option - available anywhere if the logged-in user is the author */}
+                  {currentUserProfile && currentUserProfile.user_id === thread.authorId && (
+                    <button
+                      onClick={(e) => { 
+                        e.preventDefault(); 
+                        e.stopPropagation(); 
+                        setShowMenu(false); 
+                        handleProfilePinToggleLocal(e); 
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer font-semibold"
+                    >
+                      <Pin size={12} className={isCurrentlyPinned ? "text-emerald-500 fill-emerald-500" : ""} />
+                      {isCurrentlyPinned ? "Unpin Post From Profile" : "Pin Post To Profile"}
+                    </button>
+                  )}
+
+                  {/* Bookmark Toggle option */}
+                  {onBookmarkToggle && (
+                    <button
+                      onClick={(e) => { 
+                        e.preventDefault(); 
+                        e.stopPropagation(); 
+                        setShowMenu(false); 
+                        onBookmarkToggle(thread); 
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Bookmark size={12} className={isBookmarked ? "text-amber-500 fill-amber-500" : ""} />
+                      {isBookmarked ? "Remove Bookmark" : "Save Discussion"}
+                    </button>
+                  )}
+
+                  {/* Delete option (Admin only) */}
+                  {isAdmin && onDelete && (
+                    <button
+                      onClick={(e) => { 
+                        e.preventDefault(); 
+                        e.stopPropagation(); 
+                        setShowMenu(false); 
+                        setIsConfirmOpen(true); 
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-red-400 text-red-500/80 border-t border-zinc-900 flex items-center gap-2 transition-colors cursor-pointer font-semibold"
+                    >
+                      Delete Discussion
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
           {/* User avatar Column */}
           <Link 
             to={`/profile/${username}`}
@@ -102,7 +274,7 @@ export function ThreadCard({
             </div>
 
             {/* Title */}
-            <h3 className="font-heading font-extrabold text-base tracking-tight text-zinc-100 group-hover/card:text-rose-400 transition-colors uppercase leading-snug line-clamp-2">
+            <h3 className="font-heading font-extrabold text-base tracking-tight text-zinc-100 group-hover/card:text-rose-400 transition-colors uppercase leading-snug line-clamp-2 pr-12">
               {thread.title}
             </h3>
 
@@ -175,31 +347,6 @@ export function ThreadCard({
                   <Eye size={13} />
                   <span>{thread.viewCount ?? 0}</span>
                 </div>
-
-                {/* Bookmark save */}
-                {onBookmarkToggle && (
-                  <button 
-                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); onBookmarkToggle(thread); }}
-                    className={`p-1 rounded-lg border transition-colors cursor-pointer active:scale-[0.8]
-                      ${isBookmarked 
-                        ? "text-amber-500 border-amber-500/25 bg-amber-500/10" 
-                        : "border-transparent hover:text-zinc-300 hover:bg-zinc-800"}`}
-                    title={isBookmarked ? "Remove Bookmark" : "Save Discussion"}
-                  >
-                    <Bookmark size={13} className={isBookmarked ? "fill-amber-500" : ""} />
-                  </button>
-                )}
-
-                {/* Admin Soft-Delete */}
-                {isAdmin && onDelete && (
-                  <button
-                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsConfirmOpen(true); }}
-                    className="p-1 rounded-lg hover:text-red-400 hover:bg-red-500/10 transition-colors text-red-500/60 font-semibold text-xs border border-transparent cursor-pointer"
-                    title="Admin Delete Thread"
-                  >
-                    delete
-                  </button>
-                )}
               </div>
             </div>
           </div>

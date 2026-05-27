@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect } from "react";
 import { toggleVoteReply } from "@/services/forum/replyService";
 import { useToast } from "@/context/ToastContext";
 import { databases } from "@/lib/appwrite";
+import { computeKarmaDelta, updateKarmaForVote } from "@/services/user/karmaService";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const REPLIES_COL = import.meta.env.VITE_APPWRITE_COLLECTION_FORUM_REPLIES || "forum_replies";
@@ -22,7 +23,8 @@ export function useVote(
   initialVote = null,
   initialVoteDocId = null,
   onVoteChange = null,
-  currentUserId = null
+  currentUserId = null,
+  authorId = null,  // content author — for karma (optional, fire-and-forget)
 ) {
   const [vote, setVote] = useState(initialVote); // "up", "down", or null
   const [upvotes, setUpvotes] = useState(initialUpvotes);
@@ -80,6 +82,12 @@ export function useVote(
         
         setVote(res.voted);
         setUpvotes(res.score);
+
+        // Karma — fire-and-forget, never blocks the UI
+        const karmaDelta = computeKarmaDelta(prevVote, res.voted);
+        if (authorId && authorId !== currentUserId && karmaDelta !== 0) {
+          updateKarmaForVote(authorId, karmaDelta);
+        }
         
         if (onVoteChange) {
           onVoteChange(replyId, res.voted, res.voted ? "new-doc" : null);
@@ -103,7 +111,7 @@ export function useVote(
         setLoading(false);
       }
     },
-    [vote, upvotes, replyId, currentUserId, loading, onVoteChange, showError]
+    [vote, upvotes, replyId, currentUserId, authorId, loading, onVoteChange, showError]
   );
 
   return {

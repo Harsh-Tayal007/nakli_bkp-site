@@ -3,6 +3,7 @@ import { toggleVoteThread } from "@/services/forum/threadService";
 import { databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { useToast } from "@/context/ToastContext";
+import { computeKarmaDelta, updateKarmaForVote } from "@/services/user/karmaService";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const THREADS_COL = import.meta.env.VITE_APPWRITE_COLLECTION_FORUM_THREADS || "forum_threads";
@@ -15,7 +16,7 @@ const THREAD_VOTES_COL = "forum_thread_votes";
  * @param {number} [initialScore]
  * @returns {object}
  */
-export function useThreadVotes(threadId, userId = null, initialScore = 0) {
+export function useThreadVotes(threadId, userId = null, initialScore = 0, authorId = null) {
   const [score, setScore] = useState(initialScore);
   const [vote, setVote] = useState(null); // "up", "down", or null
   const [loading, setLoading] = useState(true);
@@ -97,6 +98,12 @@ export function useThreadVotes(threadId, userId = null, initialScore = 0) {
       const res = await toggleVoteThread(threadId, userId, voteType);
       setVote(res.voted);
       setScore(res.score);
+
+      // Karma — fire-and-forget, never blocks the UI
+      const karmaDelta = computeKarmaDelta(originalVote, res.voted);
+      if (authorId && authorId !== userId && karmaDelta !== 0) {
+        updateKarmaForVote(authorId, karmaDelta);
+      }
     } catch (err) {
       console.error("[useThreadVotes] Vote transaction failed, rolling back:", err);
       showError("Connection error. Vote could not be logged.");
@@ -113,7 +120,7 @@ export function useThreadVotes(threadId, userId = null, initialScore = 0) {
         console.error("[useThreadVotes] Recovery count query failed:", fErr);
       }
     }
-  }, [threadId, userId, vote, score, showError]);
+  }, [threadId, userId, authorId, vote, score, showError]);
 
   return {
     score,

@@ -8,7 +8,8 @@ import { motion, AnimatePresence, useMotionValue, useTransform, animate } from "
 import {
   Loader2, Send, Sparkles, AlertCircle, ImageIcon,
   Search, X, Trash2, CornerUpLeft, MessageSquare, Camera,
-  Download, ZoomIn, ChevronLeft, Eye, Edit3, Smile, MoreHorizontal
+  Download, ZoomIn, ChevronLeft, Eye, Edit3, Smile, MoreHorizontal,
+  ArrowDown
 } from "lucide-react";
 
 const DB = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
@@ -920,6 +921,8 @@ export function Chatroom() {
   const [messages, setMessages] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [messageText, setMessageText] = useState("");
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [newMessagesCount, setNewMessagesCount] = useState(0);
 
   // Mention States
   const [mentionSearch, setMentionSearch] = useState("");
@@ -1092,7 +1095,26 @@ export function Chatroom() {
     if (el.scrollTop <= 40 && hasMore && !loadingMore && !loadingHistory && messages.length > 0) {
       loadOlderMessages();
     }
+
+    const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const isScrolledUp = distanceToBottom > 300;
+    setShowScrollBottom(isScrolledUp);
+
+    if (distanceToBottom < 50) {
+      setNewMessagesCount(0);
+    }
   }, [cancelGlobalHold, hasMore, loadingMore, loadingHistory, messages, loadOlderMessages]);
+
+  const scrollToBottom = useCallback(() => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTo({
+        top: scrollContainerRef.current.scrollHeight,
+        behavior: "smooth"
+      });
+      setShowScrollBottom(false);
+      setNewMessagesCount(0);
+    }
+  }, []);
 
   /* ── Fetch history ── */
   useEffect(() => {
@@ -1211,8 +1233,14 @@ export function Chatroom() {
           setTimeout(() => {
             if (!scrollContainerRef.current) return;
             const el = scrollContainerRef.current;
-            if (el.scrollHeight - el.scrollTop - el.clientHeight < 140)
+            const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+            if (isNearBottom) {
               el.scrollTop = el.scrollHeight;
+            } else {
+              if (payload.user_id !== user?.$id) {
+                setNewMessagesCount(c => c + 1);
+              }
+            }
           }, 80);
         } else if (events.some(e => e.endsWith(".delete"))) {
           setMessages(prev => prev.filter(m => m.$id !== payload.$id));
@@ -1717,7 +1745,7 @@ export function Chatroom() {
 
       {/* ── Root container ── */}
       <div
-        className="chatroom-root container mx-auto px-0 md:px-0 max-w-3xl md:my-4 bg-[#0d0d0e] md:rounded-2xl md:border md:border-white/[0.05] overflow-hidden"
+        className="chatroom-root relative container mx-auto px-0 md:px-0 max-w-3xl md:my-4 bg-[#0d0d0e] md:rounded-2xl md:border md:border-white/[0.05] overflow-hidden"
         /* clicking backdrop in drag mode exits it */
         onClick={() => { if (isDragMode) setDraggedMsgId(null); }}
       >
@@ -1857,6 +1885,40 @@ export function Chatroom() {
 
           <div ref={messagesEndRef} />
         </div>
+
+        {/* Floating Scroll to Bottom Arrow Button */}
+        <AnimatePresence>
+          {showScrollBottom && (
+            <div
+              className={`absolute left-1/2 -translate-x-1/2 ${
+                showGiphy
+                  ? "bottom-[300px]"
+                  : pendingImageUrl
+                  ? "bottom-[176px]"
+                  : replyingTo || editingMessage
+                  ? "bottom-[120px]"
+                  : "bottom-[76px]"
+              } z-30`}
+            >
+              <motion.button
+                initial={{ opacity: 0, scale: 0.8, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.8, y: 10 }}
+                transition={{ duration: 0.2 }}
+                onClick={scrollToBottom}
+                className="flex items-center justify-center w-10 h-10 rounded-full bg-[#1c1c1e]/90 border border-white/[0.08] backdrop-blur-md text-white hover:text-primary hover:border-primary/30 shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-all active:scale-95"
+                title="Scroll to bottom"
+              >
+                <ArrowDown className="h-5 w-5" />
+                {newMessagesCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 px-1 items-center justify-center rounded-full bg-primary text-[10px] font-extrabold text-primary-foreground animate-pulse shadow-[0_0_12px_rgba(220,38,38,0.5)]">
+                    {newMessagesCount}
+                  </span>
+                )}
+              </motion.button>
+            </div>
+          )}
+        </AnimatePresence>
 
         {/* ── Input bar ── */}
         <div className="chat-input-bar border-t border-white/[0.06] bg-[#0d0d0e]/95 backdrop-blur-xl px-3 py-2.5 space-y-2 relative">

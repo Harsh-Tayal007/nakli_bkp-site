@@ -7,6 +7,7 @@ import {
   Upload, Award, Clock, X, User, FileText
 } from "lucide-react";
 import { Permission, Role, Query } from "appwrite";
+import { CoverCropModal } from "@/components/profile/CoverCropModal";
 
 /* ─────────────────────────────────────────
    Google Fonts: Barlow Condensed (display) + DM Sans (body)
@@ -410,6 +411,7 @@ export function ProfileSettings() {
   const [username, setUsername] = useState("");
   const [bio, setBio] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
+  const [coverUrl, setCoverUrl] = useState("");
   const [instagram, setInstagram] = useState("");
   const [twitter, setTwitter] = useState("");
   const [discord, setDiscord] = useState("");
@@ -419,6 +421,22 @@ export function ProfileSettings() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState({ type: "", text: "" });
+
+  const scrollToTop = () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    const container = document.querySelector("main") || 
+                      document.querySelector(".dashboard-content") || 
+                      document.querySelector(".main-content") || 
+                      document.documentElement || 
+                      document.body;
+    if (container) {
+      container.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const [showCoverCropModal, setShowCoverCropModal] = useState(false);
+  const [coverCropImageSrc, setCoverCropImageSrc] = useState("");
+  const [coverCropFileType, setCoverCropFileType] = useState("image/jpeg");
 
   const [showName, setShowName] = useState("");
   const [proofUrl, setProofUrl] = useState("");
@@ -459,6 +477,7 @@ export function ProfileSettings() {
         setUsername(doc.username || "");
         setBio(doc.bio || "");
         setAvatarUrl(doc.avatar_url || "");
+        setCoverUrl(doc.cover_url || "");
         setInstagram(doc.instagram_link || "");
         setTwitter(doc.twitter_link || "");
         setDiscord(doc.discord_link || "");
@@ -470,10 +489,10 @@ export function ProfileSettings() {
             const listAll = await databases.listDocuments(DATABASE_ID, COLLECTION_ID, [Query.limit(1)]);
             const newDoc = await databases.createDocument(
               DATABASE_ID, COLLECTION_ID, user.$id,
-              { user_id: user.$id, username: defaultUsername, bio: "", avatar_url: "", role: listAll.total === 0 ? "super_admin" : "user", join_date: new Date().toISOString(), instagram_link: "", twitter_link: "", discord_link: "", reddit_link: "" },
+              { user_id: user.$id, username: defaultUsername, bio: "", avatar_url: "", cover_url: "", role: listAll.total === 0 ? "super_admin" : "user", join_date: new Date().toISOString(), instagram_link: "", twitter_link: "", discord_link: "", reddit_link: "" },
               [Permission.read(Role.any()), Permission.update(Role.user(user.$id)), Permission.delete(Role.user(user.$id))]
             );
-            setProfile(newDoc); setGlobalProfile(newDoc); setUsername(defaultUsername);
+            setProfile(newDoc); setGlobalProfile(newDoc); setUsername(defaultUsername); setCoverUrl("");
           } catch { setMessage({ type: "error", text: "Failed to initialize profile." }); }
         } else {
           setMessage({ type: "error", text: error.message || "Failed to load profile." });
@@ -569,6 +588,66 @@ export function ProfileSettings() {
     } finally { setCroppingAndUploading(false); setUploading(false); }
   };
 
+  const handleCoverUploadTrigger = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setCoverCropFileType(file.type || "image/jpeg");
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCoverCropImageSrc(reader.result);
+      setShowCoverCropModal(true);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCoverCropConfirm = async (secureUrl) => {
+    try {
+      setUploading(true);
+      const oldUrl = coverUrl;
+      await databases.updateDocument(DATABASE_ID, COLLECTION_ID, user.$id, { cover_url: secureUrl });
+      setCoverUrl(secureUrl);
+      const updatedDoc = { ...profile, cover_url: secureUrl };
+      setProfile(updatedDoc);
+      setGlobalProfile(updatedDoc);
+      setMessage({ type: "success", text: "Cover banner updated successfully." });
+      setShowCoverCropModal(false);
+      scrollToTop();
+      if (oldUrl) {
+        const pid = getPublicIdFromUrl(oldUrl);
+        if (pid) deleteFromCloudinary(pid);
+      }
+    } catch (err) {
+      setMessage({ type: "error", text: err.message || "Failed to save cover photo." });
+      scrollToTop();
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleRemoveCover = async () => {
+    if (!confirm("Are you sure you want to remove your cover photo?")) return;
+    try {
+      setUploading(true);
+      const oldUrl = coverUrl;
+      await databases.updateDocument(DATABASE_ID, COLLECTION_ID, user.$id, { cover_url: "" });
+      setCoverUrl("");
+      const updatedDoc = { ...profile, cover_url: "" };
+      setProfile(updatedDoc);
+      setGlobalProfile(updatedDoc);
+      setMessage({ type: "success", text: "Cover banner removed." });
+      scrollToTop();
+      if (oldUrl) {
+        const pid = getPublicIdFromUrl(oldUrl);
+        if (pid) deleteFromCloudinary(pid);
+      }
+    } catch (err) {
+      setMessage({ type: "error", text: "Failed to remove cover banner." });
+      scrollToTop();
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const handleProofUpload = async (e) => {
     const file = e.target.files[0]; if (!file) return;
     const workerUrl = import.meta.env.VITE_WORKER_UPLOAD_URL; if (!workerUrl) return;
@@ -590,10 +669,10 @@ export function ProfileSettings() {
     try {
       const clean = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
       const oldUsername = profile.username;
-      const updatedDoc = { ...profile, username: clean, bio: bio.trim(), avatar_url: avatarUrl, instagram_link: instagram.trim(), twitter_link: twitter.trim(), discord_link: discord.trim(), reddit_link: reddit.trim() };
+      const updatedDoc = { ...profile, username: clean, bio: bio.trim(), avatar_url: avatarUrl, cover_url: coverUrl, instagram_link: instagram.trim(), twitter_link: twitter.trim(), discord_link: discord.trim(), reddit_link: reddit.trim() };
       
       // 1. Update primary user profile document
-      await databases.updateDocument(DATABASE_ID, COLLECTION_ID, user.$id, { username: clean, bio: updatedDoc.bio, avatar_url: updatedDoc.avatar_url, instagram_link: updatedDoc.instagram_link, twitter_link: updatedDoc.twitter_link, discord_link: updatedDoc.discord_link, reddit_link: updatedDoc.reddit_link });
+      await databases.updateDocument(DATABASE_ID, COLLECTION_ID, user.$id, { username: clean, bio: updatedDoc.bio, avatar_url: updatedDoc.avatar_url, cover_url: updatedDoc.cover_url, instagram_link: updatedDoc.instagram_link, twitter_link: updatedDoc.twitter_link, discord_link: updatedDoc.discord_link, reddit_link: updatedDoc.reddit_link });
 
       // 2. If the username changed, propagate to low-frequency public tables to avoid anomalies
       if (clean !== oldUsername) {
@@ -639,8 +718,10 @@ export function ProfileSettings() {
 
       setProfile(updatedDoc); setGlobalProfile(updatedDoc);
       setMessage({ type: "success", text: "Profile saved successfully!" });
+      scrollToTop();
     } catch (err) {
       setMessage({ type: "error", text: err.message?.includes("unique") ? "Username is already taken." : err.message || "Save failed." });
+      scrollToTop();
     } finally { setSaving(false); }
   };
 
@@ -687,6 +768,38 @@ export function ProfileSettings() {
       {/* ─── Content ─── */}
       <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "20px 16px 0" }}>
         <Alert type={message.type} text={message.text} />
+
+        {/* Cover Photo */}
+        <SectionCard icon={Camera} title="Profile Cover Banner" subtitle="Click the upload button to change your banner image (3:1 aspect ratio)">
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {coverUrl ? (
+              <div style={{ position: "relative", width: "100%", height: 120, borderRadius: "var(--radius-sm)", overflow: "hidden", border: "1px solid var(--border)" }}>
+                <img src={coverUrl} alt="Cover Banner" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                <button
+                  type="button"
+                  onClick={handleRemoveCover}
+                  style={{ position: "absolute", top: 8, right: 8, background: "rgba(0,0,0,0.7)", border: "none", borderRadius: "50%", width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+                >
+                  <X size={13} color="#fff" />
+                </button>
+              </div>
+            ) : (
+              <div style={{ width: "100%", height: 120, background: "var(--surface2)", borderRadius: "var(--radius-sm)", border: "1px dashed var(--border)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+                <Camera size={24} color="var(--text-dim)" style={{ marginBottom: 6 }} />
+                <span style={{ fontSize: 12, color: "var(--text-muted)", fontFamily: "var(--font-body)" }}>No cover banner uploaded yet</span>
+              </div>
+            )}
+            <div>
+              <label className="ps-btn ps-btn-ghost" style={{ cursor: "pointer", display: "inline-flex" }}>
+                <Upload size={14} /> Upload Cover Banner
+                <input type="file" style={{ display: "none" }} accept="image/*" onChange={handleCoverUploadTrigger} disabled={uploading} />
+              </label>
+              <span style={{ fontSize: 13, color: "var(--text-muted)", marginLeft: 12, fontFamily: "var(--font-body)" }}>
+                Supports JPG, PNG, WEBP. Cropped to 3:1 ratio.
+              </span>
+            </div>
+          </div>
+        </SectionCard>
 
         {/* Avatar */}
         <SectionCard icon={User} title="Profile Avatar" subtitle="Click the avatar to change your photo">
@@ -895,6 +1008,15 @@ export function ProfileSettings() {
         </div>,
         document.body
       )}
+
+      {/* ─── COVER CROP MODAL ─── */}
+      <CoverCropModal
+        isOpen={showCoverCropModal}
+        imageSrc={coverCropImageSrc}
+        fileType={coverCropFileType}
+        onClose={() => setShowCoverCropModal(false)}
+        onConfirm={handleCoverCropConfirm}
+      />
     </div>
   );
 }
