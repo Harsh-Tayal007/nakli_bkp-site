@@ -38,11 +38,11 @@ function LinkModal({ onInsert, onClose, initialText }) {
         <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
           <div>
             <label style={{ fontSize:11, color:"#71717a", display:"block", marginBottom:4 }} className="font-mono uppercase tracking-wider">Text</label>
-            <input autoFocus value={text} onChange={e => setText(e.target.value)} placeholder="Link text (optional)" className="gal-input" />
+            <input autoFocus value={text} onChange={e => setText(e.target.value)} placeholder="Link text (optional)" className="gal-input" autoComplete="off" data-form-type="other" />
           </div>
           <div>
             <label style={{ fontSize:11, color:"#71717a", display:"block", marginBottom:4 }} className="font-mono uppercase tracking-wider">URL <span style={{ color:"#ef4444" }}>*</span></label>
-            <input value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === "Enter" && handleSave()} placeholder="https://..." className="gal-input" />
+            <input value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === "Enter" && handleSave()} placeholder="https://..." className="gal-input" autoComplete="off" inputMode="url" data-form-type="other" />
           </div>
         </div>
         <div style={{ display:"flex", gap:8, justifyContent:"flex-end", marginTop:16 }}>

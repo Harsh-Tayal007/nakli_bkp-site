@@ -1,13 +1,14 @@
-import { lazy, Suspense, useState, useEffect } from "react";
+import { lazy, Suspense, useState, useEffect, useCallback } from "react";
 import { BrowserRouter, Routes, Route, Navigate, Link, Outlet } from "react-router-dom";
 import { PageSpinner } from "@/components/ui/PageSpinner";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Button } from "@/components/ui/button";
 import { useStreak } from "@/hooks/useStreak";
-import { 
-  RefreshCw, Loader2, ShieldAlert, Flame, Trophy, Award, 
-  History, PlayCircle, Sparkles, Calendar, MessageSquare, Image, Check, Bookmark
+import {
+  RefreshCw, Loader2, ShieldAlert, Flame, Trophy, Award,
+  History, PlayCircle, Sparkles, Calendar, MessageSquare, Image, Check, Bookmark, ChevronRight, ArrowLeft, X
 } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/context/ToastContext";
 import { client, databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
@@ -104,11 +105,11 @@ function AdminDashboardHome() {
     try {
       const endpoint = import.meta.env.VITE_WORKER_CHAT_CLEANUP_URL || "https://bantai-chat-cleanup.srking-9211.workers.dev";
       const res = await fetch(endpoint, { method: "POST" });
-      
+
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
-      
+
       const message = await res.text();
       showSuccess(message || "Chatroom and typing database successfully cleaned!");
     } catch (err) {
@@ -271,12 +272,12 @@ function AdminDashboardHome() {
             color: "#E8B84B",
             flexShrink: 0
           }}>
-            <RefreshCw 
-              style={{ 
-                height: "20px", 
+            <RefreshCw
+              style={{
+                height: "20px",
                 width: "20px",
-                animation: isRunning ? "spin 1.5s linear infinite" : "none" 
-              }} 
+                animation: isRunning ? "spin 1.5s linear infinite" : "none"
+              }}
             />
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
@@ -312,8 +313,8 @@ function AdminDashboardHome() {
         </p>
 
         <div style={{ paddingTop: "4px" }}>
-          <button 
-            onClick={handleManualCleanup} 
+          <button
+            onClick={handleManualCleanup}
             disabled={isRunning}
             onMouseEnter={() => setIsBtnHovered(true)}
             onMouseLeave={() => setIsBtnHovered(false)}
@@ -355,382 +356,581 @@ function AdminDashboardHome() {
 
 
 /* User Dashboard Home (Redesigned BKP Command Center) */
-function UserDashboardHome() {
-  const { user, profile } = useAuthStore();
-  const isProfileSetup = profile && profile.username && profile.bio && profile.avatar_url;
 
+const RANKS = [
+  { label: "Nakli", minXp: 0 },
+  { label: "BKP Member", minXp: 100 },
+  { label: "Macha", minXp: 500 },
+  { label: "Bantai", minXp: 2000 },
+  { label: "Legend", minXp: 5000 },
+];
+
+const RANK_COLOR = { Legend: "#ef4444", Bantai: "#f59e0b" };
+
+/* ── tiny helpers ───────────────────────────────────────────── */
+function fmtDate(ts) {
+  return new Date(ts).toLocaleDateString(undefined, {
+    month: "short", day: "numeric",
+    hour: "2-digit", minute: "2-digit",
+  });
+}
+
+/* ══════════════════════════════════════════════════════════════
+   XP DRAWER  (desktop: slide-over from right | mobile: full screen)
+═══════════════════════════════════════════════════════════════ */
+function XpDrawer({ open, onClose, userId }) {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(true);
+  const PER_PAGE = 20;
+
+  const load = useCallback(async (reset = false) => {
+    if (!userId) return;
+    setLoading(true);
+    try {
+      const offset = reset ? 0 : page * PER_PAGE;
+      const res = await databases.listDocuments(DATABASE_ID, "xp_history", [
+        Query.equal("user_id", userId),
+        Query.orderDesc("timestamp"),
+        Query.limit(PER_PAGE),
+        Query.offset(offset),
+      ]);
+      const docs = res.documents;
+      setItems(prev => reset ? docs : [...prev, ...docs]);
+      setHasMore(docs.length === PER_PAGE);
+      if (!reset) setPage(p => p + 1);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  }, [userId, page]);
+
+  useEffect(() => {
+    if (open) { setPage(0); load(true); }
+  }, [open, userId]);
+
+  /* lock body scroll while open */
+  useEffect(() => {
+    if (open) document.body.style.overflow = "hidden";
+    else document.body.style.overflow = "";
+    return () => { document.body.style.overflow = ""; };
+  }, [open]);
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          {/* Backdrop */}
+          <motion.div
+            key="xp-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={onClose}
+            className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm"
+          />
+
+          {/* Panel — full-screen on mobile, right drawer on desktop */}
+          <motion.div
+            key="xp-panel"
+            initial={{ x: "100%" }}
+            animate={{ x: 0 }}
+            exit={{ x: "100%" }}
+            transition={{ type: "spring", stiffness: 340, damping: 36 }}
+            className="
+              fixed inset-y-0 right-0 z-[80]
+              w-full sm:w-[420px]
+              flex flex-col
+              bg-[#111113] border-l border-white/8
+              shadow-2xl
+            "
+          >
+            {/* Header */}
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/8 shrink-0">
+              {/* Mobile: back arrow; Desktop: X */}
+              <button
+                onClick={onClose}
+                className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/8 transition-colors sm:hidden"
+                aria-label="Go back"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+              <button
+                onClick={onClose}
+                className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/8 transition-colors hidden sm:flex"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+
+              <div className="flex-1">
+                <h2 className="font-heading font-black text-base text-white leading-none">XP History</h2>
+                <p className="text-[10px] text-white/35 font-mono mt-0.5 uppercase tracking-wider">Transaction Ledger</p>
+              </div>
+            </div>
+
+            {/* List */}
+            <div className="flex-1 overflow-y-auto overscroll-contain">
+              {items.length === 0 && !loading ? (
+                <div className="flex flex-col items-center justify-center h-full gap-3 p-8 text-center">
+                  <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center">
+                    <History className="h-5 w-5 text-white/25" />
+                  </div>
+                  <p className="text-xs text-white/35 leading-relaxed max-w-[220px]">
+                    No XP history yet. Complete quizzes or log in daily to start earning.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-white/5">
+                  {items.map((item, i) => (
+                    <motion.div
+                      key={item.$id}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: i < 10 ? i * 0.03 : 0 }}
+                      className="flex items-center gap-3.5 px-5 py-3.5 hover:bg-white/[0.02] transition-colors"
+                    >
+                      <div className="w-8 h-8 rounded-xl bg-white/5 flex items-center justify-center shrink-0 text-white/40">
+                        {item.reason.toLowerCase().includes("quiz")
+                          ? <Trophy className="h-3.5 w-3.5" />
+                          : <Calendar className="h-3.5 w-3.5" />
+                        }
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-white/85 truncate">{item.reason}</p>
+                        <p className="text-[10px] text-white/30 font-mono">{fmtDate(item.timestamp)}</p>
+                      </div>
+                      <span className="text-xs font-black font-mono text-[#E8B84B] shrink-0">
+                        +{item.amount}
+                      </span>
+                    </motion.div>
+                  ))}
+
+                  {/* Load more */}
+                  {hasMore && (
+                    <div className="px-5 py-4">
+                      <button
+                        onClick={() => load(false)}
+                        disabled={loading}
+                        className="w-full py-2.5 text-xs font-semibold text-white/40 hover:text-white/70 hover:bg-white/5 rounded-xl border border-white/8 transition-colors disabled:opacity-40"
+                      >
+                        {loading ? <Loader2 className="h-4 w-4 animate-spin mx-auto" /> : "Load more"}
+                      </button>
+                    </div>
+                  )}
+
+                  {loading && items.length === 0 && (
+                    <div className="py-12 flex justify-center">
+                      <Loader2 className="h-5 w-5 animate-spin text-[#E8B84B]" />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════
+   STAT PILL
+   Mobile  : full-width horizontal row (icon | label + value)
+   Desktop : compact card (icon on left, text stacked)
+═══════════════════════════════════════════════════════════════ */
+function StatPill({ icon: Icon, iconBg, iconColor, label, value, valueColor, valueStyle }) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3.5 bg-white/[0.025] border border-white/8 rounded-2xl hover:border-white/12 transition-colors">
+      <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${iconBg}`}>
+        <Icon style={{ width: 16, height: 16 }} className={iconColor} />
+      </div>
+      <div className="flex-1 min-w-0 flex items-center justify-between gap-2 sm:block">
+        <p className="text-[9px] font-mono uppercase tracking-widest text-white/35 whitespace-nowrap">{label}</p>
+        <p
+          className={`text-sm font-black font-heading leading-tight sm:mt-0 ${valueColor ?? "text-white"}`}
+          style={valueStyle}
+        >
+          {value}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════
+   MAIN COMPONENT
+═══════════════════════════════════════════════════════════════ */
+export function UserDashboardHome() {
+  const { user, profile } = useAuthStore();
+
+  /* XP drawer state */
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  /* Dashboard data */
   const [featuredQuiz, setFeaturedQuiz] = useState(null);
   const [hasCompletedFeatured, setHasCompletedFeatured] = useState(false);
-  const [xpHistory, setXpHistory] = useState([]);
+  const [xpPreview, setXpPreview] = useState([]);   // last 3 only
   const [loadingDash, setLoadingDash] = useState(true);
 
   const { bookmarks, loading: loadingBookmarks, toggle: handleBookmarkToggle } = useBookmarks(user?.$id);
 
-  const fetchFeaturedAndHistory = async (showLoading = false) => {
+  /* ── data fetch ── */
+  const fetchDash = useCallback(async (showLoading = false) => {
     if (!user) return;
     if (showLoading) setLoadingDash(true);
     try {
-      // 1. Fetch quizzes and daily questions to check for active featured event
+      /* Featured quiz / daily question */
       const quizzesRes = await databases.listDocuments(DATABASE_ID, QUIZ_COLL, [
-        Query.equal("is_active", true)
+        Query.equal("is_active", true),
       ]);
-      
-      let activeFeatured = quizzesRes.documents.find(q => !q.archived_at && q.is_featured && isQuizActive(q));
-      
-      if (!activeFeatured) {
+      let active = quizzesRes.documents.find(q => !q.archived_at && q.is_featured && isQuizActive(q));
+
+      if (!active) {
         try {
-          const dailyQsRes = await databases.listDocuments(DATABASE_ID, DAILY_Q_COLL, [
-            Query.equal("is_active", true)
+          const dqRes = await databases.listDocuments(DATABASE_ID, DAILY_Q_COLL, [
+            Query.equal("is_active", true),
           ]);
-          activeFeatured = dailyQsRes.documents.find(dq => !dq.archived_at && dq.is_featured && isQuizActive(dq));
-        } catch (dqErr) {
-          console.error("Dashboard daily questions load error:", dqErr);
-        }
+          active = dqRes.documents.find(d => !d.archived_at && d.is_featured && isQuizActive(d));
+        } catch { }
       }
-      
-      setFeaturedQuiz(activeFeatured || null);
-      
-      if (activeFeatured) {
-        const resultCheck = await databases.listDocuments(DATABASE_ID, RESULTS_COLL, [
+
+      setFeaturedQuiz(active || null);
+
+      if (active) {
+        const r = await databases.listDocuments(DATABASE_ID, RESULTS_COLL, [
           Query.equal("user_id", user.$id),
-          Query.equal("quiz_id", activeFeatured.$id)
+          Query.equal("quiz_id", active.$id),
         ]);
-        setHasCompletedFeatured(resultCheck.documents.length > 0);
+        setHasCompletedFeatured(r.documents.length > 0);
       } else {
         setHasCompletedFeatured(false);
       }
-      
-      // 2. Fetch XP History (last 8 events)
-      const historyRes = await databases.listDocuments(DATABASE_ID, "xp_history", [
+
+      /* XP preview — last 3 */
+      const hist = await databases.listDocuments(DATABASE_ID, "xp_history", [
         Query.equal("user_id", user.$id),
         Query.orderDesc("timestamp"),
-        Query.limit(8)
+        Query.limit(3),
       ]);
-      setXpHistory(historyRes.documents);
-    } catch (err) {
-      console.error("Dashboard overview load error:", err);
+      setXpPreview(hist.documents);
+    } catch (e) {
+      console.error("Dashboard load error:", e);
     } finally {
       if (showLoading) setLoadingDash(false);
     }
-  };
+  }, [user]);
 
   useEffect(() => {
     if (!user) return;
-    fetchFeaturedAndHistory(true);
+    fetchDash(true);
 
     const channels = [
       `databases.${DATABASE_ID}.collections.${QUIZ_COLL}.documents`,
       `databases.${DATABASE_ID}.collections.${DAILY_Q_COLL}.documents`,
       `databases.${DATABASE_ID}.collections.${RESULTS_COLL}.documents`,
-      `databases.${DATABASE_ID}.collections.xp_history.documents`
+      `databases.${DATABASE_ID}.collections.xp_history.documents`,
     ];
-
-    const unsubscribe = client.subscribe(channels, (response) => {
-      fetchFeaturedAndHistory(false);
-    });
-
-    return () => {
-      unsubscribe();
-    };
+    const unsub = client.subscribe(channels, () => fetchDash(false));
+    return () => unsub();
   }, [user]);
 
-  // Next level milestones
+  /* ── rank math ── */
   const userXP = profile?.xp || 0;
   const currentRank = getRank(userXP);
-  const RANKS = [
-    { label: "Nakli", minXp: 0 },
-    { label: "BKP Member", minXp: 100 },
-    { label: "Macha", minXp: 500 },
-    { label: "Bantai", minXp: 2000 },
-    { label: "Legend", minXp: 5000 },
-  ];
   let nextRank = null;
-  for (const r of RANKS) {
-    if (r.minXp > userXP) {
-      nextRank = r;
-      break;
-    }
-  }
-  
-  const currentProgress = nextRank 
+  for (const r of RANKS) { if (r.minXp > userXP) { nextRank = r; break; } }
+  const progress = nextRank
     ? Math.min(100, Math.round(((userXP - currentRank.minXp) / (nextRank.minXp - currentRank.minXp)) * 100))
     : 100;
-
   const xpRemaining = nextRank ? nextRank.minXp - userXP : 0;
 
+  /* ─────────────────────────────────────────────────────────── */
   return (
-    <div className="space-y-6 max-w-4xl">
-      {/* ── Welcome Banner ── */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-[#18181b] via-[#121214] to-[#0c0c0e] border border-white/5 p-6 md:p-8 rounded-3xl space-y-4 shadow-xl">
-        <div className="absolute inset-0 bg-radial-gradient from-primary/10 via-transparent to-transparent pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary animate-pulse" />
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[#E8B84B]">verified organic profile</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-heading font-black tracking-tight text-white leading-tight">
-              Welcome back, <span className="text-[#E8B84B]">{profile?.username || user?.name || "BKP Member"}</span>!
-            </h1>
-            <p className="text-muted-foreground text-sm max-w-md leading-relaxed">
-              This is your private street network headquarters. Complete daily featured quizzes and build your score credentials.
-            </p>
-          </div>
+    <>
+      <XpDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        userId={user?.$id}
+      />
 
-          {/* Level progress bar badge */}
-          <div className="bg-white/[0.02] border border-white/5 p-5 rounded-2xl md:w-80 space-y-3">
-            <div className="flex justify-between items-center text-xs">
-              <span className="font-semibold text-white/50 uppercase tracking-wider text-[10px]">Rank Progress</span>
-              <span className="font-mono font-medium text-white/80">{userXP.toLocaleString()} / {nextRank ? nextRank.minXp.toLocaleString() : "MAX"} XP</span>
-            </div>
-            <div className="h-2 bg-white/5 rounded-full overflow-hidden">
-              <div className="h-full bg-[#E8B84B] rounded-full transition-all duration-500 ease-out" style={{ width: `${currentProgress}%` }} />
-            </div>
-            <div className="flex justify-between items-center text-[10px] font-mono text-muted-foreground">
-              <span className="text-[#E8B84B] font-bold">{currentRank.label}</span>
-              {nextRank ? <span>{xpRemaining.toLocaleString()} XP until {nextRank.label}</span> : <span>Max level reached</span>}
-            </div>
-          </div>
-        </div>
-      </div>
+      <div className="space-y-5 max-w-3xl pb-10">
 
-      {/* ── Column Grid Stats Overview ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {/* Streak card */}
-        <div className="flex items-center gap-4 p-4 sm:p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
-          <div className="w-12 h-12 rounded-xl bg-orange-500/10 text-orange-500 flex items-center justify-center flex-shrink-0">
-            <Flame className="h-6 w-6 animate-pulse" />
-          </div>
-          <div>
-            <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground block">Active streak</span>
-            <span className="font-heading text-lg font-black text-white">
-              {profile?.streak_days ? `${profile.streak_days} Day Streak` : "0 Days Active"}
-            </span>
-          </div>
-        </div>
+        {/* ══ 1. HERO BANNER ══════════════════════════════════════ */}
+        <div className="relative overflow-hidden rounded-2xl bg-[#111113] border border-white/8 p-6 md:p-7">
+          {/* subtle radial glow */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -top-16 -right-16 w-72 h-72 rounded-full opacity-20"
+            style={{ background: "radial-gradient(circle, #E8B84B 0%, transparent 70%)" }}
+          />
 
-        {/* Badge rank card */}
-        <div className="flex items-center gap-4 p-4 sm:p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
-          <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
-            <Award className="h-6 w-6" />
-          </div>
-          <div>
-            <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground block">Visual Rank</span>
-            <span className="font-heading text-lg font-black text-white" style={{ color: currentRank.label === "Legend" ? "#ef4444" : currentRank.label === "Bantai" ? "#f59e0b" : "#fff" }}>
-              {currentRank.label}
-            </span>
-          </div>
-        </div>
-
-        {/* Points Total card */}
-        <div className="flex items-center gap-4 p-4 sm:p-5 bg-[#141416] border border-white/5 rounded-2xl shadow-sm transition-all duration-200 hover:border-white/10">
-          <div className="w-12 h-12 rounded-xl bg-[#E8B84B]/10 text-[#E8B84B] flex items-center justify-center flex-shrink-0">
-            <Trophy className="h-6 w-6" />
-          </div>
-          <div>
-            <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground block">Street Points</span>
-            <span className="font-heading text-lg font-black text-[#E8B84B]">
-              {userXP.toLocaleString()} XP
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* ── FEATURED EVENT NOTIFICATION CALLOUT ── */}
-      {loadingDash ? (
-        <div className="p-8 text-center bg-[#141416] border border-white/5 rounded-2xl flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-[#E8B84B]" /></div>
-      ) : featuredQuiz ? (
-        <div className="relative overflow-hidden bg-gradient-to-r from-yellow-500/5 to-transparent border border-[#E8B84B]/20 p-6 rounded-2xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
-          <div className="space-y-2 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="bg-[#E8B84B] text-black text-[9px] font-bold px-2 py-0.5 rounded font-mono uppercase">daily featured event</span>
-              <span className="text-xs text-white/50 font-mono">{getHumanScheduleDescription(featuredQuiz)}</span>
-            </div>
-            <h3 className="text-lg font-black font-heading text-white">{featuredQuiz.title || featuredQuiz.question_text}</h3>
-            <p className="text-muted-foreground text-xs">{featuredQuiz.description || "Answer this standalone daily question now to score premium credentials!"}</p>
-          </div>
-
-          <div className="flex-shrink-0 w-full md:w-auto flex items-center">
-            {hasCompletedFeatured ? (
-              <span className="w-full md:w-auto justify-center inline-flex items-center gap-1 text-[#10B981] bg-[#10B981]/10 text-xs font-semibold px-4 py-2 rounded-xl border border-[#10B981]/20">
-                <Check className="h-4 w-4" /> Completed & Claimed
-              </span>
-            ) : (
-              <Button asChild className="w-full md:w-auto justify-center bg-[#E8B84B] hover:bg-[#dca93a] text-black font-semibold rounded-xl text-xs py-5 px-6 shadow-lg shadow-yellow-500/10">
-                <Link to="/quiz" className="flex items-center gap-1.5 justify-center">
-                  <PlayCircle className="h-4 w-4" /> Start Daily Event
-                </Link>
-              </Button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="p-5 bg-white/[0.01] border border-white/5 rounded-2xl text-center text-xs text-muted-foreground">
-          📡 Street network active. No featured event right now. Take other trivia quizzes below!
-        </div>
-      )}
-
-      {/* ── Columns section ── */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
-        {/* COLUMN 1: Hub shortcuts (2/5 size) */}
-        <div className="md:col-span-2 space-y-4">
-          <h3 className="font-heading font-black text-sm uppercase tracking-wider text-white/60">Community Hubs</h3>
-          
-          <div className="flex flex-col gap-3">
-            {/* Play Quiz */}
-            <div className="p-3.5 sm:p-4 bg-[#141416] border border-white/5 rounded-2xl flex items-center justify-between hover:border-white/10 transition-all duration-200">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center"><Trophy className="h-5 w-5" /></div>
-                <div>
-                  <h4 className="font-semibold text-xs text-white">BKP Quiz Hub</h4>
-                  <p className="text-[10px] text-muted-foreground">Verify street credentials</p>
-                </div>
+          <div className="relative z-10 space-y-5">
+            {/* Username + label row */}
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 mb-1.5">
+                <Sparkles className="h-3 w-3 text-[#E8B84B]" />
+                <span className="text-[9px] font-mono uppercase tracking-[0.18em] text-[#E8B84B]">
+                  Verified Organic Profile
+                </span>
               </div>
-              <Button asChild size="sm" variant="outline" className="h-8 rounded-lg text-[10px] border-white/10 hover:bg-white/5">
-                <Link to="/quiz">Enter</Link>
-              </Button>
+              <h1 className="font-heading font-black text-2xl sm:text-3xl text-white leading-tight">
+                Welcome back,{" "}
+                <span className="text-[#E8B84B]">
+                  {profile?.username || user?.name || "BKP Member"}
+                </span>
+              </h1>
+              <p className="text-sm text-white/40 leading-relaxed max-w-lg">
+                Your private street network headquarters. Complete daily quizzes and build your score credentials.
+              </p>
             </div>
 
-            {/* Chatroom */}
-            <div className="p-3.5 sm:p-4 bg-[#141416] border border-white/5 rounded-2xl flex items-center justify-between hover:border-white/10 transition-all duration-200">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center"><MessageSquare className="h-5 w-5" /></div>
-                <div>
-                  <h4 className="font-semibold text-xs text-white">Organic Chat</h4>
-                  <p className="text-[10px] text-muted-foreground">Hang out with organic fans</p>
-                </div>
+            {/* Rank progress */}
+            <div className="bg-white/[0.03] border border-white/8 rounded-xl p-4 space-y-2.5 max-w-sm">
+              <div className="flex justify-between items-center">
+                <span className="text-[9px] font-mono uppercase tracking-widest text-white/35">Rank Progress</span>
+                <span className="text-[10px] font-mono text-white/55">
+                  {userXP.toLocaleString()} / {nextRank ? nextRank.minXp.toLocaleString() : "MAX"} XP
+                </span>
               </div>
-              <Button asChild size="sm" variant="outline" className="h-8 rounded-lg text-[10px] border-white/10 hover:bg-white/5">
-                <Link to="/chat">Join Chat</Link>
-              </Button>
-            </div>
 
-            {/* Profile Status */}
-            <div className="p-3.5 sm:p-4 bg-[#141416] border border-white/5 rounded-2xl space-y-3">
-              <div>
-                <h4 className="font-semibold text-xs text-white">Card Setup Status</h4>
-                {isProfileSetup ? (
-                  <p className="text-[10px] text-[#10B981] font-medium mt-1">✨ Credentials completely active and public!</p>
+              {/* Bar */}
+              <div className="h-1.5 bg-white/8 rounded-full overflow-hidden">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${progress}%` }}
+                  transition={{ duration: 0.8, ease: "easeOut" }}
+                  className="h-full bg-[#E8B84B] rounded-full"
+                />
+              </div>
+
+              <div className="flex justify-between items-center text-[10px] font-mono">
+                <span className="font-bold" style={{ color: RANK_COLOR[currentRank.label] ?? "#E8B84B" }}>
+                  {currentRank.label}
+                </span>
+                {nextRank
+                  ? <span className="text-white/35">{xpRemaining.toLocaleString()} XP to {nextRank.label}</span>
+                  : <span className="text-[#E8B84B]">Max level reached</span>
+                }
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ══ 2. DAILY FEATURED EVENT ═════════════════════════════ */}
+        {loadingDash ? (
+          <div className="rounded-2xl border border-white/8 bg-white/[0.015] p-8 flex justify-center">
+            <Loader2 className="h-5 w-5 animate-spin text-[#E8B84B]" />
+          </div>
+        ) : featuredQuiz ? (
+          <div className="relative overflow-hidden rounded-2xl border border-[#E8B84B]/20 bg-gradient-to-r from-[#E8B84B]/6 to-transparent p-5 md:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
+              <div className="space-y-1.5 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="bg-[#E8B84B] text-black text-[9px] font-black px-2 py-0.5 rounded font-mono uppercase tracking-wider">
+                    Daily Featured Event
+                  </span>
+                  <span className="text-[10px] text-white/35 font-mono">
+                    {getHumanScheduleDescription(featuredQuiz)}
+                  </span>
+                </div>
+                <h3 className="font-heading font-black text-lg text-white leading-snug">
+                  {featuredQuiz.title || featuredQuiz.question_text}
+                </h3>
+                <p className="text-xs text-white/40 leading-relaxed">
+                  {featuredQuiz.description || "Answer this featured question to score premium credentials."}
+                </p>
+              </div>
+
+              <div className="shrink-0">
+                {hasCompletedFeatured ? (
+                  <div className="inline-flex items-center gap-1.5 text-[#10B981] bg-[#10B981]/10 text-xs font-semibold px-4 py-2.5 rounded-xl border border-[#10B981]/20">
+                    <Check className="h-3.5 w-3.5" />
+                    Completed
+                  </div>
                 ) : (
-                  <p className="text-[10px] text-[#E8B84B] font-medium mt-1">⚠️ Profile details incomplete. Socials needed.</p>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <Button asChild size="sm" variant="outline" className="h-8 rounded-lg text-[10px] flex-1 border-white/10 hover:bg-white/5">
-                  <Link to="/dashboard/settings">Settings</Link>
-                </Button>
-                {profile?.username && (
-                  <Button asChild size="sm" variant="outline" className="h-8 rounded-lg text-[10px] flex-1 border-white/10 hover:bg-white/5">
-                    <a href={`/profile/${profile.username}`} target="_blank" rel="noopener noreferrer">View Public</a>
+                  <Button
+                    asChild
+                    className="bg-[#E8B84B] hover:bg-[#dca93a] text-black font-bold rounded-xl text-xs px-5 py-2.5 h-auto shadow-lg shadow-yellow-500/10 w-full sm:w-auto"
+                  >
+                    <Link to="/quiz" className="flex items-center gap-1.5 justify-center">
+                      <PlayCircle className="h-4 w-4" />
+                      Start Event
+                    </Link>
                   </Button>
                 )}
               </div>
             </div>
           </div>
+        ) : (
+          <div className="rounded-2xl border border-white/8 bg-white/[0.015] px-5 py-4 text-center text-xs text-white/30">
+            No featured event right now — take other trivia quizzes from the sidebar.
+          </div>
+        )}
+
+        {/* ══ 3. STATS ROW ════════════════════════════════════════ */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <StatPill
+            icon={Flame}
+            iconBg="bg-orange-500/10"
+            iconColor="text-orange-500"
+            label="Streak"
+            value={profile?.streak_days ? `${profile.streak_days}d` : "0d"}
+          />
+          <StatPill
+            icon={Award}
+            iconBg="bg-primary/10"
+            iconColor="text-primary"
+            label="Rank"
+            value={currentRank.label}
+            valueStyle={RANK_COLOR[currentRank.label] ? { color: RANK_COLOR[currentRank.label] } : undefined}
+          />
+          <StatPill
+            icon={Trophy}
+            iconBg="bg-[#E8B84B]/10"
+            iconColor="text-[#E8B84B]"
+            label="Points"
+            value={`${userXP.toLocaleString()} XP`}
+            valueColor="text-[#E8B84B]"
+          />
         </div>
 
-        {/* COLUMN 2: Chronological XP History Ledger (3/5 size) */}
-        <div className="md:col-span-3 space-y-6">
-          <div className="space-y-4">
-            <h3 className="font-heading font-black text-sm uppercase tracking-wider text-white/60 flex items-center gap-2">
-              <History className="h-4 w-4 text-primary" /> XP History Ledger
-            </h3>
-
-            <div className="bg-[#141416] border border-white/5 rounded-2xl overflow-hidden shadow-sm">
-              {loadingDash ? (
-                <div className="p-8 text-center"><Loader2 className="h-5 w-5 animate-spin mx-auto text-primary" /></div>
-              ) : xpHistory.length === 0 ? (
-                <div className="p-8 text-center text-xs text-muted-foreground leading-relaxed">
-                  🗂️ No history logged in the new transaction ledger yet.<br />
-                  Earn XP by completing quizzes or logging in streak days!
-                </div>
-              ) : (
-                <div className="divide-y divide-white/5">
-                  {xpHistory.map((item) => {
-                    const date = new Date(item.timestamp).toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit"
-                    });
-                    return (
-                      <div key={item.$id} className="p-4 flex items-center justify-between gap-4 transition-all duration-150 hover:bg-white/[0.01]">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0 text-white/60">
-                            {item.reason.toLowerCase().includes("quiz") ? <Trophy className="h-4 w-4" /> : <Calendar className="h-4 w-4" />}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-white truncate">{item.reason}</p>
-                            <span className="text-[10px] text-muted-foreground font-mono">{date}</span>
-                          </div>
-                        </div>
-                        
-                        <span className="text-xs font-bold font-mono text-[#E8B84B] bg-[#E8B84B]/5 border border-[#E8B84B]/10 px-2 py-0.5 rounded-lg flex-shrink-0">
-                          +{item.amount} XP
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+        {/* ══ 4. XP HISTORY (preview + open drawer) ═══════════════ */}
+        <section>
+          {/* Section header */}
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <History className="h-3.5 w-3.5 text-white/35" />
+              <span className="text-[10px] font-mono uppercase tracking-widest text-white/35">XP History</span>
             </div>
+            <button
+              onClick={() => setDrawerOpen(true)}
+              className="flex items-center gap-1 text-[10px] font-semibold text-[#E8B84B] hover:text-[#dca93a] transition-colors"
+            >
+              View all
+              <ChevronRight className="h-3 w-3" />
+            </button>
           </div>
 
-          {/* Saved Bookmarks */}
-          <div className="space-y-4">
-            <h3 className="font-heading font-black text-sm uppercase tracking-wider text-white/60 flex items-center gap-2">
-              <Bookmark className="h-4 w-4 text-[#E8B84B]" /> Bookmarked Discussions
-            </h3>
+          <div className="rounded-2xl border border-white/8 bg-white/[0.015] overflow-hidden">
+            {loadingDash ? (
+              <div className="py-8 flex justify-center">
+                <Loader2 className="h-5 w-5 animate-spin text-[#E8B84B]" />
+              </div>
+            ) : xpPreview.length === 0 ? (
+              <div className="py-8 text-center text-xs text-white/30 leading-relaxed px-6">
+                No history yet. Earn XP by completing quizzes or logging in daily.
+              </div>
+            ) : (
+              <div className="divide-y divide-white/5">
+                {xpPreview.map(item => (
+                  <div key={item.$id} className="flex items-center gap-3.5 px-4 py-3.5 hover:bg-white/[0.02] transition-colors">
+                    <div className="w-8 h-8 rounded-xl bg-white/5 flex items-center justify-center shrink-0 text-white/35">
+                      {item.reason.toLowerCase().includes("quiz")
+                        ? <Trophy className="h-3.5 w-3.5" />
+                        : <Calendar className="h-3.5 w-3.5" />
+                      }
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-semibold text-white/80 truncate">{item.reason}</p>
+                      <p className="text-[10px] text-white/30 font-mono">{fmtDate(item.timestamp)}</p>
+                    </div>
+                    <span className="text-xs font-black font-mono text-[#E8B84B] shrink-0">
+                      +{item.amount}
+                    </span>
+                  </div>
+                ))}
 
-            <div className="bg-[#141416] border border-white/5 rounded-2xl overflow-hidden shadow-sm">
-              {loadingBookmarks ? (
-                <div className="p-8 text-center"><Loader2 className="h-5 w-5 animate-spin mx-auto text-primary" /></div>
-              ) : bookmarks.length === 0 ? (
-                <div className="p-8 text-center text-xs text-muted-foreground leading-relaxed">
-                  🔖 No bookmarked discussions yet.<br />
-                  Save interesting topics from the forum to read them later!
-                </div>
-              ) : (
-                <div className="divide-y divide-white/5">
-                  {bookmarks.map((thread) => (
-                    <Link 
-                      key={thread.$id} 
+                {/* View all button row */}
+                <button
+                  onClick={() => setDrawerOpen(true)}
+                  className="w-full flex items-center justify-center gap-1.5 py-3 text-[10px] font-semibold text-white/30 hover:text-[#E8B84B] hover:bg-white/[0.02] transition-colors"
+                >
+                  View full history
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* ══ 5. BOOKMARKED DISCUSSIONS ════════════════════════════ */}
+        <section>
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Bookmark className="h-3.5 w-3.5 text-white/35" />
+              <span className="text-[10px] font-mono uppercase tracking-widest text-white/35">Bookmarks</span>
+            </div>
+            {bookmarks.length > 0 && (
+              <Link
+                to="/forum"
+                className="flex items-center gap-1 text-[10px] font-semibold text-white/30 hover:text-white/60 transition-colors"
+              >
+                Forum
+                <ExternalLink className="h-2.5 w-2.5" />
+              </Link>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-white/8 bg-white/[0.015] overflow-hidden">
+            {loadingBookmarks ? (
+              <div className="py-8 flex justify-center">
+                <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              </div>
+            ) : bookmarks.length === 0 ? (
+              <div className="py-8 text-center space-y-2 px-6">
+                <p className="text-xs text-white/30 leading-relaxed">
+                  No bookmarks yet. Save discussions from the forum to find them here.
+                </p>
+                <Link
+                  to="/forum"
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#E8B84B] hover:text-[#dca93a] transition-colors"
+                >
+                  Browse Forum
+                  <ChevronRight className="h-3 w-3" />
+                </Link>
+              </div>
+            ) : (
+              <div className="divide-y divide-white/5">
+                {bookmarks.map(thread => (
+                  <div key={thread.$id} className="flex items-center gap-3.5 px-4 py-3.5 hover:bg-white/[0.02] transition-colors group">
+                    <Link
                       to={`/forum/${thread.$id}`}
-                      className="p-4 flex items-center justify-between gap-4 transition-all duration-150 hover:bg-white/[0.01]"
+                      className="flex items-center gap-3.5 flex-1 min-w-0"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0 text-white/60">
-                          <MessageSquare className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <span className="text-xs font-semibold text-white hover:text-[#E8B84B] transition-colors truncate block">
-                            {thread.title}
-                          </span>
-                          <span className="text-[10px] text-muted-foreground font-mono">
-                            {thread.repliesCount ?? 0} replies · {thread.viewCount ?? 0} views
-                          </span>
-                        </div>
+                      <div className="w-8 h-8 rounded-xl bg-white/5 flex items-center justify-center shrink-0 text-white/35">
+                        <MessageSquare className="h-3.5 w-3.5" />
                       </div>
-                      <button
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          handleBookmarkToggle(thread);
-                        }}
-                        className="p-1.5 rounded-lg border border-transparent hover:border-white/10 hover:bg-white/[0.02] text-amber-500 hover:text-amber-400 transition-colors cursor-pointer"
-                        title="Unsave Bookmark"
-                      >
-                        <Bookmark className="h-3.5 w-3.5 fill-current" />
-                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-white/80 group-hover:text-[#E8B84B] truncate transition-colors">
+                          {thread.title}
+                        </p>
+                        <p className="text-[10px] text-white/30 font-mono">
+                          {thread.repliesCount ?? 0} replies · {thread.viewCount ?? 0} views
+                        </p>
+                      </div>
                     </Link>
-                  ))}
-                </div>
-              )}
-            </div>
+
+                    {/* Unsave */}
+                    <button
+                      onClick={e => { e.preventDefault(); handleBookmarkToggle(thread); }}
+                      className="p-1.5 rounded-lg text-[#E8B84B]/60 hover:text-[#E8B84B] hover:bg-white/5 transition-colors shrink-0"
+                      title="Remove bookmark"
+                    >
+                      <Bookmark className="h-3.5 w-3.5 fill-current" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        </div>
+        </section>
+
       </div>
-    </div>
+    </>
   );
 }
 
@@ -738,10 +938,10 @@ function UserDashboardHome() {
 function AdminRoute({ children }) {
   const { profile, isLoading } = useAuthStore();
   if (isLoading) return <PageSpinner />;
-  
+
   const isAdmin = profile?.role === "admin" || profile?.role === "super_admin" || profile?.role === "moderator";
   if (!isAdmin) return <Navigate to="/dashboard" replace />;
-  
+
   return children;
 }
 
@@ -750,7 +950,7 @@ export function AppRoutes() {
     <BrowserRouter>
       <Suspense fallback={<PageSpinner />}>
         <StreakTracker />
-         <Routes>
+        <Routes>
           {/* Public Pages Layout (No Sidebar, Top Navbar) */}
           <Route element={<GlobalLayout />}>
             <Route path="/" element={<Home />} />
@@ -781,24 +981,24 @@ export function AppRoutes() {
             </Route>
           </Route>
 
-            {/* Admin Dashboard Layout (Dedicated Admin Sidebar, No Global Navbar) */}
-            <Route path="/admin" element={<AdminRoute><SidebarProvider><AdminLayout /></SidebarProvider></AdminRoute>}>
-              <Route index element={<AdminDashboardHome />} />
-              <Route path="milestones" element={<Proofs />} />
-              <Route path="artist" element={<ArtistHubEditor />} />
-              <Route path="artworks" element={<AdminArtworks />} />
-              <Route path="wall" element={<AdminFanWall />} />
-              <Route path="links" element={<CommunityLinks />} />
-              <Route path="users" element={<Users />} />
-              <Route path="builder" element={<HomepageBuilder />} />
-              <Route path="quizzes" element={<Quizzes />} />
-              <Route path="leaderboard" element={<AdminLeaderboard />} />
-              <Route path="concerts" element={<ConcertProofs />} />
-              <Route path="updates" element={<AdminUpdates />} />
-              <Route path="footer" element={<FooterEditor />} />
-              <Route path="about" element={<AboutEditor />} />
-              <Route path="forum" element={<AdminForum />} />
-            </Route>
+          {/* Admin Dashboard Layout (Dedicated Admin Sidebar, No Global Navbar) */}
+          <Route path="/admin" element={<AdminRoute><SidebarProvider><AdminLayout /></SidebarProvider></AdminRoute>}>
+            <Route index element={<AdminDashboardHome />} />
+            <Route path="milestones" element={<Proofs />} />
+            <Route path="artist" element={<ArtistHubEditor />} />
+            <Route path="artworks" element={<AdminArtworks />} />
+            <Route path="wall" element={<AdminFanWall />} />
+            <Route path="links" element={<CommunityLinks />} />
+            <Route path="users" element={<Users />} />
+            <Route path="builder" element={<HomepageBuilder />} />
+            <Route path="quizzes" element={<Quizzes />} />
+            <Route path="leaderboard" element={<AdminLeaderboard />} />
+            <Route path="concerts" element={<ConcertProofs />} />
+            <Route path="updates" element={<AdminUpdates />} />
+            <Route path="footer" element={<FooterEditor />} />
+            <Route path="about" element={<AboutEditor />} />
+            <Route path="forum" element={<AdminForum />} />
+          </Route>
 
 
           {/* ─── Auth routes (no sidebar) ─── */}

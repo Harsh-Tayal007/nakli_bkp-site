@@ -76,7 +76,7 @@ export async function createThread({ title, content = "", flairId = null, author
  * @param {number} param0.offset
  * @returns {Promise<{ documents: Array, total: number }>}
  */
-export async function fetchThreadsPaginated({ flairId = "all", search = "", limit = 15, offset = 0 }) {
+export async function fetchThreadsPaginated({ flairId = null, search = "", limit = 15, offset = 0 }) {
   const queries = [
     Query.equal("deleted", false),
     Query.orderDesc("lastActivityAt"),
@@ -84,7 +84,7 @@ export async function fetchThreadsPaginated({ flairId = "all", search = "", limi
     Query.offset(offset),
   ];
 
-  if (flairId !== "all") {
+  if (flairId) {
     queries.push(Query.equal("flairId", flairId));
   }
 

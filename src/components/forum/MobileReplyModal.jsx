@@ -311,6 +311,8 @@ function MobileReplyModal({ isOpen, onClose, threadAuthor, parentReplyId, replyi
           accept="image/*"
           style={{ display: "none" }}
           onChange={handleImageSelect}
+          autoComplete="off"
+          data-form-type="other"
         />
 
         <button

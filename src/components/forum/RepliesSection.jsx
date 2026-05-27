@@ -129,7 +129,10 @@ export function RepliesSection({ threadAuthor, focusReplyId = null, currentUser 
 
   const dropdownRef = useRef(null);
   const searchRef = useRef(null);
-  const isFocusMode = false; // Always render full discussion; locate, highlight & scroll to the comment
+  // Focus mode: when a focusReplyId is set (e.g. from "Continue this thread"),
+  // switch to the subtree view that shows that reply + its children with no depth limit.
+  // In full-discussion mode, children beyond maxDepth are hidden and can't be navigated to.
+  const isFocusMode = !!focusReplyId;
   const currentSort = SORT_OPTIONS.find(o => o.key === sortBy);
 
   // Close dropdown on outside click
@@ -148,13 +151,16 @@ export function RepliesSection({ threadAuthor, focusReplyId = null, currentUser 
     if (searchActive) setTimeout(() => searchRef.current?.focus(), 60);
   }, [searchActive]);
 
-  // Scroll to focused comment
+  // Scroll to focused comment — re-run whenever focusReplyId changes (handles
+  // same-page navigation via "Continue this thread" which only updates the URL param)
   useEffect(() => {
     if (!focusReplyId || isLoading) return;
-    setTimeout(() => {
-      document.getElementById(`reply-${focusReplyId}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 150);
+    const doScroll = () => {
+      const el = document.getElementById(`reply-${focusReplyId}`);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    const t = setTimeout(doScroll, 150);
+    return () => clearTimeout(t);
   }, [focusReplyId, isLoading]);
 
   const handleCancelSearch = () => { setSearch(""); setSearchActive(false); };
@@ -203,7 +209,6 @@ export function RepliesSection({ threadAuthor, focusReplyId = null, currentUser 
               opacity: searchActive ? 0 : 1,
               maxWidth: searchActive ? 0 : 220,
               pointerEvents: searchActive ? "none" : "auto",
-              overflow: "hidden",
             }}
           >
             <button

@@ -14,7 +14,7 @@ export function useThreads() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [offset, setOffset] = useState(0);
-  const [flairId, setFlairId] = useState("all");
+  const [flairId, setFlairId] = useState(null);
   const [search, setSearch] = useState("");
   
   // Keep stable reference of parameters to prevent unnecessary re-runs

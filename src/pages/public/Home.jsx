@@ -175,43 +175,39 @@ export function Home() {
                 {user ? (
                   /* Logged-in: Dashboard + Explore */
                   <>
-                    <Button size="default" asChild
-                      className="w-full sm:w-auto px-6 rounded-xl shadow-md shadow-primary/20 font-bold"
+                    <Link
+                      to="/dashboard"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 h-10 rounded-xl bg-primary text-primary-foreground font-bold text-sm shadow-md shadow-primary/20 hover:bg-primary/90 transition-colors"
                     >
-                      <Link to="/dashboard" className="inline-flex items-center gap-2">
-                        <LayoutDashboard className="h-4 w-4 shrink-0" />
-                        Go to Dashboard
-                        <ArrowRight className="h-4 w-4 shrink-0" />
-                      </Link>
-                    </Button>
-                    <Button size="default" variant="outline" asChild
-                      className="w-full sm:w-auto px-6 rounded-xl font-semibold border-border"
+                      <LayoutDashboard className="h-4 w-4 shrink-0" />
+                      Go to Dashboard
+                      <ArrowRight className="h-4 w-4 shrink-0" />
+                    </Link>
+                    <Link
+                      to={hero.ctaPrimary.href}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 h-10 rounded-xl border border-border bg-background text-foreground font-semibold text-sm hover:bg-muted/60 transition-colors"
                     >
-                      <Link to={hero.ctaPrimary.href} className="inline-flex items-center gap-2">
-                        {hero.ctaPrimary.text}
-                        <ChevronRight className="h-4 w-4 shrink-0" />
-                      </Link>
-                    </Button>
+                      {hero.ctaPrimary.text}
+                      <ChevronRight className="h-4 w-4 shrink-0" />
+                    </Link>
                   </>
                 ) : (
                   /* Guest: Login + Explore */
                   <>
-                    <Button size="default" asChild
-                      className="w-full sm:w-auto px-6 rounded-xl shadow-md shadow-primary/20 font-bold"
+                    <Link
+                      to={hero.ctaPrimary.href}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 h-10 rounded-xl bg-primary text-primary-foreground font-bold text-sm shadow-md shadow-primary/20 hover:bg-primary/90 transition-colors"
                     >
-                      <Link to={hero.ctaPrimary.href} className="inline-flex items-center gap-2">
-                        {hero.ctaPrimary.text}
-                        <ArrowRight className="h-4 w-4 shrink-0" />
-                      </Link>
-                    </Button>
-                    <Button size="default" variant="outline" asChild
-                      className="w-full sm:w-auto px-6 rounded-xl font-semibold border-border"
+                      {hero.ctaPrimary.text}
+                      <ArrowRight className="h-4 w-4 shrink-0" />
+                    </Link>
+                    <Link
+                      to="/login"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 h-10 rounded-xl border border-border bg-background text-foreground font-semibold text-sm hover:bg-muted/60 transition-colors"
                     >
-                      <Link to="/login" className="inline-flex items-center gap-2">
-                        <LogIn className="h-4 w-4 shrink-0" />
-                        Sign In
-                      </Link>
-                    </Button>
+                      <LogIn className="h-4 w-4 shrink-0" />
+                      Sign In
+                    </Link>
                   </>
                 )}
               </motion.div>
