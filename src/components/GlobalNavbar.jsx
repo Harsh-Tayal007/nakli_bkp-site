@@ -36,6 +36,19 @@ if (typeof document !== "undefined" && !document.getElementById("__navbar-styles
       50%       { transform: scale(1.22) rotate(-5deg); }
     }
     .fire-pulse { animation: pulse-fire 1.6s ease-in-out infinite; }
+    
+    .ps-dropdown-btn {
+      display: flex; align-items: center; gap: 8px;
+      padding: 4px; border-radius: 99px;
+      border: 1px solid rgba(255,255,255,0.09);
+      background: rgba(255,255,255,0.04);
+      cursor: pointer; transition: all 0.2s;
+    }
+    @media (min-width: 768px) {
+      .ps-dropdown-btn {
+        padding: 5px 12px 5px 5px;
+      }
+    }
   `;
     document.head.appendChild(s);
 }
@@ -266,13 +279,7 @@ function ProfileDropdown({ user, profile, isAdmin, onLogout }) {
         <div style={{ position: "relative" }} ref={ref}>
             <button
                 onClick={() => setOpen((v) => !v)}
-                style={{
-                    display: "flex", alignItems: "center", gap: "8px",
-                    padding: "5px 12px 5px 5px", borderRadius: "99px",
-                    border: "1px solid rgba(255,255,255,0.09)",
-                    background: "rgba(255,255,255,0.04)",
-                    cursor: "pointer", transition: "all 0.2s",
-                }}
+                className="ps-dropdown-btn"
                 onMouseEnter={e => {
                     e.currentTarget.style.background = "rgba(255,255,255,0.08)";
                     e.currentTarget.style.borderColor = "rgba(255,255,255,0.16)";
@@ -293,10 +300,11 @@ function ProfileDropdown({ user, profile, isAdmin, onLogout }) {
                         ? <img src={profile.avatar_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                         : (user?.name?.charAt(0).toUpperCase() || "?")}
                 </div>
-                <span style={{ fontSize: "13px", fontWeight: 700, color: "rgba(255,255,255,0.9)", maxWidth: "90px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <span className="hidden md:inline-block truncate" style={{ fontSize: "13px", fontWeight: 700, color: "rgba(255,255,255,0.9)", maxWidth: "90px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {profile?.username || user?.name}
                 </span>
                 <ChevronDown
+                    className="hidden md:block"
                     style={{ width: "13px", height: "13px", color: "rgba(255,255,255,0.35)", transition: "transform 0.2s", transform: open ? "rotate(180deg)" : "rotate(0deg)", flexShrink: 0 }}
                 />
             </button>

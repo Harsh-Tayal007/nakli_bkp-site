@@ -393,6 +393,10 @@ export function DashboardLayout() {
   const location = useLocation();
   const navigate = useNavigate();
 
+  const isDashboardRoute = location.pathname.startsWith("/dashboard") ||
+                           location.pathname === "/chat" ||
+                           location.pathname === "/quiz";
+
   const [searchOpen, setSearchOpen] = useState(false);
 
   // When pinned the sidebar occupies real space; when collapsed it floats over content
@@ -452,16 +456,26 @@ export function DashboardLayout() {
         initial={false}
         animate={{ marginLeft: sidebarWidth }}
         transition={{ type: "spring", stiffness: 320, damping: 32 }}
-        className="flex flex-col flex-1 h-screen overflow-hidden"
+        className="flex flex-col flex-1 h-screen overflow-hidden relative"
         style={{ willChange: "margin-left" }}
       >
+        {isMobile && isDashboardRoute && (
+          <button
+            onClick={toggleSidebar}
+            className="fixed top-[18px] left-[18px] z-[52] flex items-center justify-center w-9 h-9 rounded-full border border-border bg-card/60 backdrop-blur-md text-muted-foreground hover:text-foreground hover:bg-muted/80 hover:border-primary/20 transition-all cursor-pointer"
+            aria-label="Toggle Sidebar"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+        )}
         {/*
           GlobalNavbar: sticky top-0, z-[50].
           The sidebar (z-60) floats above it on the left — so the sidebar
           header appears seamlessly continuous with the navbar.
-          Pass hideLogo so the logo isn't duplicated (sidebar owns it).
+          Pass hideLogo dynamically so it's hidden on desktop or dashboard views,
+          but shown on mobile public views.
         */}
-        <GlobalNavbar hideLogo />
+        <GlobalNavbar hideLogo={!isMobile || isDashboardRoute} />
 
         {/* Scrollable page content */}
         <main className="flex-1 overflow-y-auto no-scrollbar px-5 pb-5 pt-0 md:px-8 md:pb-8 md:pt-0">
