@@ -263,13 +263,25 @@ const STYLES = `
   .fw-picker-emoji:hover { background: rgba(255,255,255,0.07); transform: scale(1.18); }
   .fw-picker-emoji-reacted { background: rgba(208,2,27,0.18) !important; outline: 1px solid rgba(208,2,27,0.4); }
 
-  /* Compose area */
+  /* Compose area (Premium iOS Glassmorphic Pill) */
   .fw-compose-bar {
-    background: rgba(21,21,21,0.92);
-    backdrop-filter: blur(12px);
-    border: 1px solid var(--fw-border);
-    border-radius: var(--fw-radius);
-    padding: 18px 20px;
+    background: rgba(20, 20, 20, 0.82);
+    backdrop-filter: blur(24px) saturate(200%);
+    -webkit-backdrop-filter: blur(24px) saturate(200%);
+    border: 1.5px solid rgba(208, 2, 27, 0.22);
+    border-radius: 24px;
+    padding: 12px 22px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), 
+                inset 0 1px 0 rgba(255, 255, 255, 0.05),
+                0 0 30px rgba(208, 2, 27, 0.06);
+    transition: all 0.3s ease;
+  }
+  @media (max-width: 580px) {
+    .fw-compose-bar {
+      padding: 10px 14px;
+      border-radius: 18px;
+      border-width: 1px;
+    }
   }
   .fw-compose-input {
     flex: 1;
@@ -674,7 +686,7 @@ export function FanWall() {
         )}
 
         {/* Compose bar */}
-        <div style={{ position: "sticky", bottom: 16, marginTop: 40, zIndex: 20 }}>
+        <div style={{ position: "sticky", bottom: 24, marginTop: 40, zIndex: 20 }}>
           <div className="fw-compose-bar" style={{ maxWidth: 640, margin: "0 auto" }}>
             {user ? (
               <form onSubmit={handlePostSubmit}>

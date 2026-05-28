@@ -1,7 +1,7 @@
 import React, { useState, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useThreadVotes } from "@/hooks/forum/useThreadVotes";
-import { 
+import {
   ArrowUp, ArrowDown, MessageSquare, Eye, Pin, Lock, User, Calendar, Tag, Bookmark, MoreHorizontal
 } from "lucide-react";
 import ConfirmModal from "./ConfirmModal";
@@ -26,10 +26,10 @@ import { databases } from "@/lib/appwrite";
  * @param {function} [param0.onProfilePinToggle] - pins/unpins this post on profile
  * @returns {React.ReactElement}
  */
-export function ThreadCard({ 
-  thread, 
-  authorProfile, 
-  flair, 
+export function ThreadCard({
+  thread,
+  authorProfile,
+  flair,
   currentUserId = null,
   isBookmarked = false,
   onBookmarkToggle = null,
@@ -42,6 +42,7 @@ export function ThreadCard({
 }) {
   const { profile: currentUserProfile, setProfile: setCurrentUserProfile } = useAuthStore();
   const { showSuccess, showError } = useToast();
+  const navigate = useNavigate();
 
   const { score, upvoted, downvoted, handleVote } = useThreadVotes(thread.$id, currentUserId, thread.upvotes || 0, thread.authorId ?? null);
 
@@ -49,26 +50,28 @@ export function ThreadCard({
   const isPostPinnedToProfile = authorProfile?.pinned_thread_id === thread.$id || 
                                 (currentUserProfile?.user_id === thread.authorId && currentUserProfile?.pinned_thread_id === thread.$id);
 
+  const isCurrentlyPinned = currentUserProfile?.pinned_thread_id === thread.$id;
+
   const handleProfilePinToggleLocal = async (e) => {
     e.preventDefault();
     e.stopPropagation();
     if (!currentUserProfile) return;
-    
+
     const isCurrentlyPinned = currentUserProfile.pinned_thread_id === thread.$id;
     const newPinnedId = isCurrentlyPinned ? "" : thread.$id;
-    
+
     try {
       const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
       const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
-      
+
       await databases.updateDocument(DATABASE_ID, COLLECTION_ID, currentUserProfile.$id, {
         pinned_thread_id: newPinnedId
       });
-      
+
       // Update global auth store state
       const updatedProfile = { ...currentUserProfile, pinned_thread_id: newPinnedId };
       setCurrentUserProfile(updatedProfile);
-      
+
       // Trigger parent callback if provided
       if (onProfilePinToggle) {
         onProfilePinToggle(thread.$id);
@@ -129,27 +132,31 @@ export function ThreadCard({
     setShowMenu(!showMenu);
   };
 
+  const handleCardClick = (e) => {
+    navigate(`/forum/${thread.$id}`);
+  };
+
   return (
     <>
-      <Link
-        to={`/forum/${thread.$id}`}
-        className={`relative rounded-2xl border transition-all duration-200 group/card bg-zinc-950/60 block overflow-visible
+      <div
+        onClick={handleCardClick}
+        className={`relative rounded-2xl border transition-all duration-200 group/card bg-zinc-950/60 block overflow-visible cursor-pointer
           ${isProfilePinned
             ? "border-emerald-500/35 bg-gradient-to-br from-zinc-950/80 to-emerald-500/5 shadow-[0_0_15px_rgba(16,185,129,0.06)]"
-            : isPinned 
-              ? "border-amber-500/25 bg-gradient-to-br from-zinc-950/80 to-amber-500/5 shadow-[0_0_15px_rgba(232,184,75,0.06)]" 
+            : isPinned
+              ? "border-amber-500/25 bg-gradient-to-br from-zinc-950/80 to-amber-500/5 shadow-[0_0_15px_rgba(232,184,75,0.06)]"
               : "border-zinc-800/80 hover:border-rose-500/20 hover:bg-zinc-950/80"}`}
       >
         {/* Background radial glow on card hover */}
         <div className="absolute inset-0 rounded-2xl bg-radial-gradient from-rose-500/3 via-transparent to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 pointer-events-none" />
 
         <div className="p-5 flex gap-4 relative">
-          
+
           {/* Top-Right Pin Indicator & Options Actions */}
           <div className="absolute right-4 top-4 flex items-center gap-2 z-20">
             {/* Green Profile Pin - displays Stickied Post title alert on mouse hover */}
             {isPostPinnedToProfile && (
-              <div 
+              <div
                 className="text-emerald-500 p-1 cursor-help hover:scale-105 transition-transform"
                 title="Stickied post"
               >
@@ -171,24 +178,24 @@ export function ThreadCard({
             {showMenu && (
               <>
                 {/* Backdrop interceptor overlay */}
-                <div 
-                  className="fixed inset-0 z-40 cursor-default" 
-                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowMenu(false); }} 
+                <div
+                  className="fixed inset-0 z-40 cursor-default"
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowMenu(false); }}
                 />
-                
-                <div 
+
+                <div
                   className={`absolute right-0 w-48 bg-zinc-950 border border-zinc-800 rounded-xl py-1.5 shadow-2xl z-50 flex flex-col font-sans text-xs text-zinc-300
                     ${openUpward ? "bottom-8 mb-1" : "top-8 mt-1"}`}
                   onClick={(e) => { e.stopPropagation(); }}
                 >
-                  {/* Pin/Unpin on profile option - available anywhere if the logged-in user is the author */}
-                  {currentUserProfile && currentUserProfile.user_id === thread.authorId && (
+                  {/* Pin/Unpin on profile option - only available on user's own profile page */}
+                  {isProfileView && isOwnProfile && currentUserProfile && currentUserProfile.user_id === thread.authorId && (
                     <button
-                      onClick={(e) => { 
-                        e.preventDefault(); 
-                        e.stopPropagation(); 
-                        setShowMenu(false); 
-                        handleProfilePinToggleLocal(e); 
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setShowMenu(false);
+                        handleProfilePinToggleLocal(e);
                       }}
                       className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer font-semibold"
                     >
@@ -200,11 +207,11 @@ export function ThreadCard({
                   {/* Bookmark Toggle option */}
                   {onBookmarkToggle && (
                     <button
-                      onClick={(e) => { 
-                        e.preventDefault(); 
-                        e.stopPropagation(); 
-                        setShowMenu(false); 
-                        onBookmarkToggle(thread); 
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setShowMenu(false);
+                        onBookmarkToggle(thread);
                       }}
                       className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
                     >
@@ -216,11 +223,11 @@ export function ThreadCard({
                   {/* Delete option (Admin only) */}
                   {isAdmin && onDelete && (
                     <button
-                      onClick={(e) => { 
-                        e.preventDefault(); 
-                        e.stopPropagation(); 
-                        setShowMenu(false); 
-                        setIsConfirmOpen(true); 
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setShowMenu(false);
+                        setIsConfirmOpen(true);
                       }}
                       className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-red-400 text-red-500/80 border-t border-zinc-900 flex items-center gap-2 transition-colors cursor-pointer font-semibold"
                     >
@@ -233,7 +240,7 @@ export function ThreadCard({
           </div>
 
           {/* User avatar Column */}
-          <Link 
+          <Link
             to={`/profile/${username}`}
             onClick={(e) => e.stopPropagation()}
             className="shrink-0 w-9 h-9 rounded-full overflow-hidden border border-zinc-800 bg-zinc-900/80 flex items-center justify-center text-sm font-bold text-rose-500 select-none hover:opacity-85"
@@ -249,7 +256,7 @@ export function ThreadCard({
           <div className="flex-1 min-w-0 space-y-2">
             {/* Metadata Row */}
             <div className="flex items-center gap-2 flex-wrap text-[10px] font-mono text-zinc-500 tracking-wider">
-              <Link 
+              <Link
                 to={`/profile/${username}`}
                 onClick={(e) => e.stopPropagation()}
                 className="font-semibold text-rose-400 hover:text-rose-300 hover:underline transition-colors"
@@ -289,7 +296,7 @@ export function ThreadCard({
             <div className="flex items-center justify-between gap-4 pt-2 border-t border-zinc-900 flex-wrap">
               {/* Left: Dynamic Flair Badge */}
               {flair ? (
-                <span 
+                <span
                   style={{
                     borderColor: `${flairColor}35`,
                     color: flairColor,
@@ -314,8 +321,8 @@ export function ThreadCard({
                   <button
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleVote("up"); }}
                     className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
-                      ${upvoted 
-                        ? "text-rose-500 bg-rose-500/10" 
+                      ${upvoted
+                        ? "text-rose-500 bg-rose-500/10"
                         : "text-zinc-500 hover:text-rose-400 hover:bg-rose-500/5"}`}
                     title="Upvote"
                   >
@@ -328,8 +335,8 @@ export function ThreadCard({
                   <button
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleVote("down"); }}
                     className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
-                      ${downvoted 
-                        ? "text-blue-500 bg-blue-500/10" 
+                      ${downvoted
+                        ? "text-blue-500 bg-blue-500/10"
                         : "text-zinc-500 hover:text-blue-400 hover:bg-blue-500/5"}`}
                     title="Downvote"
                   >
@@ -351,7 +358,7 @@ export function ThreadCard({
             </div>
           </div>
         </div>
-      </Link>
+      </div>
 
       {/* ConfirmModal lives outside the Link to prevent nested interactive elements */}
       {isAdmin && onDelete && (

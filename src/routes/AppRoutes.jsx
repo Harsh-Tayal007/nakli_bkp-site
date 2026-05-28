@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useStreak } from "@/hooks/useStreak";
 import {
   RefreshCw, Loader2, ShieldAlert, Flame, Trophy, Award,
-  History, PlayCircle, Sparkles, Calendar, MessageSquare, Image, Check, Bookmark, ChevronRight, ArrowLeft, X
+  History, PlayCircle, Sparkles, Calendar, MessageSquare, Image, Check, Bookmark, ChevronRight, ArrowLeft, X, ExternalLink
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/context/ToastContext";
@@ -657,7 +657,7 @@ export function UserDashboardHome() {
         userId={user?.$id}
       />
 
-      <div className="space-y-5 max-w-3xl pb-10">
+      <div className="space-y-5 max-w-3xl mx-auto pb-10">
 
         {/* ══ 1. HERO BANNER ══════════════════════════════════════ */}
         <div className="relative overflow-hidden rounded-2xl bg-[#111113] border border-white/8 p-6 md:p-7">
@@ -969,6 +969,8 @@ export function AppRoutes() {
             <Route path="/profile/:username" element={<UserProfile />} />
             <Route path="/leaderboard" element={<Leaderboard />} />
             <Route path="/updates" element={<UpdatesPage />} />
+            <Route path="/forum" element={<Forum />} />
+            <Route path="/forum/:threadId" element={<ThreadDetail />} />
 
             {/* Restricted pages requiring authentication inside the Sidebar Layout */}
             <Route element={<ProtectedRoute><Outlet /></ProtectedRoute>}>
@@ -976,8 +978,6 @@ export function AppRoutes() {
               <Route path="/dashboard/settings" element={<ProfileSettings />} />
               <Route path="/chat" element={<Chatroom />} />
               <Route path="/quiz" element={<Quiz />} />
-              <Route path="/forum" element={<Forum />} />
-              <Route path="/forum/:threadId" element={<ThreadDetail />} />
             </Route>
           </Route>
 

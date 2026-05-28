@@ -53,9 +53,15 @@ export function ThreadDetail() {
           console.warn("[ThreadDetail] Failed to load thread author profile:", uErr);
         }
 
-        if (user?.$id) {
-          incrementViewCount(threadId, user.$id);
+        let viewerId = user?.$id;
+        if (!viewerId) {
+          viewerId = localStorage.getItem("forum_guest_id");
+          if (!viewerId) {
+            viewerId = "guest_" + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+            localStorage.setItem("forum_guest_id", viewerId);
+          }
         }
+        incrementViewCount(threadId, viewerId);
       } catch (err) {
         setError(err.message || "Failed to load thread details.");
       } finally {
@@ -98,29 +104,6 @@ export function ThreadDetail() {
     setShowMenu(!showMenu);
   };
 
-  const handleProfilePinToggle = async () => {
-    if (!profile || user?.$id !== thread?.authorId) return;
-    
-    const isCurrentlyPinned = profile.pinned_thread_id === threadId;
-    const newPinnedId = isCurrentlyPinned ? "" : threadId;
-    
-    try {
-      const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
-      await databases.updateDocument(DATABASE_ID, COLLECTION_ID, profile.$id, {
-        pinned_thread_id: newPinnedId
-      });
-      
-      // Update global auth store state
-      const { setProfile } = useAuthStore.getState();
-      const updatedProfile = { ...profile, pinned_thread_id: newPinnedId };
-      setProfile(updatedProfile);
-      
-      showSuccess(isCurrentlyPinned ? "Post unpinned from profile." : "Post pinned to profile!");
-    } catch (err) {
-      console.error(err);
-      showError("Failed to update pinned post.");
-    }
-  };
 
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState(null);
@@ -325,21 +308,6 @@ export function ThreadDetail() {
                         {isBookmarked(threadId) ? "Remove Bookmark" : "Save Discussion"}
                       </button>
 
-                      {/* Pin/Unpin on profile option - only for author */}
-                      {user && user.$id === thread.authorId && profile && (
-                        <button
-                          onClick={(e) => { 
-                            e.preventDefault(); 
-                            e.stopPropagation(); 
-                            setShowMenu(false); 
-                            handleProfilePinToggle(); 
-                          }}
-                          className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer font-semibold border-t border-zinc-900"
-                        >
-                          <Pin size={12} className={profile.pinned_thread_id === threadId ? "text-emerald-500 fill-emerald-500" : "text-zinc-500"} />
-                          {profile.pinned_thread_id === threadId ? "Unpin From Profile" : "Pin to Profile"}
-                        </button>
-                      )}
 
                       {/* Report option - only for non-authors */}
                       {user && thread.authorId !== user.$id && (

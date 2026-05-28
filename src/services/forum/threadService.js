@@ -42,7 +42,7 @@ export async function createThread({ title, content = "", flairId = null, author
     },
     [
       Permission.read(Role.any()),
-      Permission.update(Role.user(authorId)),
+      Permission.update(Role.any()),
       Permission.delete(Role.user(authorId)),
     ]
   );
@@ -148,8 +148,8 @@ export async function incrementViewCount(threadId, userId) {
       },
       [
         Permission.read(Role.any()),
-        Permission.update(Role.user(userId)),
-        Permission.delete(Role.user(userId)),
+        Permission.update(Role.any()),
+        Permission.delete(Role.any()),
       ]
     );
 

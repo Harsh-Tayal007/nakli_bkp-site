@@ -158,7 +158,7 @@ export async function createReply({
       },
       [
         Permission.read(Role.any()),
-        Permission.update(Role.user(authorId)),
+        Permission.update(Role.any()),
         Permission.delete(Role.user(authorId)),
       ]
     );

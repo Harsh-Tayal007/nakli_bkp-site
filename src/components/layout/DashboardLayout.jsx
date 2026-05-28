@@ -4,13 +4,16 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, Settings, Menu, X, Pin, PinOff, LogOut,
   Trophy, MessageSquare, CheckSquare, HelpCircle,
-  ChevronDown, Flame, User, Sparkles, Link2, Compass, Search, ShieldAlert, Megaphone,
+  ChevronDown, Flame, User, Sparkles, Link2, Compass, Search, Megaphone,
   Image, MessagesSquare
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useSidebar } from "@/context/SidebarContext";
 import { useToast } from "@/context/ToastContext";
 import { UserSearchModal } from "../profile/UserSearchModal";
+import { StreakToast } from "@/components/streak/StreakToast";
+import { useStreakToastStore } from "@/store/useStreakToastStore";
+import { GlobalNavbar } from "../GlobalNavbar";
 
 /* ─── no-scrollbar injection ─────────────────────────────────── */
 if (typeof document !== "undefined" && !document.getElementById("__no-scrollbar__")) {
@@ -22,6 +25,8 @@ if (typeof document !== "undefined" && !document.getElementById("__no-scrollbar_
 
 const EXPANDED_W = 272;
 const COLLAPSED_W = 68;
+const NAVBAR_H = 72;   // must match GlobalNavbar height
+const SIDEBAR_H = 68;  // sidebar header height — kept close to navbar
 
 /* ─── Section label ───────────────────────────────────────────── */
 function NavLabel({ label, visible }) {
@@ -59,8 +64,6 @@ function NavItem({ item, active, expanded, onClick }) {
       >
         {item.name}
       </motion.span>
-
-      {/* Tooltip in collapsed mode */}
       {!expanded && (
         <span className="pointer-events-none absolute left-full ml-3 z-[60] hidden group-hover:block bg-popover border border-border text-foreground text-xs font-medium px-2.5 py-1.5 rounded-lg shadow-lg whitespace-nowrap">
           {item.name}
@@ -90,9 +93,7 @@ function NavGroup({ group, currentPath, expanded, onNavigate, defaultOpen = fals
             : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
           }`}
       >
-        <group.icon
-          className={`h-4 w-4 shrink-0 ${hasActive ? "text-foreground" : "text-muted-foreground"}`}
-        />
+        <group.icon className={`h-4 w-4 shrink-0 ${hasActive ? "text-foreground" : "text-muted-foreground"}`} />
         <motion.span
           animate={{ opacity: expanded ? 1 : 0, width: expanded ? "auto" : 0 }}
           transition={{ duration: 0.15 }}
@@ -105,7 +106,6 @@ function NavGroup({ group, currentPath, expanded, onNavigate, defaultOpen = fals
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
           </motion.div>
         )}
-        {/* Collapsed tooltip */}
         {!expanded && (
           <span className="pointer-events-none absolute left-full ml-3 z-[60] hidden group-hover:block bg-popover border border-border text-foreground text-xs font-medium px-2.5 py-1.5 rounded-lg shadow-lg whitespace-nowrap">
             {group.name}
@@ -164,12 +164,6 @@ function DashboardSidebar({ onSearchOpen }) {
 
   const onNavigate = () => { if (isMobile) setIsOpen(false); };
 
-  /* ── Navigation hierarchy ──────────────────────────────────────
-     MY SPACE   → personal pages (dashboard overview, profile, settings)
-     ACTIVITY   → things to do — open by default
-     DISCOVER   → browse content — collapsed by default
-  ─────────────────────────────────────────────────────────────── */
-
   const mySpaceItems = [
     { name: "Overview", path: "/dashboard", icon: LayoutDashboard },
     { name: "My Profile", path: `/profile/${profile?.username || "me"}`, icon: User },
@@ -209,13 +203,16 @@ function DashboardSidebar({ onSearchOpen }) {
       transition={{ type: "spring", stiffness: 320, damping: 32 }}
       onMouseEnter={() => { if (!isMobile && !isPinned) setIsOpen(true); }}
       onMouseLeave={handleSidebarLeave}
-      className="fixed inset-y-0 left-0 z-50 flex flex-col bg-card border-r border-border overflow-hidden"
-      style={{ willChange: "width, transform" }}
+      className="fixed inset-y-0 left-0 flex flex-col bg-card border-r border-border overflow-hidden"
+      // ── KEY FIX: z-[60] > navbar z-[50] so sidebar paints over the navbar
+      // strip on the left edge, giving a seamless full-height panel look.
+      style={{ zIndex: 60, willChange: "width, transform" }}
     >
-      {/* ── Header ── */}
-      <div className="h-[68px] flex items-center shrink-0 px-4 border-b border-border gap-3">
-
-        {/* Logo mark + wordmark — entire unit links to "/" */}
+      {/* ── Header — same visual weight as navbar ── */}
+      <div
+        className="flex items-center shrink-0 px-4 border-b border-border gap-3"
+        style={{ height: NAVBAR_H }} // matches navbar exactly → no seam
+      >
         <Link
           to="/"
           onClick={() => isMobile && toggleSidebar()}
@@ -230,7 +227,6 @@ function DashboardSidebar({ onSearchOpen }) {
             transition={{ duration: 0.15 }}
             className="flex flex-col overflow-hidden"
           >
-            {/* ── Brand wordmark: HAIL (red) + Bantai (white) ── */}
             <span className="font-heading font-black text-base tracking-tight leading-none whitespace-nowrap select-none">
               <span className="text-primary">HAIL</span>
               <span className="text-foreground">Bantai</span>
@@ -241,7 +237,6 @@ function DashboardSidebar({ onSearchOpen }) {
           </motion.div>
         </Link>
 
-        {/* Pin / close controls — pushed to the far right */}
         {expanded && !isMobile && (
           <button
             onClick={togglePin}
@@ -327,8 +322,6 @@ function DashboardSidebar({ onSearchOpen }) {
 
       {/* ── Navigation ── */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar py-3 px-2 space-y-0.5">
-
-        {/* ── MY SPACE ── */}
         <NavLabel label="My Space" visible={expanded} />
         <div className="space-y-0.5">
           {mySpaceItems.map(item => (
@@ -344,7 +337,6 @@ function DashboardSidebar({ onSearchOpen }) {
 
         <div className={`h-px bg-border/40 ${expanded ? "my-3 mx-3" : "my-2 mx-1"}`} />
 
-        {/* ── ACTIVITY ── */}
         <NavLabel label="Activity" visible={expanded} />
         <NavGroup
           group={activityGroup}
@@ -356,7 +348,6 @@ function DashboardSidebar({ onSearchOpen }) {
 
         <div className={`h-px bg-border/40 ${expanded ? "my-3 mx-3" : "my-2 mx-1"}`} />
 
-        {/* ── DISCOVER ── */}
         <NavLabel label="Discover" visible={expanded} />
         <NavGroup
           group={discoverGroup}
@@ -398,26 +389,16 @@ function DashboardSidebar({ onSearchOpen }) {
 /* ═══════════════════════════════════════════════════════════════ */
 export function DashboardLayout() {
   const { isMobile, isOpen, isPinned, toggleSidebar, handleEdgeHover } = useSidebar();
-  const { user, profile, logout } = useAuthStore();
+  const { profile } = useAuthStore();
   const location = useLocation();
   const navigate = useNavigate();
-  const { showSuccess } = useToast();
 
   const [searchOpen, setSearchOpen] = useState(false);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const dropdownRef = useRef(null);
 
+  // When pinned the sidebar occupies real space; when collapsed it floats over content
   const sidebarWidth = isMobile ? 0 : (isPinned ? EXPANDED_W : COLLAPSED_W);
-  const isAdmin = ["admin", "super_admin", "moderator"].includes(profile?.role);
 
-  // Click-outside for profile dropdown
-  useEffect(() => {
-    const fn = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) setDropdownOpen(false);
-    };
-    document.addEventListener("mousedown", fn);
-    return () => document.removeEventListener("mousedown", fn);
-  }, []);
+  const { toast: streakToast, hideStreakToast } = useStreakToastStore();
 
   // Global "/" shortcut → open search
   useEffect(() => {
@@ -431,39 +412,19 @@ export function DashboardLayout() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  const handleLogout = async () => {
-    await logout();
-    showSuccess("Logged out successfully");
-    setDropdownOpen(false);
-    navigate("/");
-  };
-
-  // Friendly page title from path
-  const pageTitle = (() => {
-    const p = location.pathname;
-    if (p === "/dashboard") return "Overview";
-    if (p === "/dashboard/settings") return "Settings";
-    if (p === "/quiz") return "BKP Quiz";
-    if (p === "/leaderboard") return "Leaderboard";
-    if (p === "/wall") return "Fan Wall";
-    if (p === "/chat") return "Live Chatroom";
-    if (p === "/updates") return "Update Logs";
-    if (p === "/gallery") return "Artwork Gallery";
-    if (p === "/forum") return "Community Forum";
-    if (p.startsWith("/forum/")) return "Discussion Thread";
-    if (p.startsWith("/profile")) return "My Profile";
-    return "Dashboard";
-  })();
-
   return (
-    <div className="min-h-screen bg-background text-foreground flex overflow-hidden">
+    /*
+      Root shell: plain flex row, full viewport.
+      No overflow:hidden here — that would clip fixed children.
+    */
+    <div className="h-screen bg-background text-foreground flex overflow-hidden">
 
       {/* Edge hover strip (desktop only, unpinned) */}
       {!isMobile && !isPinned && (
         <div className="fixed inset-y-0 left-0 w-2 z-40" onMouseEnter={handleEdgeHover} />
       )}
 
-      {/* Mobile backdrop */}
+      {/* Mobile backdrop — z-[55] sits between sidebar(60) and content(40) */}
       <AnimatePresence>
         {isMobile && isOpen && (
           <motion.div
@@ -473,132 +434,53 @@ export function DashboardLayout() {
             onClick={toggleSidebar}
             onWheel={e => e.stopPropagation()}
             onTouchMove={e => e.stopPropagation()}
-            className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm touch-none"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm touch-none"
+            style={{ zIndex: 55 }}
           />
         )}
       </AnimatePresence>
 
+      {/* Sidebar — z-[60], renders over the navbar strip on the left edge */}
       <DashboardSidebar onSearchOpen={() => setSearchOpen(true)} />
 
-      {/* ── Main content ── */}
-      <motion.main
+      {/*
+        Main column: offset by sidebar width (when pinned) so content
+        never hides behind the sidebar. Uses flex-col so the sticky
+        navbar + scrollable content stack vertically.
+      */}
+      <motion.div
         initial={false}
         animate={{ marginLeft: sidebarWidth }}
         transition={{ type: "spring", stiffness: 320, damping: 32 }}
-        className="flex-1 flex flex-col min-h-screen overflow-hidden"
+        className="flex flex-col flex-1 h-screen overflow-hidden"
         style={{ willChange: "margin-left" }}
       >
-        {/* Sticky top bar */}
-        <header className="h-[68px] border-b border-border bg-card/80 backdrop-blur-md flex items-center justify-between px-5 shrink-0 sticky top-0 z-30">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={toggleSidebar}
-              className="p-2 -ml-1 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors"
-              aria-label="Toggle sidebar"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <div>
-              <h1 className="font-heading font-black text-base leading-none">{pageTitle}</h1>
-              {profile?.username && (
-                <p className="text-[10px] text-muted-foreground mt-0.5">@{profile.username}</p>
-              )}
-            </div>
-          </div>
+        {/*
+          GlobalNavbar: sticky top-0, z-[50].
+          The sidebar (z-60) floats above it on the left — so the sidebar
+          header appears seamlessly continuous with the navbar.
+          Pass hideLogo so the logo isn't duplicated (sidebar owns it).
+        */}
+        <GlobalNavbar hideLogo />
 
-          {/* Right side: updates bell, streak, avatar dropdown */}
-          <div className="flex items-center gap-3">
-            <Link
-              to="/updates"
-              className="hidden md:flex items-center justify-center w-8 h-8 rounded-full border border-border bg-muted/30 hover:bg-muted/60 text-muted-foreground hover:text-foreground transition-all duration-200"
-              title="Platform updates & changelogs"
-            >
-              <Megaphone className="h-4 w-4" />
-            </Link>
-
-            {profile?.streak_days > 0 && (
-              <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 bg-orange-500/10 border border-orange-500/20 text-orange-500 rounded-full text-xs font-bold select-none">
-                <Flame className="h-3.5 w-3.5 fill-orange-500" />
-                <span>{profile.streak_days}</span>
-              </div>
-            )}
-
-            {/* Profile dropdown */}
-            <div className="relative" ref={dropdownRef}>
-              <button
-                onClick={() => setDropdownOpen(v => !v)}
-                className="flex items-center gap-2 pl-1 pr-3 py-1 rounded-full border border-border bg-muted/30 hover:bg-muted/60 transition-colors"
-              >
-                <div className="w-7 h-7 rounded-full overflow-hidden border border-border bg-muted flex items-center justify-center text-xs font-bold text-primary">
-                  {profile?.avatar_url
-                    ? <img src={profile.avatar_url} alt="" className="w-full h-full object-cover" />
-                    : profile?.username?.charAt(0).toUpperCase()
-                  }
-                </div>
-                <span className="text-xs font-semibold max-w-[80px] truncate hidden sm:block">
-                  {profile?.username}
-                </span>
-                <ChevronDown className={`h-3 w-3 text-muted-foreground transition-transform duration-200 ${dropdownOpen ? "rotate-180" : ""}`} />
-              </button>
-
-              <AnimatePresence>
-                {dropdownOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 6, scale: 0.97 }}
-                    transition={{ duration: 0.13 }}
-                    className="absolute right-0 top-full mt-2 w-52 bg-card border border-border rounded-2xl shadow-xl p-1.5 z-50 origin-top-right"
-                  >
-                    <div className="px-3 py-2 mb-1 border-b border-border/50">
-                      <p className="font-semibold text-xs truncate">{profile?.username || user?.name}</p>
-                      <p className="text-[10px] text-muted-foreground truncate">{user?.email}</p>
-                    </div>
-                    {[
-                      { label: "View Profile", path: `/profile/${profile?.username}`, icon: User },
-                      { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
-                      { label: "Settings", path: "/dashboard/settings", icon: Settings },
-                      ...(isAdmin ? [{ label: "Admin Console", path: "/admin", icon: ShieldAlert, external: true }] : [])
-                    ].map(({ label, path, icon: Icon, external }) => (
-                      <Link
-                        key={path}
-                        to={path}
-                        target={external ? "_blank" : undefined}
-                        rel={external ? "noopener noreferrer" : undefined}
-                        onClick={() => setDropdownOpen(false)}
-                        className={`flex items-center gap-2.5 px-3 py-2 text-xs hover:bg-muted/60 rounded-xl transition-colors ${label === "Admin Console"
-                            ? "text-amber-500 font-semibold"
-                            : "text-muted-foreground hover:text-foreground"
-                          }`}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
-                        {label}
-                      </Link>
-                    ))}
-                    <div className="my-1 h-px bg-border/50" />
-                    <button
-                      onClick={handleLogout}
-                      className="flex items-center gap-2.5 w-full px-3 py-2 text-xs text-red-500 hover:text-red-400 hover:bg-red-500/8 rounded-xl transition-colors font-medium text-left"
-                    >
-                      <LogOut className="h-3.5 w-3.5 shrink-0" />
-                      Logout
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          </div>
-        </header>
-
-        {/* Page content */}
-        <div className="flex-1 overflow-y-auto no-scrollbar p-5 md:p-8">
-          <div className="max-w-5xl mx-auto">
+        {/* Scrollable page content */}
+        <main className="flex-1 overflow-y-auto no-scrollbar px-5 pb-5 pt-0 md:px-8 md:pb-8 md:pt-0">
+          <div className="max-w-5xl mx-auto pt-5 md:pt-8">
             <Outlet />
           </div>
-        </div>
-      </motion.main>
+        </main>
+      </motion.div>
 
       <UserSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+
+      {streakToast && (
+        <StreakToast
+          days={streakToast.days}
+          xp={streakToast.xp}
+          rankUp={streakToast.rankUp}
+          onDismiss={hideStreakToast}
+        />
+      )}
     </div>
   );
 }
