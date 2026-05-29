@@ -255,7 +255,7 @@ export function ThreadCard({
           {/* Content Column */}
           <div className="flex-1 min-w-0 space-y-2">
             {/* Metadata Row */}
-            <div className="flex items-center gap-2 flex-wrap text-[10px] font-mono text-zinc-500 tracking-wider">
+            <div className="flex items-center gap-2 flex-nowrap overflow-hidden text-[10px] font-mono text-zinc-500 tracking-wider">
               <Link
                 to={`/profile/${username}`}
                 onClick={(e) => e.stopPropagation()}
@@ -281,7 +281,7 @@ export function ThreadCard({
             </div>
 
             {/* Title */}
-            <h3 className="font-heading font-extrabold text-base tracking-tight text-zinc-100 group-hover/card:text-rose-400 transition-colors uppercase leading-snug line-clamp-2 pr-12">
+            <h3 className="font-heading font-extrabold text-base tracking-tight text-zinc-100 group-hover/card:text-rose-400 transition-colors uppercase leading-snug line-clamp-2 pr-16">
               {thread.title}
             </h3>
 

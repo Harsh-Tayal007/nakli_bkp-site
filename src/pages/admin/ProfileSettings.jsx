@@ -1296,8 +1296,8 @@ export function ProfileSettings() {
               </SectionCard>
             </div>
 
-            {/* ── Sticky save bar ── */}
-            <div className="ps-save-bar">
+            {/* ── Sticky save bar — only shown after changes ── */}
+            {dirty && <div className="ps-save-bar">
               <div className="ps-save-status">
                 {dirty
                   ? <span>Unsaved changes <span className="ps-unsaved">●</span></span>
@@ -1322,7 +1322,7 @@ export function ProfileSettings() {
                     : <><Check size={13} /> Save Profile</>}
                 </button>
               </div>
-            </div>
+            </div>}
 
           </div>
         </form>
