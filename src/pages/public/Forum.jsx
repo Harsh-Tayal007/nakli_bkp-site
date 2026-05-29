@@ -258,7 +258,7 @@ export function Forum() {
       <div className="absolute bottom-10 right-1/4 w-[400px] h-[400px] bg-amber-500/3 rounded-full blur-[100px] pointer-events-none select-none" />
 
       {/* Main container */}
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6 relative z-10">
+      <div className="max-w-5xl mx-auto px-0 sm:px-6 lg:px-8 pt-6 space-y-6 relative z-10">
 
         {/* ── Banner ── */}
         <div className="relative overflow-hidden rounded-3xl border border-zinc-900 bg-zinc-950/70 p-6 sm:p-8 shadow-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">

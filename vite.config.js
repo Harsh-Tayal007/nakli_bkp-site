@@ -13,4 +13,16 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  server: {
+    watch: {
+      // Exclude native build dirs from the file watcher — prevents the
+      // "UNKNOWN: scandir android/capacitor-cordova-android-plugins" crash
+      ignored: [
+        "**/android/**",
+        "**/dist/**",
+        "**/node_modules/**",
+      ],
+    },
+  },
 })
+

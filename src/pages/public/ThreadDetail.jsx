@@ -205,14 +205,14 @@ export function ThreadDetail() {
         </div>
 
         {/* Thread OP Header Card */}
-        <div className="relative overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-950/60 shadow-xl group/card hover:bg-zinc-950/80 transition-all duration-200">
+        <div className="relative overflow-visible rounded-2xl border border-zinc-800/80 bg-zinc-950/60 shadow-xl group/card hover:bg-zinc-950/80 transition-all duration-200">
           {/* Radial glow on hover */}
           <div className="absolute inset-0 bg-radial-gradient from-rose-500/3 via-transparent to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 pointer-events-none select-none" />
 
           {/* Card body */}
           <div className="p-5 sm:p-7 space-y-5 relative z-10">
 
-            {/* ── Row 1: Title + Action Buttons ── */}
+            {/* ── Row 1: Title ── */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
 
               {/* Title block */}
@@ -247,108 +247,7 @@ export function ThreadDetail() {
                     </span>
                   )}
                   
-                  {/* Green Profile Pin - Stickied Post hover alert popup */}
-                  {(authorProfile?.pinned_thread_id === thread.$id || (profile?.user_id === thread.authorId && profile?.pinned_thread_id === thread.$id)) && (
-                    <div 
-                      className="text-emerald-500 p-1 cursor-help hover:scale-105 transition-transform"
-                      title="Stickied post"
-                    >
-                      <Pin size={13} className="fill-emerald-500 rotate-45" />
-                    </div>
-                  )}
                 </div>
-              </div>
-
-              {/* ── Share + Options buttons ── always on same row, right-aligned */}
-              <div className="flex items-center gap-2 shrink-0 self-start sm:pt-1 relative">
-                {/* Share Button — uses Share2 icon for a proper share arrow */}
-                <button
-                  onClick={handleShare}
-                  className="flex items-center gap-1.5 h-8 px-3.5 rounded-full border border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 hover:bg-zinc-800/70 text-[10px] font-mono font-bold uppercase tracking-wider transition-all duration-150 cursor-pointer active:scale-95 select-none"
-                  title="Share this discussion"
-                >
-                  <Share2 size={11} className="text-rose-500" />
-                  <span>Share</span>
-                </button>
-
-                {/* Three-dots options button */}
-                <button
-                  ref={menuButtonRef}
-                  onClick={handleMenuToggle}
-                  className="flex items-center justify-center w-8 h-8 rounded-full border border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 hover:bg-zinc-800/70 transition-colors cursor-pointer select-none"
-                  title="Options"
-                >
-                  <MoreHorizontal size={14} />
-                </button>
-
-                {/* Options Dropdown Menu */}
-                {showMenu && (
-                  <>
-                    <div 
-                      className="fixed inset-0 z-40 cursor-default" 
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowMenu(false); }} 
-                    />
-                    
-                    <div 
-                      className={`absolute right-0 w-48 bg-zinc-950 border border-zinc-800 rounded-xl py-1.5 shadow-2xl z-50 flex flex-col font-sans text-xs text-zinc-300
-                        ${openUpward ? "bottom-9 mb-1" : "top-9 mt-1"}`}
-                      onClick={(e) => { e.stopPropagation(); }}
-                    >
-                      {/* Save / Unsave (Bookmark) option */}
-                      <button
-                        onClick={(e) => { 
-                          e.preventDefault(); 
-                          e.stopPropagation(); 
-                          setShowMenu(false); 
-                          handleBookmarkToggle(thread); 
-                        }}
-                        className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer font-medium"
-                      >
-                        <Bookmark size={12} className={isBookmarked(threadId) ? "text-amber-500 fill-amber-500" : "text-zinc-500"} />
-                        {isBookmarked(threadId) ? "Remove Bookmark" : "Save Discussion"}
-                      </button>
-
-
-                      {/* Report option - only for non-authors */}
-                      {user && thread.authorId !== user.$id && (
-                        <button
-                          onClick={(e) => { 
-                            e.preventDefault(); 
-                            e.stopPropagation(); 
-                            setShowMenu(false); 
-                            setReportTarget({
-                              targetType: "thread",
-                              targetId: threadId,
-                              targetAuthorId: thread.authorId,
-                              targetAuthorUsername: username,
-                              contentPreview: thread.title,
-                            });
-                          }}
-                          className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-rose-400 flex items-center gap-2 transition-colors cursor-pointer font-medium border-t border-zinc-900"
-                        >
-                          <Flag size={12} className="text-zinc-500" />
-                          <span>Report Discussion</span>
-                        </button>
-                      )}
-
-                      {/* Delete option - only for Admin */}
-                      {isAdmin && (
-                        <button
-                          onClick={(e) => { 
-                            e.preventDefault(); 
-                            e.stopPropagation(); 
-                            setShowMenu(false); 
-                            handleAdminDelete(); 
-                          }}
-                          className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-red-400 text-red-500/80 flex items-center gap-2 transition-colors cursor-pointer font-semibold border-t border-zinc-900"
-                        >
-                          <Trash2 size={12} />
-                          <span>Delete Discussion</span>
-                        </button>
-                      )}
-                    </div>
-                  </>
-                )}
               </div>
             </div>
 
@@ -430,17 +329,100 @@ export function ThreadDetail() {
                 </div>
               </div>
 
-              {/* Admin Delete */}
-              {isAdmin && (
+              {/* Bottom Right Actions: Share + Options Menu */}
+              <div className="flex items-center gap-2 ml-auto sm:ml-0">
+                {/* Share Button — uses Share2 icon for a proper share arrow */}
                 <button
-                  onClick={handleAdminDelete}
-                  className="flex items-center gap-1.5 h-7 px-3 rounded-full border border-transparent bg-red-950/30 text-red-500/70 hover:text-red-400 hover:bg-red-950/50 transition-all duration-150 text-[10px] font-mono font-bold uppercase tracking-wider cursor-pointer"
-                  title="Admin Delete Thread"
+                  onClick={handleShare}
+                  className="flex items-center gap-1.5 h-8 sm:px-3.5 px-2.5 rounded-full border border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 hover:bg-zinc-800/70 text-[10px] font-mono font-bold uppercase tracking-wider transition-all duration-150 cursor-pointer active:scale-95 select-none"
+                  title="Share this discussion"
                 >
-                  <Trash2 size={11} />
-                  <span>Delete</span>
+                  <Share2 size={11} className="text-rose-500" />
+                  <span className="hidden sm:inline">Share</span>
                 </button>
-              )}
+
+                {/* Dropdown Container */}
+                <div className="relative">
+                  {/* Three-dots options button */}
+                  <button
+                    ref={menuButtonRef}
+                    onClick={handleMenuToggle}
+                    className="flex items-center justify-center w-8 h-8 rounded-full border border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 hover:bg-zinc-800/70 transition-colors cursor-pointer select-none"
+                    title="Options"
+                  >
+                    <MoreHorizontal size={14} />
+                  </button>
+
+                  {/* Options Dropdown Menu */}
+                  {showMenu && (
+                    <>
+                      <div 
+                        className="fixed inset-0 z-40 cursor-default" 
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowMenu(false); }} 
+                      />
+                      
+                      <div 
+                        className={`absolute right-0 w-48 bg-zinc-950 border border-zinc-800 rounded-xl py-1.5 shadow-2xl z-50 flex flex-col font-sans text-xs text-zinc-300
+                          ${openUpward ? "bottom-9 mb-1" : "top-9 mt-1"}`}
+                        onClick={(e) => { e.stopPropagation(); }}
+                      >
+                      {/* Save / Unsave (Bookmark) option */}
+                      <button
+                        onClick={(e) => { 
+                          e.preventDefault(); 
+                          e.stopPropagation(); 
+                          setShowMenu(false); 
+                          handleBookmarkToggle(thread); 
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer font-medium"
+                      >
+                        <Bookmark size={12} className={isBookmarked(threadId) ? "text-amber-500 fill-amber-500" : "text-zinc-500"} />
+                        {isBookmarked(threadId) ? "Remove Bookmark" : "Save Discussion"}
+                      </button>
+
+
+                      {/* Report option - only for non-authors */}
+                      {user && thread.authorId !== user.$id && (
+                        <button
+                          onClick={(e) => { 
+                            e.preventDefault(); 
+                            e.stopPropagation(); 
+                            setShowMenu(false); 
+                            setReportTarget({
+                              targetType: "thread",
+                              targetId: threadId,
+                              targetAuthorId: thread.authorId,
+                              targetAuthorUsername: username,
+                              contentPreview: thread.title,
+                            });
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-rose-400 flex items-center gap-2 transition-colors cursor-pointer font-medium border-t border-zinc-900"
+                        >
+                          <Flag size={12} className="text-zinc-500" />
+                          <span>Report Discussion</span>
+                        </button>
+                      )}
+
+                      {/* Delete option - only for Admin */}
+                      {isAdmin && (
+                        <button
+                          onClick={(e) => { 
+                            e.preventDefault(); 
+                            e.stopPropagation(); 
+                            setShowMenu(false); 
+                            handleAdminDelete(); 
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-red-400 text-red-500/80 flex items-center gap-2 transition-colors cursor-pointer font-semibold border-t border-zinc-900"
+                        >
+                          <Trash2 size={12} />
+                          <span>Delete Discussion</span>
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+                </div>
+              </div>
             </div>
           </div>
         </div>

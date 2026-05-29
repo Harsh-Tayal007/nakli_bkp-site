@@ -248,9 +248,9 @@ export function CreateReplyBox({
       )}
 
       {/* Footer */}
-      <div className="flex items-center justify-between p-3 border-t border-zinc-900/60 bg-zinc-950/20">
+      <div className="flex items-center justify-between px-3 py-2 border-t border-zinc-900/60 bg-zinc-950/20">
         {/* Attachment buttons */}
-        <div className="flex items-center gap-1.5 select-none">
+        <div className="flex items-center gap-1 select-none">
           <input
             type="file"
             ref={fileInputRef}
@@ -263,9 +263,9 @@ export function CreateReplyBox({
             title="Attach Media"
             onClick={() => fileInputRef.current?.click()}
             disabled={submitting || uploading}
-            className="flex items-center gap-1.5 h-7 px-3 rounded-full border border-zinc-850 bg-zinc-900/40 text-[10px] font-bold text-zinc-300 hover:text-white hover:bg-zinc-800/80 hover:border-zinc-700 transition-all disabled:opacity-40 cursor-pointer animate-none"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer select-none"
           >
-            <Image size={11} className="text-rose-500" />
+            <Image size={13} className="text-rose-500" />
             <span>Media</span>
           </button>
 
@@ -274,22 +274,22 @@ export function CreateReplyBox({
             title="Add GIF"
             onClick={() => setGifPickerOpen(v => !v)}
             disabled={submitting || uploading}
-            className={`flex items-center justify-center h-7 px-3.5 rounded-full border transition-all disabled:opacity-40 cursor-pointer text-[11px] font-mono font-extrabold tracking-wider
+            className={`flex items-center justify-center px-2.5 py-1.5 rounded-full text-xs font-bold active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer
               ${gifPickerOpen
-                ? "border-rose-500/30 bg-rose-500/10 text-rose-400"
-                : "border-zinc-850 bg-zinc-900/40 text-zinc-300 hover:text-white hover:bg-zinc-800/80 hover:border-zinc-700"}`}
+                ? "bg-rose-500/10 text-rose-400 border-rose-500/20"
+                : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50"}`}
           >
             <span>GIF</span>
           </button>
         </div>
 
         {/* Right: cancel + submit */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={handleCancel}
             disabled={submitting || uploading}
-            className="h-7 px-3 rounded-full border border-zinc-800 hover:bg-zinc-900 text-zinc-400 hover:text-white text-[10px] font-bold transition-all cursor-pointer"
+            className="h-7 px-3 rounded-full text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 transition-all cursor-pointer"
           >
             Cancel
           </button>
@@ -298,18 +298,12 @@ export function CreateReplyBox({
             type="button"
             onClick={handlePost}
             disabled={submitting || uploading || (!content.trim() && !imageUrl && !gifUrl)}
-            className="flex items-center gap-1.5 h-7 px-3 rounded-full border border-transparent bg-rose-600 hover:bg-rose-500 disabled:bg-zinc-900 disabled:text-zinc-650 text-[10px] font-extrabold uppercase tracking-widest text-white transition-all active:scale-[0.97] cursor-pointer"
+            className="flex items-center justify-center h-7 px-3 rounded-full bg-rose-600 hover:bg-rose-500 disabled:bg-zinc-900 disabled:text-zinc-650 text-xs font-semibold text-white transition-all active:scale-95 cursor-pointer"
           >
             {submitting || uploading ? (
-              <>
-                <Loader2 size={10} className="animate-spin" />
-                <span>Posting…</span>
-              </>
+              <Loader2 size={12} className="animate-spin" />
             ) : (
-              <>
-                <Send size={10} />
-                <span>{parentReplyId ? "Reply" : "Post Reply"}</span>
-              </>
+              <span>{parentReplyId ? "Reply" : "Post Reply"}</span>
             )}
           </button>
         </div>

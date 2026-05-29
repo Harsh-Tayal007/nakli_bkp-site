@@ -9,7 +9,7 @@ import { trendingGifs, searchGifs } from "@/services/forum/giphy";
  * @param {function} param0.onClose - callback to close picker
  * @returns {React.ReactElement}
  */
-export function GifPicker({ onSelect, onClose }) {
+export function GifPicker({ onSelect, onClose, horizontal = false }) {
   const [gifs, setGifs] = useState([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
@@ -76,6 +76,95 @@ export function GifPicker({ onSelect, onClose }) {
     }
   };
 
+  // Horizontal Infinite Scroll Observer
+  const handleScrollHorizontal = (e) => {
+    const { scrollLeft, scrollWidth, clientWidth } = e.currentTarget;
+    if (scrollWidth - scrollLeft <= clientWidth * 1.5) {
+      if (!loading && hasMore) {
+        const nextOffset = offset + 20;
+        setOffset(nextOffset);
+        loadGifs(search, nextOffset, false);
+      }
+    }
+  };
+
+  if (horizontal) {
+    return (
+      <div className="flex flex-col w-full bg-zinc-950 border-t border-zinc-900 shadow-2xl">
+        {/* GIFs Scrollable Row */}
+        <div 
+          ref={gridContainerRef}
+          onScroll={handleScrollHorizontal}
+          className="flex flex-row overflow-x-auto gap-2 p-2 scroll-hide no-scrollbar bg-zinc-950/40 border-b border-zinc-900/60 max-w-full"
+        >
+          {gifs.length === 0 && !loading ? (
+            <div className="flex-grow text-center py-4 text-[10px] font-mono text-zinc-600 uppercase tracking-widest">
+              No GIFs found
+            </div>
+          ) : (
+            gifs.map(gif => {
+              const url = gif.images?.fixed_height?.url || gif.images?.fixed_height_small?.url;
+              if (!url) return null;
+              
+              return (
+                <button
+                  key={gif.id}
+                  type="button"
+                  onClick={() => onSelect(url)}
+                  className="flex-shrink-0 h-[64px] aspect-video rounded-lg overflow-hidden border border-zinc-900 bg-zinc-900 hover:border-rose-500/40 transition-all duration-200 cursor-pointer active:scale-95 group"
+                >
+                  <img
+                    src={url}
+                    alt={gif.title || "GIF"}
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    loading="lazy"
+                  />
+                </button>
+              );
+            })
+          )}
+          {loading && (
+            <div className="flex-shrink-0 w-16 h-[64px] flex items-center justify-center text-rose-500">
+              <Loader2 size={14} className="animate-spin" />
+            </div>
+          )}
+        </div>
+
+        {/* Search Input Row */}
+        <div className="flex items-center gap-2 p-1.5 bg-zinc-950">
+          <div className="relative flex-1">
+            <Search size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-600" />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search GIFs"
+              className="w-full h-8 pl-8 pr-16 text-xs rounded-full border border-zinc-800 bg-zinc-900/80 text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-rose-500/30 transition-colors font-body"
+            />
+            {search && (
+              <button 
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-14 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+              >
+                <X size={12} />
+              </button>
+            )}
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 select-none pointer-events-none">
+              <span className="text-[7px] font-mono font-bold tracking-widest text-zinc-600 uppercase">GIPHY</span>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            type="button"
+            className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-200 bg-zinc-900 border border-zinc-850 hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col h-72 border border-zinc-800 bg-zinc-950 rounded-xl overflow-hidden shadow-2xl">
       {/* Header */}
@@ -95,7 +184,7 @@ export function GifPicker({ onSelect, onClose }) {
 
       {/* Search Input Bar */}
       <div className="p-2 border-b border-zinc-900 bg-zinc-950/20 relative">
-        <Search size={12} className="absolute left-4.5 top-1/2 -translate-y-1/2 text-zinc-600" />
+        <Search size={12} className="absolute left-4.5 top-1/2 -translate-y-1/2 text-zinc-650" />
         <input
           value={search}
           onChange={e => setSearch(e.target.value)}

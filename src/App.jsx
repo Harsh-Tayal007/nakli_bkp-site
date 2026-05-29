@@ -5,7 +5,7 @@ import { AppRoutes } from "@/routes/AppRoutes";
 
 function App() {
   return (
-    <ThemeProvider defaultTheme="dark" storageKey="nakli-bkp-theme">
+    <ThemeProvider defaultTheme="dark" storageKey="hailbantai-theme">
       <ToastProvider>
         <SidebarProvider>
           <AppRoutes />

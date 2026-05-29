@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuthStore } from "@/store/useAuthStore";
+import { account } from "@/lib/appwrite";
 import { motion } from "framer-motion";
 import { Loader2, AlertTriangle, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,8 +30,26 @@ export function OAuthCallback() {
 
     const processOAuthSession = async () => {
       try {
+        const userId = searchParams.get("userId");
+        const secret = searchParams.get("secret");
+        
+        console.log("OAuthCallback search parameters:", {
+          rawSearch: searchParams.toString(),
+          userId: userId ? "Present (length: " + userId.length + ")" : "Missing",
+          secret: secret ? "Present (length: " + secret.length + ")" : "Missing"
+        });
+
+        if (userId && secret) {
+          console.log("Token-based OAuth callback detected. Finalizing session...");
+          // Exchange the token for an active session
+          const session = await account.createSession(userId, secret);
+          console.log("Session created successfully:", session);
+        } else {
+          console.warn("OAuthCallback mounted without userId or secret in query parameters!");
+        }
+
         // 2. Fetch the newly established Appwrite session and resolve profile atomically
-        await checkSession();
+        await checkSession(true); // Force blocking refresh to get the new session data
         
         // 3. Resolve the redirect destination based on clean in-memory state
         const state = useAuthStore.getState();
@@ -41,7 +60,7 @@ export function OAuthCallback() {
             navigate("/dashboard", { replace: true });
           }
         } else {
-          throw new Error("Failed to retrieve user session after OAuth callback.");
+          throw new Error("Failed to retrieve user session after OAuth callback. (User state is empty)");
         }
       } catch (err) {
         console.error("OAuth session recovery error:", err);
@@ -53,7 +72,7 @@ export function OAuthCallback() {
     };
 
     processOAuthSession();
-  }, [isErrorParam, checkSession, navigate]);
+  }, [isErrorParam, checkSession, navigate, searchParams]);
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 relative overflow-hidden">

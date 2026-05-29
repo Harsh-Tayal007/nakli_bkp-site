@@ -1,6 +1,8 @@
 import { lazy, Suspense, useState, useEffect, useCallback } from "react";
-import { BrowserRouter, Routes, Route, Navigate, Link, Outlet } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Link, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { PageSpinner } from "@/components/ui/PageSpinner";
+import { App } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Button } from "@/components/ui/button";
 import { useStreak } from "@/hooks/useStreak";
@@ -449,7 +451,12 @@ function XpDrawer({ open, onClose, userId }) {
             "
           >
             {/* Header */}
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/8 shrink-0">
+            <div
+              className="flex items-center gap-3 px-5 py-4 border-b border-white/8 shrink-0"
+              style={{
+                paddingTop: "calc(1rem + env(safe-area-inset-top, 0px))"
+              }}
+            >
               {/* Mobile: back arrow; Desktop: X */}
               <button
                 onClick={onClose}
@@ -945,10 +952,112 @@ function AdminRoute({ children }) {
   return children;
 }
 
+function CapacitorBackButtonHandler() {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    let activeListenerPromise = null;
+    try {
+      activeListenerPromise = App.addListener('backButton', (data) => {
+        if (
+          location.pathname === "/" ||
+          location.pathname === "/dashboard" ||
+          location.pathname === "/login"
+        ) {
+          App.minimizeApp();
+        } else {
+          navigate(-1);
+        }
+      });
+    } catch (err) {
+      console.warn("Capacitor App plugin not initialized (running on web platform):", err);
+    }
+
+    return () => {
+      if (activeListenerPromise) {
+        activeListenerPromise.then((handle) => {
+          if (handle && typeof handle.remove === 'function') {
+            handle.remove();
+          }
+        }).catch((err) => {
+          console.warn("Error removing backButton listener:", err);
+        });
+      }
+    };
+  }, [location, navigate]);
+
+  return null;
+}
+
+function CapacitorDeepLinkHandler() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    let activeListenerPromise = null;
+    try {
+      activeListenerPromise = App.addListener('appUrlOpen', (data) => {
+        console.log("App opened with URL:", data.url);
+        if (data.url && data.url.startsWith("appwrite-callback-6a0d8efd00094beac929://")) {
+          // Explicitly close the system browser custom tab if open
+          Browser.close().catch(() => {});
+          
+          try {
+            const parsedUrl = data.url.replace("appwrite-callback-6a0d8efd00094beac929://", "http://localhost/");
+            const url = new URL(parsedUrl);
+            const path = url.pathname; // "/oauth/callback" or "oauth/callback"
+            const search = url.search; // "?userId=...&secret=..."
+            
+            // Clean path to start with /
+            const cleanPath = path.startsWith("/") ? path : `/${path}`;
+            if (cleanPath.includes("oauth/callback")) {
+              navigate(`${cleanPath}${search}`, { replace: true });
+            }
+          } catch (e) {
+            console.error("Error parsing deep link URL:", e);
+          }
+        }
+      });
+    } catch (err) {
+      console.warn("Capacitor App plugin appUrlOpen not registered (web platform):", err);
+    }
+
+    return () => {
+      if (activeListenerPromise) {
+        activeListenerPromise.then((handle) => {
+          if (handle && typeof handle.remove === 'function') {
+            handle.remove();
+          }
+        }).catch((err) => {
+          console.warn("Error removing appUrlOpen listener:", err);
+        });
+      }
+    };
+  }, [navigate]);
+
+  return null;
+}
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth"
+    });
+  }, [pathname]);
+
+  return null;
+}
+
 export function AppRoutes() {
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <Suspense fallback={<PageSpinner />}>
+        <CapacitorBackButtonHandler />
+        <CapacitorDeepLinkHandler />
         <StreakTracker />
         <Routes>
           {/* Public Pages Layout (No Sidebar, Top Navbar) */}

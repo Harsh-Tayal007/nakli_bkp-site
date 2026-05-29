@@ -120,19 +120,28 @@ function SortDropdown({ value, onChange, open, setOpen }) {
         <span className="up-sort-value">{value}</span>
         <ChevronDown size={11} style={{ color: "#555", transition: "transform .2s", transform: open ? "rotate(180deg)" : "none" }} />
       </button>
-      {open && (
-        <>
-          <div style={{ position: "fixed", inset: 0, zIndex: 40 }} onClick={() => setOpen(false)} />
-          <div className="up-sort-menu">
-            {opts.map(o => (
-              <button key={o.key} className={`up-sort-item${value === o.key ? " active" : ""}`}
-                onClick={() => { onChange(o.key); setOpen(false); }}>
-                {o.icon} {o.label}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+      <AnimatePresence>
+        {open && (
+          <>
+            <div style={{ position: "fixed", inset: 0, zIndex: 40 }} onClick={() => setOpen(false)} />
+            <motion.div
+              initial={{ opacity: 0, y: -8, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.95 }}
+              transition={{ duration: 0.15, ease: "easeOut" }}
+              style={{ transformOrigin: "top right" }}
+              className="up-sort-menu"
+            >
+              {opts.map(o => (
+                <button key={o.key} className={`up-sort-item${value === o.key ? " active" : ""}`}
+                  onClick={() => { onChange(o.key); setOpen(false); }}>
+                  {o.icon} {o.label}
+                </button>
+              ))}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -315,7 +324,8 @@ function injectStyles() {
 /* Main component                                                   */
 /* ─────────────────────────────────────────────────────────────── */
 export function UserProfile() {
-  injectStyles();
+  // Inject styles once on mount
+  useEffect(() => { injectStyles(); }, []);
 
   const { username } = useParams();
   const { user: currentUser } = useAuthStore();

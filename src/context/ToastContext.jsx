@@ -32,7 +32,7 @@ export const ToastProvider = ({ children }) => {
       <div 
         style={{
           position: "fixed",
-          top: "16px",
+          top: "calc(16px + env(safe-area-inset-top, 0px))",
           right: "16px",
           zIndex: 9999,
           display: "flex",

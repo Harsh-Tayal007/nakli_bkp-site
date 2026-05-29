@@ -147,6 +147,14 @@ export function ThreadCard({
               ? "border-amber-500/25 bg-gradient-to-br from-zinc-950/80 to-amber-500/5 shadow-[0_0_15px_rgba(232,184,75,0.06)]"
               : "border-zinc-800/80 hover:border-rose-500/20 hover:bg-zinc-950/80"}`}
       >
+        {/* Pinned badge overlapping border */}
+        {isPinned && (
+          <div className="absolute -top-2.5 left-4 bg-amber-500 text-black px-2.5 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-[0.12em] flex items-center gap-1 z-20 shadow-md">
+            <Pin size={10} className="fill-current rotate-45" />
+            Pinned
+          </div>
+        )}
+
         {/* Background radial glow on card hover */}
         <div className="absolute inset-0 rounded-2xl bg-radial-gradient from-rose-500/3 via-transparent to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 pointer-events-none" />
 
@@ -154,8 +162,8 @@ export function ThreadCard({
 
           {/* Top-Right Pin Indicator & Options Actions */}
           <div className="absolute right-4 top-4 flex items-center gap-2 z-20">
-            {/* Green Profile Pin - displays Stickied Post title alert on mouse hover */}
-            {isPostPinnedToProfile && (
+            {/* Green Profile Pin - only shown in profile view */}
+            {isProfileView && isPostPinnedToProfile && (
               <div
                 className="text-emerald-500 p-1 cursor-help hover:scale-105 transition-transform"
                 title="Stickied post"
@@ -255,7 +263,7 @@ export function ThreadCard({
           {/* Content Column */}
           <div className="flex-1 min-w-0 space-y-2">
             {/* Metadata Row */}
-            <div className="flex items-center gap-2 flex-nowrap overflow-hidden text-[10px] font-mono text-zinc-500 tracking-wider">
+            <div className="flex items-center gap-2 flex-wrap text-[10px] font-mono text-zinc-500 tracking-wider pr-16">
               <Link
                 to={`/profile/${username}`}
                 onClick={(e) => e.stopPropagation()}
@@ -263,20 +271,13 @@ export function ThreadCard({
               >
                 @{username}
               </Link>
-              <span>·</span>
-              <div className="flex items-center gap-1">
-                <Calendar size={10} />
-                <span>{formattedDate}</span>
-              </div>
-              {isPinned && (
-                <span className="flex items-center gap-0.5 px-2 py-0.5 rounded-full border border-amber-500/20 bg-amber-500/8 text-amber-500 font-bold uppercase text-[9px] tracking-widest">
-                  <Pin size={8} /> Pinned
-                </span>
-              )}
               {isLocked && (
-                <span className="flex items-center gap-0.5 px-2 py-0.5 rounded-full border border-zinc-700 bg-zinc-800 text-zinc-400 font-bold uppercase text-[9px] tracking-widest">
-                  <Lock size={8} /> Locked
-                </span>
+                <>
+                  <span>·</span>
+                  <span className="flex items-center gap-0.5 px-2 py-0.5 rounded-full border border-zinc-700 bg-zinc-800 text-zinc-400 font-bold uppercase text-[9px] tracking-widest">
+                    <Lock size={8} /> Locked
+                  </span>
+                </>
               )}
             </div>
 
@@ -311,48 +312,58 @@ export function ThreadCard({
                 <div /> // Spacer
               )}
 
-              {/* Right: Metrics Row */}
-              <div className="flex items-center gap-3.5 text-zinc-500 font-mono text-[11px] select-none">
-                {/* Upvote / Downvote system */}
-                <div
-                  className="flex items-center gap-1 bg-zinc-900/60 border border-zinc-800/80 rounded-xl px-1.5 py-0.5"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleVote("up"); }}
-                    className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
-                      ${upvoted
-                        ? "text-rose-500 bg-rose-500/10"
-                        : "text-zinc-500 hover:text-rose-400 hover:bg-rose-500/5"}`}
-                    title="Upvote"
+              {/* Right: Metrics Column */}
+              <div className="flex flex-col items-end gap-2 text-zinc-500 font-mono text-[11px] select-none">
+                {/* Row 1: Upvote/downvote bar, Comments icon, Views icon */}
+                <div className="flex items-center gap-3.5">
+                  {/* Upvote / Downvote system */}
+                  <div
+                    className="flex items-center gap-1 bg-zinc-900/60 border border-zinc-800/80 rounded-xl px-1.5 py-0.5"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <ArrowUp size={13} className={upvoted ? "stroke-[3px]" : ""} />
-                  </button>
-                  <span className={`px-1 font-bold font-mono text-[10px] text-center min-w-[12px]
-                    ${upvoted ? "text-rose-500" : downvoted ? "text-blue-500" : "text-zinc-400"}`}>
-                    {score}
-                  </span>
-                  <button
-                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleVote("down"); }}
-                    className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
-                      ${downvoted
-                        ? "text-blue-500 bg-blue-500/10"
-                        : "text-zinc-500 hover:text-blue-400 hover:bg-blue-500/5"}`}
-                    title="Downvote"
-                  >
-                    <ArrowDown size={13} className={downvoted ? "stroke-[3px]" : ""} />
-                  </button>
-                </div>
-                {/* Replies count */}
-                <div className="flex items-center gap-1 px-1.5 py-1">
-                  <MessageSquare size={13} />
-                  <span>{thread.repliesCount ?? 0}</span>
+                    <button
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleVote("up"); }}
+                      className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
+                        ${upvoted
+                          ? "text-rose-500 bg-rose-500/10"
+                          : "text-zinc-500 hover:text-rose-400 hover:bg-rose-500/5"}`}
+                      title="Upvote"
+                    >
+                      <ArrowUp size={13} className={upvoted ? "stroke-[3px]" : ""} />
+                    </button>
+                    <span className={`px-1 font-bold font-mono text-[10px] text-center min-w-[12px]
+                      ${upvoted ? "text-rose-500" : downvoted ? "text-blue-500" : "text-zinc-400"}`}>
+                      {score}
+                    </span>
+                    <button
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleVote("down"); }}
+                      className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
+                        ${downvoted
+                          ? "text-blue-500 bg-blue-500/10"
+                          : "text-zinc-500 hover:text-blue-400 hover:bg-blue-500/5"}`}
+                      title="Downvote"
+                    >
+                      <ArrowDown size={13} className={downvoted ? "stroke-[3px]" : ""} />
+                    </button>
+                  </div>
+
+                  {/* Replies count */}
+                  <div className="flex items-center gap-1 px-1.5 py-1">
+                    <MessageSquare size={13} />
+                    <span>{thread.repliesCount ?? 0}</span>
+                  </div>
+
+                  {/* Views count */}
+                  <div className="flex items-center gap-1 px-1.5 py-1">
+                    <Eye size={13} />
+                    <span>{thread.viewCount ?? 0}</span>
+                  </div>
                 </div>
 
-                {/* Views count */}
-                <div className="flex items-center gap-1 px-1.5 py-1">
-                  <Eye size={13} />
-                  <span>{thread.viewCount ?? 0}</span>
+                {/* Row 2: Date */}
+                <div className="flex items-center gap-1.5 py-0.5 whitespace-nowrap shrink-0 text-[10px] text-zinc-500/70">
+                  <Calendar size={12} />
+                  <span>{formattedDate}</span>
                 </div>
               </div>
             </div>

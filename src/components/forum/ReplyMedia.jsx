@@ -65,6 +65,7 @@ export function ReplyMedia({ gifUrl = null, imageUrl = null, deleted = false, ma
             background: "rgba(0,0,0,0.88)",
             backdropFilter: "blur(8px)",
             animation: "lbFadeIn 0.18s ease",
+            paddingTop: "calc(24px + env(safe-area-inset-top, 0px))",
           }}
         >
           <style>{`
@@ -80,8 +81,9 @@ export function ReplyMedia({ gifUrl = null, imageUrl = null, deleted = false, ma
 
           <button
             onClick={() => setLightboxOpen(false)}
-            className="absolute top-4 right-4 p-1.5 rounded-lg transition-colors cursor-pointer"
+            className="absolute right-4 p-1.5 rounded-lg transition-colors cursor-pointer"
             style={{
+              top: "calc(16px + env(safe-area-inset-top, 0px))",
               background: "rgba(255,255,255,0.06)",
               border: "1px solid rgba(255,255,255,0.08)",
               color: "rgba(255,255,255,0.45)",
@@ -95,7 +97,7 @@ export function ReplyMedia({ gifUrl = null, imageUrl = null, deleted = false, ma
           <img
             src={imageUrl}
             alt="Full size"
-            className="max-w-full max-h-[90vh] object-contain rounded-lg select-none"
+            className="max-w-full max-h-[85vh] object-contain rounded-lg select-none"
             style={{
               border: "1px solid rgba(255,255,255,0.06)",
               boxShadow: "0 25px 60px rgba(0,0,0,0.6)",

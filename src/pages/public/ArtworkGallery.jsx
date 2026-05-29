@@ -329,19 +329,23 @@ function Lightbox({ items, openId, onClose, onEditClick, currentUserId, isAdmin,
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       className="modal-overlay"
-      style={{ zIndex: 9998 }}
+      style={{ zIndex: 9998, paddingTop: "calc(24px + env(safe-area-inset-top, 0px))" }}
       onClick={onClose}
     >
       {/* Close */}
       <button
-        className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/70 hover:text-white transition-all"
+        className="absolute right-4 z-10 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/70 hover:text-white transition-all"
+        style={{ top: "calc(16px + env(safe-area-inset-top, 0px))" }}
         onClick={onClose}
       >
         <X className="h-5 w-5" />
       </button>
 
       {/* Counter */}
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 font-display font-700 text-[11px] tracking-widest text-white/40 uppercase">
+      <div 
+        className="absolute left-1/2 -translate-x-1/2 z-10 font-display font-700 text-[11px] tracking-widest text-white/40 uppercase"
+        style={{ top: "calc(16px + env(safe-area-inset-top, 0px))" }}
+      >
         {idx + 1} / {items.length}
       </div>
 

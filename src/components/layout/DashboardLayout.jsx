@@ -2,10 +2,10 @@ import { useState, useEffect, useRef } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  LayoutDashboard, Settings, Menu, X, Pin, PinOff, LogOut,
+  LayoutDashboard, Settings, Menu, X, Pin, PinOff, LogOut, Lock,
   Trophy, MessageSquare, CheckSquare, HelpCircle,
   ChevronDown, Flame, User, Sparkles, Link2, Compass, Search, Megaphone,
-  Image, MessagesSquare
+  Image, MessagesSquare, Home as HomeIcon
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useSidebar } from "@/context/SidebarContext";
@@ -23,8 +23,8 @@ if (typeof document !== "undefined" && !document.getElementById("__no-scrollbar_
   document.head.appendChild(s);
 }
 
-const EXPANDED_W = 272;
-const COLLAPSED_W = 68;
+export const EXPANDED_W = 272;
+export const COLLAPSED_W = 68;
 const NAVBAR_H = 72;   // must match GlobalNavbar height
 const SIDEBAR_H = 68;  // sidebar header height — kept close to navbar
 
@@ -43,20 +43,37 @@ function NavLabel({ label, visible }) {
 }
 
 /* ─── Single nav item ─────────────────────────────────────────── */
-function NavItem({ item, active, expanded, onClick }) {
+function NavItem({ item, active, expanded, onClick, locked = false, onLockClick = null }) {
+  const linkProps = locked ? {
+    to: "#",
+    onClick: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (onLockClick) onLockClick();
+    }
+  } : {
+    to: item.path,
+    onClick: onClick
+  };
+
   return (
     <Link
-      to={item.path}
-      onClick={onClick}
+      {...linkProps}
       className={`group relative flex items-center gap-3 w-full rounded-xl text-sm transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-primary/40
   ${expanded ? "px-3 py-2.5" : "justify-center p-2.5"}
-  ${active
-          ? "bg-primary text-primary-foreground font-semibold shadow-sm"
-          : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"}`}
+  ${locked
+    ? "text-muted-foreground/45 hover:bg-muted/30 cursor-pointer"
+    : active
+      ? "bg-primary text-primary-foreground font-semibold shadow-sm"
+      : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"}`}
     >
-      <item.icon
-        className={`h-4 w-4 shrink-0 transition-colors ${active ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground"}`}
-      />
+      {locked ? (
+        <Lock className={`h-4 w-4 shrink-0 transition-colors text-muted-foreground/35 group-hover:text-muted-foreground/60`} />
+      ) : (
+        <item.icon
+          className={`h-4 w-4 shrink-0 transition-colors ${active ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground"}`}
+        />
+      )}
       <motion.span
         animate={{ opacity: expanded ? 1 : 0, width: expanded ? "auto" : 0 }}
         transition={{ duration: 0.15 }}
@@ -64,9 +81,14 @@ function NavItem({ item, active, expanded, onClick }) {
       >
         {item.name}
       </motion.span>
+      {locked && expanded && (
+        <span className="text-[9px] font-bold text-muted-foreground/30 uppercase tracking-wider bg-muted/40 border border-border/40 px-1 py-0.5 rounded">
+          Lock
+        </span>
+      )}
       {!expanded && (
         <span className="pointer-events-none absolute left-full ml-3 z-[60] hidden group-hover:block bg-popover border border-border text-foreground text-xs font-medium px-2.5 py-1.5 rounded-lg shadow-lg whitespace-nowrap">
-          {item.name}
+          {locked ? `${item.name} (Sign In Required)` : item.name}
         </span>
       )}
     </Link>
@@ -74,7 +96,7 @@ function NavItem({ item, active, expanded, onClick }) {
 }
 
 /* ─── Collapsible nav group ───────────────────────────────────── */
-function NavGroup({ group, currentPath, expanded, onNavigate, defaultOpen = false }) {
+function NavGroup({ group, currentPath, expanded, onNavigate, defaultOpen = false, user = null, onAuthRequired = null }) {
   const hasActive = group.items.some(i => currentPath === i.path);
   const [open, setOpen] = useState(hasActive || defaultOpen);
 
@@ -124,15 +146,20 @@ function NavGroup({ group, currentPath, expanded, onNavigate, defaultOpen = fals
             className="overflow-hidden"
           >
             <div className="mt-0.5 ml-3.5 pl-3.5 border-l border-border/50 space-y-0.5 pb-1">
-              {group.items.map(item => (
-                <NavItem
-                  key={item.path}
-                  item={item}
-                  active={currentPath === item.path}
-                  expanded={expanded}
-                  onClick={onNavigate}
-                />
-              ))}
+              {group.items.map(item => {
+                const isRestricted = !user && ["/quiz", "/chat"].includes(item.path);
+                return (
+                  <NavItem
+                    key={item.path}
+                    item={item}
+                    active={currentPath === item.path}
+                    expanded={expanded}
+                    onClick={onNavigate}
+                    locked={isRestricted}
+                    onLockClick={onAuthRequired}
+                  />
+                );
+              })}
             </div>
           </motion.div>
         )}
@@ -142,7 +169,7 @@ function NavGroup({ group, currentPath, expanded, onNavigate, defaultOpen = fals
 }
 
 /* ─── Sidebar ─────────────────────────────────────────────────── */
-function DashboardSidebar({ onSearchOpen }) {
+export function DashboardSidebar({ onSearchOpen, onAuthRequired }) {
   const {
     isOpen, setIsOpen, isPinned, isMobile,
     toggleSidebar, togglePin, handleSidebarLeave,
@@ -165,7 +192,8 @@ function DashboardSidebar({ onSearchOpen }) {
   const onNavigate = () => { if (isMobile) setIsOpen(false); };
 
   const mySpaceItems = [
-    { name: "Overview", path: "/dashboard", icon: LayoutDashboard },
+    { name: "Home", path: "/", icon: HomeIcon },
+    { name: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
     { name: "My Profile", path: `/profile/${profile?.username || "me"}`, icon: User },
     { name: "Settings", path: "/dashboard/settings", icon: Settings },
   ];
@@ -211,7 +239,10 @@ function DashboardSidebar({ onSearchOpen }) {
       {/* ── Header — same visual weight as navbar ── */}
       <div
         className="flex items-center shrink-0 px-4 border-b border-border gap-3"
-        style={{ height: NAVBAR_H }} // matches navbar exactly → no seam
+        style={{
+          height: `calc(${NAVBAR_H}px + env(safe-area-inset-top, 0px))`,
+          paddingTop: "env(safe-area-inset-top, 0px)"
+        }}
       >
         <Link
           to="/"
@@ -331,6 +362,8 @@ function DashboardSidebar({ onSearchOpen }) {
               active={currentPath === item.path}
               expanded={expanded}
               onClick={onNavigate}
+              locked={item.path === "/" ? false : !user}
+              onLockClick={onAuthRequired}
             />
           ))}
         </div>
@@ -344,6 +377,8 @@ function DashboardSidebar({ onSearchOpen }) {
           expanded={expanded}
           onNavigate={onNavigate}
           defaultOpen={true}
+          user={user}
+          onAuthRequired={onAuthRequired}
         />
 
         <div className={`h-px bg-border/40 ${expanded ? "my-3 mx-3" : "my-2 mx-1"}`} />
@@ -355,6 +390,8 @@ function DashboardSidebar({ onSearchOpen }) {
           expanded={expanded}
           onNavigate={onNavigate}
           defaultOpen={false}
+          user={user}
+          onAuthRequired={onAuthRequired}
         />
       </div>
 
@@ -386,10 +423,102 @@ function DashboardSidebar({ onSearchOpen }) {
   );
 }
 
+/* ─── Guest Auth Promotion Modal ─── */
+export function GuestAuthModal({ isOpen, onClose }) {
+  const navigate = useNavigate();
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+      {/* Backdrop */}
+      <motion.div
+        key="guest-auth-backdrop"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+        className="fixed inset-0 bg-black/85 backdrop-blur-md"
+      />
+
+      {/* Modal Box */}
+      <motion.div
+        key="guest-auth-panel"
+        initial={{ opacity: 0, scale: 0.95, y: 15 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 10 }}
+        transition={{ type: "spring", stiffness: 350, damping: 30 }}
+        className="relative w-full max-w-md bg-[#111113] border border-zinc-800/80 rounded-3xl p-6 md:p-8 shadow-2xl overflow-hidden z-10 text-center space-y-6 font-sans"
+      >
+        {/* Top ambient radial glow */}
+        <div
+          className="absolute -top-24 left-1/2 -translate-x-1/2 w-64 h-64 rounded-full opacity-35 pointer-events-none"
+          style={{ background: "radial-gradient(circle, #E11D48 0%, transparent 70%)" }}
+        />
+
+        {/* Brand Icon Badge */}
+        <div className="mx-auto w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-500 shadow-inner">
+          <Sparkles className="h-6 w-6" />
+        </div>
+
+        {/* Headers */}
+        <div className="space-y-2">
+          <h2 className="font-heading font-black text-2xl text-white tracking-tight leading-none uppercase">
+            Sign in to use <span className="text-primary">Dashboard</span>
+          </h2>
+          <p className="text-xs text-muted-foreground font-medium">
+            Free to join, takes less than a minute.
+          </p>
+        </div>
+
+        {/* Feature List */}
+        <div className="text-left space-y-3.5 bg-zinc-950/45 border border-zinc-900 rounded-2xl p-4.5">
+          {[
+            { text: "Realtime Chatroom: Join live discussions with the BKP community.", icon: MessagesSquare },
+            { text: "Daily Trivia Quizzes: Play daily trivia, build streaks, and gain credentials.", icon: CheckSquare },
+            { text: "BKP Leaderboard: Earn XP points and climb verified ranks (Bantai, Legend).", icon: Trophy },
+            { text: "Organic Profiles: Manage followers, showcase badges, and link social channels.", icon: User },
+            { text: "Interactive Forums: Post updates, share artwork, and earn Karma points.", icon: Flame },
+          ].map((item, idx) => (
+            <div key={idx} className="flex items-start gap-3 text-xs text-zinc-300">
+              <div className="w-5 h-5 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-center shrink-0 text-rose-400 mt-0.5">
+                <item.icon className="h-3 w-3" />
+              </div>
+              <span className="leading-relaxed">{item.text}</span>
+            </div>
+          ))}
+        </div>
+
+        {/* Actions */}
+        <div className="space-y-3.5 pt-1">
+          <button
+            onClick={() => { onClose(); navigate("/register"); }}
+            className="w-full h-11 bg-rose-600 hover:bg-rose-500 border border-rose-500/30 text-white font-extrabold uppercase text-xs tracking-widest rounded-xl transition-all active:scale-[0.98] shadow-lg shadow-rose-600/10 cursor-pointer"
+          >
+            Create free account
+          </button>
+          
+          <div className="flex flex-col items-center gap-2 pt-1">
+            <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-widest select-none">
+              Already have an account?
+            </span>
+            <button
+              onClick={() => { onClose(); navigate("/login"); }}
+              className="w-full h-11 bg-transparent border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900/40 text-white font-extrabold uppercase text-xs tracking-widest rounded-xl transition-all active:scale-[0.98] cursor-pointer"
+            >
+              Sign In
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
 /* ═══════════════════════════════════════════════════════════════ */
 export function DashboardLayout() {
   const { isMobile, isOpen, isPinned, toggleSidebar, handleEdgeHover } = useSidebar();
-  const { profile } = useAuthStore();
+  const { user, profile } = useAuthStore();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -398,6 +527,7 @@ export function DashboardLayout() {
                            location.pathname === "/quiz";
 
   const [searchOpen, setSearchOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   // When pinned the sidebar occupies real space; when collapsed it floats over content
   const sidebarWidth = isMobile ? 0 : (isPinned ? EXPANDED_W : COLLAPSED_W);
@@ -445,7 +575,7 @@ export function DashboardLayout() {
       </AnimatePresence>
 
       {/* Sidebar — z-[60], renders over the navbar strip on the left edge */}
-      <DashboardSidebar onSearchOpen={() => setSearchOpen(true)} />
+      <DashboardSidebar onSearchOpen={() => setSearchOpen(true)} onAuthRequired={() => setAuthModalOpen(true)} />
 
       {/*
         Main column: offset by sidebar width (when pinned) so content
@@ -459,15 +589,6 @@ export function DashboardLayout() {
         className="flex flex-col flex-1 h-screen overflow-hidden relative"
         style={{ willChange: "margin-left" }}
       >
-        {isMobile && isDashboardRoute && (
-          <button
-            onClick={toggleSidebar}
-            className="fixed top-[18px] left-[18px] z-[52] flex items-center justify-center w-9 h-9 rounded-full border border-border bg-card/60 backdrop-blur-md text-muted-foreground hover:text-foreground hover:bg-muted/80 hover:border-primary/20 transition-all cursor-pointer"
-            aria-label="Toggle Sidebar"
-          >
-            <Menu className="h-4 w-4" />
-          </button>
-        )}
         {/*
           GlobalNavbar: sticky top-0, z-[50].
           The sidebar (z-60) floats above it on the left — so the sidebar
@@ -486,6 +607,12 @@ export function DashboardLayout() {
       </motion.div>
 
       <UserSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+
+      <AnimatePresence>
+        {authModalOpen && (
+          <GuestAuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+        )}
+      </AnimatePresence>
 
       {streakToast && (
         <StreakToast

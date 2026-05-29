@@ -20,11 +20,12 @@ import { Link, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     LayoutDashboard, LogOut, Settings,
-    User, Flame, ShieldAlert, ChevronDown, Megaphone,
+    User, Flame, ShieldAlert, ChevronDown, Megaphone, Menu, X
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
 import { Button } from "@/components/ui/button";
+import { useSidebar } from "@/context/SidebarContext";
 
 /* ─── inject fire pulse once ──────────────────────────────────── */
 if (typeof document !== "undefined" && !document.getElementById("__navbar-styles__")) {
@@ -405,6 +406,13 @@ export function GlobalNavbar({ hideLogo = false }) {
 
     const isAdmin = ["admin", "super_admin", "moderator"].includes(profile?.role);
 
+    let sidebar = null;
+    try {
+        sidebar = useSidebar();
+    } catch (e) {
+        // Rendered outside of SidebarProvider (e.g. in GlobalLayout)
+    }
+
     const handleLogout = async () => {
         await logout();
         showSuccess("Logged out successfully");
@@ -414,7 +422,8 @@ export function GlobalNavbar({ hideLogo = false }) {
     return (
         <header
             style={{
-                height: "72px",
+                height: "calc(72px + env(safe-area-inset-top, 0px))",
+                paddingTop: "env(safe-area-inset-top, 0px)",
                 flexShrink: 0,
                 position: "sticky",
                 top: 0,
@@ -422,7 +431,8 @@ export function GlobalNavbar({ hideLogo = false }) {
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                padding: "0 24px",
+                paddingLeft: "24px",
+                paddingRight: "24px",
                 background: "rgba(12,12,14,0.88)",
                 backdropFilter: "blur(20px) saturate(140%)",
                 WebkitBackdropFilter: "blur(20px) saturate(140%)",
@@ -430,56 +440,124 @@ export function GlobalNavbar({ hideLogo = false }) {
                 overflow: "visible",
             }}
         >
-            {/* ── Logo — hidden inside dashboard (sidebar owns it) ── */}
-            {!hideLogo && (
-                <Link
-                    to="/"
-                    style={{
-                        display: "inline-flex", alignItems: "center", gap: "10px",
-                        textDecoration: "none",
-                    }}
-                    onMouseEnter={e => {
-                        e.currentTarget.querySelector(".logo-ring").style.borderColor = "rgba(225,29,72,0.45)";
-                        e.currentTarget.querySelector(".logo-ring").style.boxShadow = "0 0 0 4px rgba(225,29,72,0.1)";
-                    }}
-                    onMouseLeave={e => {
-                        e.currentTarget.querySelector(".logo-ring").style.borderColor = "rgba(255,255,255,0.12)";
-                        e.currentTarget.querySelector(".logo-ring").style.boxShadow = "none";
-                    }}
-                >
-                    <div
-                        className="logo-ring"
+            {/* ── Left Group: Sidebar Trigger Button + Logo ── */}
+            <div style={{ display: "flex", alignItems: "center" }}>
+                {/* Sidebar Trigger Button: ONLY in mobile view */}
+                {sidebar && sidebar.isMobile && (
+                    <button
+                        onClick={sidebar.toggleSidebar}
                         style={{
-                            width: "36px", height: "36px", borderRadius: "50%", overflow: "hidden",
-                            border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.04)",
-                            display: "flex", alignItems: "center", justifyContent: "center",
-                            flexShrink: 0, transition: "border-color 0.2s, box-shadow 0.2s",
+                            marginRight: "14px",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            border: "none",
+                            background: "transparent",
+                            color: "rgba(255,255,255,0.65)",
+                            cursor: "pointer",
+                            transition: "all 0.2s",
+                            flexShrink: 0,
+                            padding: "8px",
+                            borderRadius: "8px",
+                        }}
+                        onMouseEnter={e => {
+                            e.currentTarget.style.color = "rgba(255,255,255,0.95)";
+                            e.currentTarget.style.background = "rgba(255,255,255,0.06)";
+                        }}
+                        onMouseLeave={e => {
+                            e.currentTarget.style.color = "rgba(255,255,255,0.65)";
+                            e.currentTarget.style.background = "transparent";
+                        }}
+                        title={sidebar.isPinned ? "Unlock Sidebar" : "Lock/Open Sidebar"}
+                    >
+                        {sidebar.isOpen || sidebar.isPinned ? (
+                            <X style={{ width: "20px", height: "20px" }} />
+                        ) : (
+                            <Menu style={{ width: "20px", height: "20px" }} />
+                        )}
+                    </button>
+                )}
+
+                {/* Desktop Brand Text: NO logo, just HailBantai text, visible in desktop view in both dashboard and global layouts */}
+                <div className="hidden lg:block">
+                    <Link
+                        to="/"
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            textDecoration: "none",
+                            fontSize: "20px",
+                            fontWeight: 900,
+                            letterSpacing: "-0.5px",
+                            lineHeight: 1,
                         }}
                     >
-                        <img
-                            src="/logo.png"
-                            alt="HailBantai"
-                            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                            onError={(e) => {
-                                e.currentTarget.style.display = "none";
-                                e.currentTarget.parentElement.innerHTML =
-                                    `<span style="font-size:11px;font-weight:900;color:#E11D48">HB</span>`;
-                            }}
-                        />
-                    </div>
-                    <span style={{ fontSize: "20px", fontWeight: 900, letterSpacing: "-0.5px", lineHeight: 1 }}>
-                        <span style={{ color: "#D0021B" }}>HAIL</span>
+                        <span style={{ color: "#E11D48" }}>HAIL</span>
                         <span style={{ color: "#ffffff" }}>Bantai</span>
-                    </span>
-                </Link>
-            )}
+                    </Link>
+                </div>
 
-            {/*
-              When hideLogo is true the logo slot is gone, so the right cluster
-              must still sit on the right. An empty div keeps justify-content:
-              space-between working correctly.
-            */}
-            {hideLogo && <div aria-hidden />}
+                {/* Mobile Logo/Brand: Rendered on mobile when hideLogo is false */}
+                <div className="lg:hidden">
+                    {!hideLogo && (
+                        <Link
+                            to="/"
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "10px",
+                                textDecoration: "none",
+                            }}
+                            onMouseEnter={e => {
+                                const ring = e.currentTarget.querySelector(".logo-ring");
+                                if (ring) {
+                                    ring.style.borderColor = "rgba(225,29,72,0.45)";
+                                    ring.style.boxShadow = "0 0 0 4px rgba(225,29,72,0.1)";
+                                }
+                            }}
+                            onMouseLeave={e => {
+                                const ring = e.currentTarget.querySelector(".logo-ring");
+                                if (ring) {
+                                    ring.style.borderColor = "rgba(255,255,255,0.12)";
+                                    ring.style.boxShadow = "none";
+                                }
+                            }}
+                        >
+                            <div
+                                className="logo-ring"
+                                style={{
+                                    width: "36px",
+                                    height: "36px",
+                                    borderRadius: "50%",
+                                    overflow: "hidden",
+                                    border: "1px solid rgba(255,255,255,0.12)",
+                                    background: "rgba(255,255,255,0.04)",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    flexShrink: 0,
+                                    transition: "border-color 0.2s, box-shadow 0.2s",
+                                }}
+                            >
+                                <img
+                                    src="/logo.png"
+                                    alt="HailBantai"
+                                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                                    onError={(e) => {
+                                        e.currentTarget.style.display = "none";
+                                        e.currentTarget.parentElement.innerHTML =
+                                            `<span style="font-size:11px;font-weight:900;color:#E11D48">HB</span>`;
+                                    }}
+                                />
+                            </div>
+                            <span style={{ fontSize: "20px", fontWeight: 900, letterSpacing: "-0.5px", lineHeight: 1 }}>
+                                <span style={{ color: "#E11D48" }}>HAIL</span>
+                                <span style={{ color: "#ffffff" }}>Bantai</span>
+                            </span>
+                        </Link>
+                    )}
+                </div>
+            </div>
 
             {/* ── Right cluster ── */}
             <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>

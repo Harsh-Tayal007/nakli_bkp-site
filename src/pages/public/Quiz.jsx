@@ -1,5 +1,5 @@
 // Quiz.jsx — Barlow Condensed + DM Sans design system (Production Rehaul)
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { client, databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { awardXP } from "@/lib/xp";
 import { isQuizActive, getScheduleLabel, getHumanScheduleDescription } from "@/lib/scheduleUtils";
+import { useToast } from "@/context/ToastContext";
 
 const DATABASE_ID = "nakli_bkp_db";
 const QUIZ_COLL = "quizzes";
@@ -331,8 +332,11 @@ function getBkpRank(score, max) {
 
 /* ── Main Component ──────────────────────────────────────────── */
 export function Quiz() {
-  injectStyles();
   const { user, profile } = useAuthStore();
+  const { showSuccess, showError } = useToast();
+
+  // Inject styles once on mount
+  useEffect(() => { injectStyles(); }, []);
 
   const [quizzes, setQuizzes] = useState([]);
   const [dailyQuestions, setDailyQuestions] = useState([]);
@@ -370,14 +374,17 @@ export function Quiz() {
     }));
   };
 
-  const fetchQuizzesAndResults = async (showLoading = false) => {
+  // Debounce ref to prevent realtime subscription stampede
+  const realtimeDebounceRef = useRef(null);
+
+  const fetchQuizzesAndResults = useCallback(async (showLoading = false) => {
     if (showLoading) setLoading(true);
     try {
       // Fetch active quizzes
       const res = await databases.listDocuments(DATABASE_ID, QUIZ_COLL, [
         Query.equal("is_active", true)
       ]);
-      
+
       // Dynamic schedule filtration
       const activeQuizzes = res.documents.filter(q => !q.archived_at && isQuizActive(q));
       setQuizzes(activeQuizzes);
@@ -406,26 +413,29 @@ export function Quiz() {
     } finally {
       if (showLoading) setLoading(false);
     }
-  };
+  }, [user]);
 
-  // Fetch quizzes and attempts on mount
+  // Fetch quizzes and attempts on mount; debounce realtime updates
   useEffect(() => {
     fetchQuizzesAndResults(true);
 
     const channels = [
       `databases.${DATABASE_ID}.collections.${QUIZ_COLL}.documents`,
       `databases.${DATABASE_ID}.collections.${DAILY_Q_COLL}.documents`,
-      `databases.${DATABASE_ID}.collections.${RESULTS_COLL}.documents`
+      `databases.${DATABASE_ID}.collections.${RESULTS_COLL}.documents`,
     ];
 
-    const unsubscribe = client.subscribe(channels, (response) => {
-      fetchQuizzesAndResults(false);
+    const unsubscribe = client.subscribe(channels, () => {
+      // Debounce: collapse rapid-fire events into a single refresh
+      clearTimeout(realtimeDebounceRef.current);
+      realtimeDebounceRef.current = setTimeout(() => fetchQuizzesAndResults(false), 600);
     });
 
     return () => {
       unsubscribe();
+      clearTimeout(realtimeDebounceRef.current);
     };
-  }, [user]);
+  }, [fetchQuizzesAndResults]);
 
   // Timer tick effect
   useEffect(() => {
@@ -444,20 +454,20 @@ export function Quiz() {
     return () => clearInterval(timerRef.current);
   }, [step, timeLeft]);
 
-  const handleStartQuiz = async (quiz) => {
+  const handleStartQuiz = useCallback(async (quiz) => {
     try {
       setLoading(true);
       const res = await databases.listDocuments(DATABASE_ID, QUEST_COLL, [
         Query.equal("quiz_id", quiz.$id),
         Query.orderAsc("order")
       ]);
-      
+
       if (!res.documents.length) {
-        alert("This quiz has no questions yet.");
+        showError("This quiz has no questions yet.");
         setLoading(false);
         return;
       }
-      
+
       setQuestions(res.documents);
       setSelectedQuiz(quiz);
       setCurrentQ(0);
@@ -466,7 +476,7 @@ export function Quiz() {
       setFeedbackRevealed(false);
       setResultSaved(false);
       setXpStatus(null);
-      
+
       // Semantic sum of best answers per question
       let max = 0;
       res.documents.forEach(q => {
@@ -478,23 +488,19 @@ export function Quiz() {
         }
       });
       setMaxScore(max);
-      
+
       // Initialize Time Limit
-      if (quiz.time_limit_seconds > 0) {
-        setTimeLeft(quiz.time_limit_seconds);
-      } else {
-        setTimeLeft(0);
-      }
-      
+      setTimeLeft(quiz.time_limit_seconds > 0 ? quiz.time_limit_seconds : 0);
+
       quizStartTime.current = Date.now();
       setStep("play");
     } catch (err) {
       console.error("Failed starting quiz:", err);
-      alert("Failed to load questions. Please check connection.");
+      showError("Failed to load questions. Please check your connection.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [showError]);
 
   const handleStartDailyQuestion = (dq) => {
     setQuestions([dq]);
@@ -540,22 +546,23 @@ export function Quiz() {
     }
   };
 
-  const proceedNext = () => {
+  const proceedNext = useCallback(() => {
     setSelectedOptIdx(null);
     setFeedbackRevealed(false);
-    
-    if (currentQ + 1 < questions.length) {
-      setCurrentQ(prev => prev + 1);
-    } else {
-      triggerSubmission();
-    }
-  };
+    setCurrentQ(prev => {
+      const next = prev + 1;
+      if (next < questions.length) return next;
+      // Last question — trigger submission outside setState
+      setTimeout(triggerSubmission, 0);
+      return prev;
+    });
+  }, [questions.length]);
 
-  const handleAutoSubmit = () => {
+  const handleAutoSubmit = useCallback(() => {
     clearInterval(timerRef.current);
-    alert("Time's up! Automatically submitting your answers.");
+    showError("⏰ Time's up! Submitting your answers now.");
     triggerSubmission();
-  };
+  }, [showError]);
 
   const triggerSubmission = async () => {
     setStep("calculating");

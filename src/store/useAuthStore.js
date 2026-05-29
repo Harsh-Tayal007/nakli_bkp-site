@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { account, databases, ID } from "@/lib/appwrite";
 import { Permission, Role, Query } from "appwrite";
+import { Capacitor } from "@capacitor/core";
+import { Browser } from "@capacitor/browser";
 
 const DATABASE_ID   = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
@@ -59,10 +61,10 @@ export const useAuthStore = create((set, get) => ({
   error:          null,
 
   /* Called by ProtectedRoute & auth pages on mount */
-  checkSession: async () => {
+  checkSession: async (force = false) => {
     const { sessionChecked } = get();
 
-    if (sessionChecked) {
+    if (sessionChecked && !force) {
       // Cache hit: revalidate quietly in background without blocking the UI
       revalidateInBackground(set, get);
       return;
@@ -183,9 +185,26 @@ export const useAuthStore = create((set, get) => ({
   loginWithGoogle: async () => {
     set({ isLoading: true, error: null });
     try {
-      const successUrl = `${window.location.origin}/oauth/callback`;
-      const failureUrl = `${window.location.origin}/oauth/callback?error=true`;
-      await account.createOAuth2Session("google", successUrl, failureUrl);
+      const isNative = Capacitor.isNativePlatform();
+      const successUrl = isNative 
+        ? "appwrite-callback-6a0d8efd00094beac929://oauth/callback" 
+        : `${window.location.origin}/oauth/callback`;
+      const failureUrl = isNative 
+        ? "appwrite-callback-6a0d8efd00094beac929://oauth/callback?error=true" 
+        : `${window.location.origin}/oauth/callback?error=true`;
+      
+      if (isNative) {
+        // For Capacitor, use createOAuth2Token to get the authorization URL
+        const authUrl = await account.createOAuth2Token("google", successUrl, failureUrl);
+        if (authUrl) {
+          await Browser.open({ url: authUrl });
+        } else {
+          throw new Error("Could not initiate Google OAuth: URL was empty.");
+        }
+      } else {
+        // For Web, keep createOAuth2Session
+        await account.createOAuth2Session("google", successUrl, failureUrl);
+      }
     } catch (error) {
       set({ error: error.message, isLoading: false });
       throw error;

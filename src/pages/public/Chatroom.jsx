@@ -1,10 +1,10 @@
-import { useState, useEffect, useRef, useCallback, memo } from "react";
+import { useState, useEffect, useRef, useCallback, memo, useMemo } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { client, databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
-import { motion, AnimatePresence, useMotionValue, useTransform, animate } from "framer-motion";
+import { motion, AnimatePresence, useMotionValue, useTransform, animate, useDragControls } from "framer-motion";
 import {
   Loader2, Send, Sparkles, AlertCircle, ImageIcon,
   Search, X, Trash2, CornerUpLeft, MessageSquare, Camera,
@@ -88,11 +88,11 @@ function trackEmojiUsage(emoji) {
 /* ─── Typing dots ─────────────────────────────────────────────── */
 function TypingDots() {
   return (
-    <div className="flex items-center gap-[3px] py-0.5">
+    <div className="flex items-center gap-[4.5px] py-0.5">
       {[0, 1, 2].map((i) => (
         <span
           key={i}
-          className="w-[5px] h-[5px] rounded-full bg-white/50"
+          className="w-[7px] h-[7px] rounded-full bg-white/50"
           style={{
             animation: "typingPop 1.2s ease-in-out infinite",
             animationDelay: `${i * 0.18}s`,
@@ -200,7 +200,7 @@ function ImageLightbox({ src, onClose }) {
       className="fixed inset-0 z-[9999] bg-black/95 backdrop-blur-md flex flex-col items-center justify-center"
     >
       <div
-        className="absolute top-0 left-0 right-0 flex items-center justify-between px-4 py-3 z-10"
+        className="absolute top-0 left-0 right-0 flex items-center justify-between px-4 pt-[calc(max(env(safe-area-inset-top),_36px)_+_12px)] pb-8 z-10 bg-gradient-to-b from-black/90 via-black/50 to-transparent"
         onClick={(e) => e.stopPropagation()}
       >
         <button onClick={onClose} className="flex items-center gap-1.5 text-white/70 hover:text-white text-xs font-medium transition-colors">
@@ -286,14 +286,14 @@ const MessageBubble = memo(function MessageBubble({
   const [searchQuery, setSearchQuery] = useState("");
   // "up" = reaction bar above bubble + menu above bubble | "down" = below
   const [menuDir, setMenuDir] = useState("up");
+  const [showLocalTime, setShowLocalTime] = useState(false);
 
   const time = new Date(msg.created_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const hasReply = !!msg.reply_to_id;
   const imgMatch = msg.message.match(/<img[^>]+src="([^">]+)"/);
   const imgSrc = imgMatch ? imgMatch[1] : null;
   const isImgOnly = imgSrc && stripHtml(msg.message).length === 0;
-  const isEdited = msg.$updatedAt && msg.$createdAt &&
-    (new Date(msg.$updatedAt).getTime() - new Date(msg.$createdAt).getTime() > 1000);
+  const isEdited = msg.edited === true;
 
   // When drag activates: measure direction; when it ends: reset state
   useEffect(() => {
@@ -316,7 +316,7 @@ const MessageBubble = memo(function MessageBubble({
   };
   const handleTouchMove = (e) => {
     const t = e.touches[0];
-    if (Math.abs(t.clientX - startX.current) > 4 || Math.abs(t.clientY - startY.current) > 4)
+    if (Math.abs(t.clientX - startX.current) > 18 || Math.abs(t.clientY - startY.current) > 18)
       onCancelHold();
   };
   const handleTouchEnd = () => onCancelHold();
@@ -326,11 +326,18 @@ const MessageBubble = memo(function MessageBubble({
     onStartHold(msg.$id);
   };
   const handleMouseMove = (e) => {
-    if (Math.abs(e.clientX - startX.current) > 4 || Math.abs(e.clientY - startY.current) > 4)
+    if (Math.abs(e.clientX - startX.current) > 18 || Math.abs(e.clientY - startY.current) > 18)
       onCancelHold();
   };
   const handleMouseUp = () => onCancelHold();
-  const handleClick = () => { if (isDragMode) { onExitDrag(); } };
+  const handleClick = (e) => {
+    e.stopPropagation();
+    if (isDragMode) {
+      onExitDrag();
+    } else {
+      setShowLocalTime(prev => !prev);
+    }
+  };
 
   const dimmed = isDragMode && !isThisDragged;
   const lifted = isThisDragged;
@@ -400,22 +407,16 @@ const MessageBubble = memo(function MessageBubble({
       )}
 
       <div className="space-y-0.5 max-w-[78%] md:max-w-[68%]">
-        {/* Name + time */}
-        {!isGrouped && (
-          <div className={`flex items-center gap-1.5 text-[9px] text-white/30 px-1 ${isMe ? "justify-end" : "justify-start"}`}>
-            <Link to={`/profile/${msg.username}`} className="font-semibold text-white/50 hover:text-primary transition-colors truncate max-w-[100px]">
+        {/* Name (others only, no time) */}
+        {!isMe && !isGrouped && (
+          <div className="flex items-center gap-1.5 text-[9px] text-white/30 px-1 justify-start">
+            <Link to={`/profile/${msg.username}`} className="font-semibold text-white/50 hover:text-primary transition-colors truncate max-w-[100px]" onClick={(e) => e.stopPropagation()}>
               @{msg.username}
             </Link>
-            <span>·</span>
-            <span>{time}</span>
           </div>
         )}
 
-        {/* Bubble row */}
         <div className={`flex items-center gap-1.5 max-w-full ${isMe ? "flex-row-reverse" : "flex-row"}`}>
-
-          {/* ── Desktop hover action buttons ── */}
-          <div className={`flex items-center gap-1.5 max-w-full ${isMe ? "flex-row-reverse" : "flex-row"}`}>
 
             {/* ── Bubble wrapper ── */}
             <div className="relative max-w-full" ref={bubbleRef}>
@@ -430,7 +431,7 @@ const MessageBubble = memo(function MessageBubble({
                     initial={{ opacity: 0, scale: 0.85, y: menuDir === "up" ? 8 : -8 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.85, y: menuDir === "up" ? 8 : -8 }}
-                    transition={{ type: "spring", stiffness: 520, damping: 30 }}
+                    transition={{ type: "spring", stiffness: 550, damping: 32, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
                     className={`absolute ${menuAlignClass} ${barPosClass} z-[110]
                     flex items-center gap-0.5
                     bg-[#28282a] border border-white/[0.14] backdrop-blur-2xl
@@ -445,7 +446,7 @@ const MessageBubble = memo(function MessageBubble({
                           type="button"
                           whileHover={{ scale: 1.28, y: -3 }}
                           whileTap={{ scale: 0.88 }}
-                          onClick={() => { trackEmojiUsage(emoji); onToggleReaction(emoji); onExitDrag(); }}
+                          onClick={() => { trackEmojiUsage(emoji); onToggleReaction(msg.$id, emoji); onExitDrag(); }}
                           className={`text-xl w-10 h-10 rounded-full flex items-center justify-center select-none transition-all duration-150
                           ${hasReacted
                               ? "bg-primary/30 ring-2 ring-primary ring-offset-1 ring-offset-[#28282a] scale-110"
@@ -483,7 +484,7 @@ const MessageBubble = memo(function MessageBubble({
                     initial={{ opacity: 0, scale: 0.92 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.92 }}
-                    transition={{ type: "spring", stiffness: 480, damping: 32 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 34, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
                     className={`absolute ${menuAlignClass} ${barPosClass} z-[110]
                     bg-[#1e1e20] border border-white/[0.12] backdrop-blur-2xl
                     rounded-2xl shadow-[0_12px_48px_rgba(0,0,0,0.65)]
@@ -502,7 +503,6 @@ const MessageBubble = memo(function MessageBubble({
                       </button>
                       <input
                         type="text"
-                        autoFocus
                         placeholder="Search emojis…"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
@@ -534,7 +534,7 @@ const MessageBubble = memo(function MessageBubble({
                                     <motion.button
                                       key={emoji} type="button"
                                       whileHover={{ scale: 1.22 }} whileTap={{ scale: 0.9 }}
-                                      onClick={() => { trackEmojiUsage(emoji); onToggleReaction(emoji); onExitDrag(); }}
+                                      onClick={() => { trackEmojiUsage(emoji); onToggleReaction(msg.$id, emoji); onExitDrag(); }}
                                       className={`text-lg w-9 h-9 rounded-lg flex items-center justify-center select-none transition-all
                                       ${hasReacted
                                           ? "bg-primary/30 ring-2 ring-primary ring-offset-1 ring-offset-[#1e1e20] scale-105"
@@ -565,7 +565,7 @@ const MessageBubble = memo(function MessageBubble({
                     initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9 }}
-                    transition={{ type: "spring", stiffness: 460, damping: 32 }}
+                    transition={{ type: "spring", stiffness: 480, damping: 34, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
                     className={`absolute ${menuAlignClass} ${menuPosClass} z-[100]
                     bg-[#242426]/95 border border-white/[0.10] backdrop-blur-2xl
                     rounded-2xl overflow-hidden w-44
@@ -615,7 +615,7 @@ const MessageBubble = memo(function MessageBubble({
                     {/* See Reactions */}
                     {reactions.length > 0 && (
                       <button
-                        onClick={() => { onSeeReactions(); onExitDrag(); }}
+                        onClick={() => { onSeeReactions(msg.$id); onExitDrag(); }}
                         className="flex items-center justify-between w-full px-3.5 py-2.5
                         text-[13px] font-medium text-white/85 hover:bg-white/[0.08]
                         active:bg-white/[0.13] transition-colors"
@@ -677,10 +677,14 @@ const MessageBubble = memo(function MessageBubble({
                     bg-white/5 border border-white/10 text-primary
                     ${isMe ? "-right-7" : "-left-7"}`}
                 >
-                  <CornerUpLeft className="w-3 h-3" />
+                  {isMe ? (
+                    <CornerUpLeft className="w-3 h-3 scale-x-[-1]" />
+                  ) : (
+                    <CornerUpLeft className="w-3 h-3" />
+                  )}
                 </motion.div>
                 {/* ══ LAYER 3.1: The actual bubble ══ */}
-                <div
+                <motion.div
                   onTouchStart={handleTouchStart}
                   onTouchMove={handleTouchMove}
                   onTouchEnd={handleTouchEnd}
@@ -690,12 +694,15 @@ const MessageBubble = memo(function MessageBubble({
                   onMouseUp={handleMouseUp}
                   onMouseLeave={handleMouseUp}
                   onClick={handleClick}
+                  animate={{
+                    scale: lifted ? 1.04 : 1,
+                    y: lifted ? -4 : 0,
+                  }}
+                  transition={{ type: "spring", stiffness: 450, damping: 28 }}
                   style={{
-                    transform: lifted ? "scale(1.03) translateY(-2px)" : "scale(1)",
                     boxShadow: lifted
-                      ? isMe ? "0 8px 32px rgba(var(--primary-rgb,220,38,38),0.35)" : "0 8px 32px rgba(0,0,0,0.55)"
+                      ? isMe ? "0 8px 32px rgba(220,38,38,0.25)" : "0 8px 32px rgba(0,0,0,0.4)"
                       : "none",
-                    transition: "transform 0.22s cubic-bezier(.34,1.56,.64,1), box-shadow 0.22s ease",
                   }}
                   className={`relative cursor-pointer rounded-2xl text-sm max-w-full overflow-hidden
                   flex flex-col gap-1 select-none touch-pan-y
@@ -748,12 +755,12 @@ const MessageBubble = memo(function MessageBubble({
                       {renderMessageText(stripHtml(msg.message.replace(/<p><img[^>]*><\/p>/g, "")).trim())}
                     </p>
                   )}
-                </div>
+                </motion.div>
 
                 {/* ══ Reaction count pill (overlaps bottom of bubble) ══ */}
                 {reactions.length > 0 && (
                   <div
-                    onClick={(e) => { e.stopPropagation(); onSeeReactions(); }}
+                    onClick={(e) => { e.stopPropagation(); onSeeReactions(msg.$id); }}
                     className={`absolute z-20 -bottom-2.5
                     flex items-center gap-1
                     bg-[#1e1e20] border border-white/[0.10] hover:border-white/25
@@ -770,17 +777,6 @@ const MessageBubble = memo(function MessageBubble({
                 )}
               </motion.div>
             </div>{/* end bubble wrapper */}
-
-            {/* Hover Timestamp (for last message in a group, or in general to feel extremely premium) */}
-            {isLastInGroup && (
-              <span className={`text-[8.5px] font-semibold text-white/20 opacity-0 group-hover:opacity-100 transition-opacity duration-200 select-none self-center shrink-0
-                ${isMe ? "mr-1" : "ml-1"}`}
-              >
-                {time}
-              </span>
-            )}
-
-          </div>{/* end bubble wrapper */}
 
           {/* ── Desktop hover action buttons ── */}
           <div className={`hidden md:flex opacity-0 group-hover:opacity-100 items-center gap-0.5
@@ -808,6 +804,21 @@ const MessageBubble = memo(function MessageBubble({
             </button>
           </div>
         </div>
+
+        {/* Tapped Timestamp (Instagram-style smooth slide out) */}
+        <AnimatePresence>
+          {showLocalTime && (
+            <motion.div
+              initial={{ opacity: 0, height: 0, marginTop: 0 }}
+              animate={{ opacity: 1, height: "auto", marginTop: 3 }}
+              exit={{ opacity: 0, height: 0, marginTop: 0 }}
+              style={{ overflow: "hidden" }}
+              className={`text-[8.5px] font-bold text-white/25 px-1 select-none ${isMe ? "text-right" : "text-left"}`}
+            >
+              {time}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Edited label */}
         {isEdited && (
@@ -868,11 +879,6 @@ const MessageBubbleMemo = memo(MessageBubble, compareMessageBubble);
 /* ─── Typing indicator row ───────────────────────────────────── */
 function TypingIndicator({ typers }) {
   if (!typers.length) return null;
-  const label = typers.length === 1
-    ? `@${typers[0].username}`
-    : typers.length === 2
-      ? `@${typers[0].username} & @${typers[1].username}`
-      : `${typers.length} people`;
 
   return (
     <motion.div
@@ -883,18 +889,17 @@ function TypingIndicator({ typers }) {
       {/* tiny avatar stack */}
       <div className="flex -space-x-1.5">
         {typers.slice(0, 3).map((t) => (
-          <div key={t.user_id} className="w-6 h-6 rounded-full overflow-hidden border-2 border-[#0d0d0e] bg-white/10 flex items-center justify-center shrink-0">
+          <div key={t.user_id} className="w-8 h-8 rounded-full overflow-hidden border-2 border-[#0d0d0e] bg-white/10 flex items-center justify-center shrink-0">
             {t.avatar_url
               ? <img src={t.avatar_url} alt="" className="w-full h-full object-cover" />
-              : <span className="text-[7px] font-bold text-primary">{t.username?.charAt(0).toUpperCase()}</span>
+              : <span className="text-[9px] font-bold text-primary">{t.username?.charAt(0).toUpperCase()}</span>
             }
           </div>
         ))}
       </div>
       {/* bubble */}
-      <div className="bg-white/[0.07] border border-white/[0.06] rounded-2xl rounded-bl-sm px-3 py-2.5 flex items-center gap-2">
+      <div className="bg-white/[0.07] border border-white/[0.06] rounded-full px-3.5 py-2 flex items-center justify-center">
         <TypingDots />
-        <span className="text-[10px] text-white/25 italic">{label} typing…</span>
       </div>
     </motion.div>
   );
@@ -914,9 +919,9 @@ export function Chatroom() {
   const cameraInputRef = useRef(null);
   const typingTimerRef = useRef(null);
   const typingDocIdRef = useRef(null);
-  const typingEnabled = useRef(false);   // set true once collection confirmed alive
-  const seenEnabled = useRef(false);   // set true once collection confirmed alive
-  const reactionsEnabled = useRef(false); // set true once collection confirmed alive
+  const typingEnabled = useRef(true);   // default true for native app resilience
+  const seenEnabled = useRef(true);   // default true for native app resilience
+  const reactionsEnabled = useRef(true); // default true for native app resilience
 
   const [messages, setMessages] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -939,6 +944,8 @@ export function Chatroom() {
   const [giphyGifs, setGiphyGifs] = useState([]);
   const [loadingGiphy, setLoadingGiphy] = useState(false);
   const [giphyError, setGiphyError] = useState("");
+  const [activeGiphyCategory, setActiveGiphyCategory] = useState("trending");
+  const giphyDragControls = useDragControls();
 
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingMessage, setEditingMessage] = useState(null);
@@ -963,6 +970,22 @@ export function Chatroom() {
   const [reactionsModalMsgId, setReactionsModalMsgId] = useState(null);
   const [activeReactionsTab, setActiveReactionsTab] = useState("All");
   const [isTyping, setIsTyping] = useState(false);
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+
+  const EMPTY_ARRAY = useMemo(() => [], []);
+  const messagesRef = useRef(messages);
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
+  const pendingImageUrlRef = useRef("");
+
+  const lastMyMsgId = useMemo(() => {
+    return [...messages].reverse().find(m => m.user_id === user?.$id)?.$id;
+  }, [messages, user?.$id]);
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   // Fetch mention suggestions
   useEffect(() => {
@@ -1031,8 +1054,46 @@ export function Chatroom() {
       if (navigator.vibrate) {
         navigator.vibrate(10); // Native iOS/Android long press feedback
       }
-    }, 550);
+    }, 180);
   }, [cancelGlobalHold]);
+
+  const handleEnterDrag = useCallback((id, mode = "both") => {
+    setDragViewMode(mode);
+    setDraggedMsgId(id);
+  }, []);
+
+  const handleExitDrag = useCallback(() => setDraggedMsgId(null), []);
+
+  const handleReply = useCallback((r) => {
+    setReplyingTo(r);
+    setEditingMessage(null);
+    setDraggedMsgId(null);
+  }, []);
+
+  const handleEditInit = useCallback((msgInfo) => {
+    setEditingMessage(msgInfo);
+    setMessageText(stripHtml(msgInfo.text));
+    setReplyingTo(null);
+  }, []);
+
+  const handleEdit = useCallback((e) => {
+    handleEditInit(e);
+    setDraggedMsgId(null);
+  }, [handleEditInit]);
+
+  const handleDeleteConfirmOpen = useCallback((id) => {
+    setDeleteConfirmMsgId(id);
+    setDraggedMsgId(null);
+  }, []);
+
+  const handleImageClick = useCallback((src) => {
+    setLightboxSrc(src);
+  }, []);
+
+  const handleOpenReactionsModal = useCallback((msgId) => {
+    setActiveReactionsTab("All");
+    setReactionsModalMsgId(msgId);
+  }, []);
 
   const isAdmin = profile?.role === "admin" || profile?.role === "super_admin" || profile?.role === "moderator";
 
@@ -1040,7 +1101,7 @@ export function Chatroom() {
 
   // Pagination loading
   const loadOlderMessages = useCallback(async () => {
-    if (loadingMore || !hasMore || messages.length === 0) return;
+    if (loadingMore || !hasMore || messagesRef.current.length === 0) return;
     setLoadingMore(true);
 
     const el = scrollContainerRef.current;
@@ -1048,7 +1109,7 @@ export function Chatroom() {
     const oldScrollTop = el ? el.scrollTop : 0;
 
     try {
-      const oldestMsg = messages[0];
+      const oldestMsg = messagesRef.current[0];
       const limit = 40;
       const res = await databases.listDocuments(DB, CHAT, [
         Query.orderDesc("created_at"),
@@ -1087,12 +1148,15 @@ export function Chatroom() {
     } finally {
       setLoadingMore(false);
     }
-  }, [messages, loadingMore, hasMore]);
+  }, [loadingMore, hasMore]);
 
   const handleScroll = useCallback((e) => {
     cancelGlobalHold();
+    if (draggedMsgId) {
+      setDraggedMsgId(null);
+    }
     const el = e.currentTarget;
-    if (el.scrollTop <= 40 && hasMore && !loadingMore && !loadingHistory && messages.length > 0) {
+    if (el.scrollTop <= 40 && hasMore && !loadingMore && !loadingHistory && messagesRef.current.length > 0) {
       loadOlderMessages();
     }
 
@@ -1103,7 +1167,7 @@ export function Chatroom() {
     if (distanceToBottom < 50) {
       setNewMessagesCount(0);
     }
-  }, [cancelGlobalHold, hasMore, loadingMore, loadingHistory, messages, loadOlderMessages]);
+  }, [cancelGlobalHold, hasMore, loadingMore, loadingHistory, loadOlderMessages, draggedMsgId]);
 
   const scrollToBottom = useCallback(() => {
     if (scrollContainerRef.current) {
@@ -1234,12 +1298,11 @@ export function Chatroom() {
             if (!scrollContainerRef.current) return;
             const el = scrollContainerRef.current;
             const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
-            if (isNearBottom) {
+            const isMyMessage = payload.user_id === user?.$id;
+            if (isNearBottom || isMyMessage) {
               el.scrollTop = el.scrollHeight;
             } else {
-              if (payload.user_id !== user?.$id) {
-                setNewMessagesCount(c => c + 1);
-              }
+              setNewMessagesCount(c => c + 1);
             }
           }, 80);
         } else if (events.some(e => e.endsWith(".delete"))) {
@@ -1339,6 +1402,7 @@ export function Chatroom() {
 
   // Client-side self-healing: remove any typers whose updated_at is older than 8s, checked every 3s
   useEffect(() => {
+    if (!typers.length) return;
     const interval = setInterval(() => {
       setTypers(prev => prev.filter(t => {
         if (!t.updated_at) return false;
@@ -1347,7 +1411,7 @@ export function Chatroom() {
       }));
     }, 3000);
     return () => clearInterval(interval);
-  }, []);
+  }, [typers.length]);
 
   /* ── Typing management ── */
   const setTypingStatus = useCallback(async (typing) => {
@@ -1418,27 +1482,48 @@ export function Chatroom() {
     clearTimeout(typingTimerRef.current);
     if (typingDocIdRef.current)
       tryAppwrite(() => databases.deleteDocument(DB, TYPING, typingDocIdRef.current));
+    if (pendingImageUrlRef.current?.startsWith("blob:")) {
+      URL.revokeObjectURL(pendingImageUrlRef.current);
+    }
   }, []);
 
   /* ── Giphy ── */
   useEffect(() => {
     if (!showGiphy) return;
+
+    if (activeGiphyCategory === "recent" && !giphySearch.trim()) {
+      try {
+        const list = JSON.parse(localStorage.getItem("bkp_recent_gifs") || "[]");
+        setGiphyGifs(list);
+        setLoadingGiphy(false);
+        setGiphyError("");
+      } catch (e) {
+        setGiphyGifs([]);
+      }
+      return;
+    }
+
     const run = async () => {
       setLoadingGiphy(true); setGiphyError("");
       try {
-        const url = giphySearch.trim()
-          ? `https://api.giphy.com/v1/gifs/search?api_key=${GIPHY_KEY}&q=${encodeURIComponent(giphySearch)}&limit=20&rating=pg-13`
-          : `https://api.giphy.com/v1/gifs/trending?api_key=${GIPHY_KEY}&limit=20&rating=pg-13`;
+        let url = "";
+        if (giphySearch.trim()) {
+          url = `https://api.giphy.com/v1/gifs/search?api_key=${GIPHY_KEY}&q=${encodeURIComponent(giphySearch)}&limit=20&rating=pg-13`;
+        } else if (activeGiphyCategory === "trending") {
+          url = `https://api.giphy.com/v1/gifs/trending?api_key=${GIPHY_KEY}&limit=20&rating=pg-13`;
+        } else {
+          url = `https://api.giphy.com/v1/gifs/search?api_key=${GIPHY_KEY}&q=${encodeURIComponent(activeGiphyCategory)}&limit=20&rating=pg-13`;
+        }
         const res = await fetch(url);
         if (!res.ok) throw new Error(`${res.status}`);
         const data = await res.json();
         setGiphyGifs(data.data || []);
-      } catch { setGiphyError("Could not load GIFs."); }
+      } catch (e) { setGiphyError("Could not load GIFs."); }
       finally { setLoadingGiphy(false); }
     };
     const t = setTimeout(run, 380);
     return () => clearTimeout(t);
-  }, [giphySearch, showGiphy]);
+  }, [giphySearch, activeGiphyCategory, showGiphy]);
 
   /* ── Image handling ── */
   const handleImageSelect = (e) => {
@@ -1446,13 +1531,17 @@ export function Chatroom() {
     if (!file) return;
     if (pendingImageUrl?.startsWith("blob:")) URL.revokeObjectURL(pendingImageUrl);
     setPendingImageFile(file);
-    setPendingImageUrl(URL.createObjectURL(file));
+    const url = URL.createObjectURL(file);
+    setPendingImageUrl(url);
+    pendingImageUrlRef.current = url;
     if (imageInputRef.current) imageInputRef.current.value = "";
     if (cameraInputRef.current) cameraInputRef.current.value = "";
   };
   const handleCancelImage = () => {
     if (pendingImageUrl?.startsWith("blob:")) URL.revokeObjectURL(pendingImageUrl);
-    setPendingImageFile(null); setPendingImageUrl("");
+    setPendingImageFile(null);
+    setPendingImageUrl("");
+    pendingImageUrlRef.current = "";
   };
   const getPublicIdFromUrl = (url) => {
     if (!url?.includes("cloudinary.com")) return null;
@@ -1481,6 +1570,7 @@ export function Chatroom() {
   const handleSendMessage = async (e) => {
     e?.preventDefault();
     if (!user) return;
+    if (uploadingImage) return; // early upload guard
     const trimmed = messageText.trim();
     if (!trimmed && !pendingImageFile) return;
 
@@ -1490,7 +1580,8 @@ export function Chatroom() {
     if (editingMessage) {
       try {
         await databases.updateDocument(DB, CHAT, editingMessage.id, {
-          message: trimmed
+          message: trimmed,
+          edited: true // store edited: true explicit flag
         });
         setMessageText("");
         setEditingMessage(null);
@@ -1536,7 +1627,9 @@ export function Chatroom() {
       });
 
       if (pendingImageUrl?.startsWith("blob:")) URL.revokeObjectURL(pendingImageUrl);
-      setPendingImageFile(null); setPendingImageUrl("");
+      setPendingImageFile(null);
+      setPendingImageUrl("");
+      pendingImageUrlRef.current = "";
       setMessageText(""); setReplyingTo(null);
     } catch (err) {
       showError("Could not send: " + err.message);
@@ -1544,17 +1637,29 @@ export function Chatroom() {
     } finally { setUploadingImage(false); }
   };
 
-  const handleEditInit = (msgInfo) => {
-    setEditingMessage(msgInfo);
-    setMessageText(stripHtml(msgInfo.text));
-    setReplyingTo(null);
-  };
-
   /* ── Send GIF ── */
   const handlePostGif = async (gifUrl) => {
     if (!user) return;
     clearTimeout(typingTimerRef.current);
     setIsTyping(false); setTypingStatus(false);
+
+    // Save to recent GIFs in localStorage
+    try {
+      const recent = JSON.parse(localStorage.getItem("bkp_recent_gifs") || "[]");
+      const newGif = {
+        id: "recent_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
+        images: {
+          fixed_height: { url: gifUrl },
+          fixed_height_small: { url: gifUrl }
+        }
+      };
+      const filtered = recent.filter(g => g.images?.fixed_height?.url !== gifUrl);
+      const nextRecent = [newGif, ...filtered].slice(0, 20);
+      localStorage.setItem("bkp_recent_gifs", JSON.stringify(nextRecent));
+    } catch (e) {
+      console.warn("Failed to cache recent GIF:", e);
+    }
+
     try {
       await databases.createDocument(DB, CHAT, ID.unique(), {
         user_id: user.$id, username: profile?.username || user.name,
@@ -1571,9 +1676,12 @@ export function Chatroom() {
   };
 
   /* ── Delete (Cascading) ── */
-  const handleDeleteMessage = async (id) => {
+  const handleDeleteMessage = useCallback(async (id) => {
+    // Optimistic local state update
+    setMessages(prev => prev.filter(m => m.$id !== id));
+
     try {
-      const m = messages.find(m => m.$id === id);
+      const m = messagesRef.current.find(m => m.$id === id);
       if (m) {
         const match = m.message.match(/<img[^>]+src="([^">]+)"/);
         if (match) { const pid = getPublicIdFromUrl(match[1]); if (pid) await deleteFromCloudinary(pid); }
@@ -1605,11 +1713,19 @@ export function Chatroom() {
       }
 
       showSuccess("Message deleted.");
-    } catch (err) { showError("Failed to delete: " + err.message); }
-  };
+    } catch (err) {
+      // Re-fetch on deletion failure to restore correct messages list
+      const limit = 40;
+      const res = await databases.listDocuments(DB, CHAT, [
+        Query.orderDesc("created_at"), Query.limit(limit),
+      ]);
+      setMessages([...res.documents].reverse());
+      showError("Failed to delete: " + err.message);
+    }
+  }, [reactionsMap, seenMap]);
 
   /* ── Toggle reaction (Optimized Instagram style) ── */
-  const handleToggleReaction = async (messageId, emoji) => {
+  const handleToggleReaction = useCallback(async (messageId, emoji) => {
     if (!user || !reactionsEnabled.current) return;
     const messageReactions = reactionsMap[messageId] || [];
     const myReaction = messageReactions.find(r => r.user_id === user.$id);
@@ -1639,21 +1755,16 @@ export function Chatroom() {
     } catch (err) {
       showError("Reaction update failed: " + err.message);
     }
-  };
+  }, [user, profile, reactionsMap]);
 
-  const handleOpenReactionsModal = (msgId) => {
-    setActiveReactionsTab("All");
-    setReactionsModalMsgId(msgId);
-  };
-
-  const handleScrollToQuote = (replyId) => {
+  const handleScrollToQuote = useCallback((replyId) => {
     const el = document.getElementById(`msg-${replyId}`);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
       setHighlightedMsgId(replyId);
       setTimeout(() => setHighlightedMsgId(null), 1500);
     } else { showError("Original message no longer in view."); }
-  };
+  }, []);
 
   useEffect(() => { if (replyingTo) inputRef.current?.focus(); }, [replyingTo]);
   useEffect(() => {
@@ -1661,7 +1772,6 @@ export function Chatroom() {
       setTimeout(() => giphyContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 150);
   }, [showGiphy]);
 
-  const lastMyMsgId = [...messages].reverse().find(m => m.user_id === user?.$id)?.$id;
   const isDragMode = !!draggedMsgId;
 
   return (
@@ -1693,6 +1803,7 @@ export function Chatroom() {
             /* 100dvh reflows when keyboard appears */
             height: 100dvh !important;
             padding: 0 !important; margin: 0 !important;
+            padding-top: env(safe-area-inset-top, 0px) !important;
             z-index: 50;
             border-radius: 0 !important;
             display: flex; flex-direction: column;
@@ -1857,19 +1968,19 @@ export function Chatroom() {
                     isDragMode={isDragMode}
                     isThisDragged={draggedMsgId === msg.$id}
                     dragViewMode={dragViewMode}
-                    onEnterDrag={(id, mode = "both") => { setDragViewMode(mode); setDraggedMsgId(id); }}
-                    onExitDrag={() => setDraggedMsgId(null)}
-                    onReply={(r) => { setReplyingTo(r); setEditingMessage(null); setDraggedMsgId(null); }}
-                    onEdit={(e) => { handleEditInit(e); setDraggedMsgId(null); }}
-                    onDeleteConfirm={(id) => { setDeleteConfirmMsgId(id); setDraggedMsgId(null); }}
+                    onEnterDrag={handleEnterDrag}
+                    onExitDrag={handleExitDrag}
+                    onReply={handleReply}
+                    onEdit={handleEdit}
+                    onDeleteConfirm={handleDeleteConfirmOpen}
                     onScrollToQuote={handleScrollToQuote}
-                    onImageClick={setLightboxSrc}
-                    seenByList={msg.$id === lastMyMsgId ? (seenMap[msg.$id] || []) : []}
+                    onImageClick={handleImageClick}
+                    seenByList={msg.$id === lastMyMsgId ? (seenMap[msg.$id] ?? EMPTY_ARRAY) : EMPTY_ARRAY}
                     onStartHold={handleStartHold}
                     onCancelHold={cancelGlobalHold}
-                    reactions={reactionsMap[msg.$id] || []}
-                    onToggleReaction={(emoji) => handleToggleReaction(msg.$id, emoji)}
-                    onSeeReactions={() => handleOpenReactionsModal(msg.$id)}
+                    reactions={reactionsMap[msg.$id] ?? EMPTY_ARRAY}
+                    onToggleReaction={handleToggleReaction}
+                    onSeeReactions={handleOpenReactionsModal}
                     isGrouped={isGrouped}
                     isLastInGroup={isLastInGroup}
                   />
@@ -1886,39 +1997,7 @@ export function Chatroom() {
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Floating Scroll to Bottom Arrow Button */}
-        <AnimatePresence>
-          {showScrollBottom && (
-            <div
-              className={`absolute left-1/2 -translate-x-1/2 ${
-                showGiphy
-                  ? "bottom-[300px]"
-                  : pendingImageUrl
-                  ? "bottom-[176px]"
-                  : replyingTo || editingMessage
-                  ? "bottom-[120px]"
-                  : "bottom-[76px]"
-              } z-30`}
-            >
-              <motion.button
-                initial={{ opacity: 0, scale: 0.8, y: 10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.8, y: 10 }}
-                transition={{ duration: 0.2 }}
-                onClick={scrollToBottom}
-                className="flex items-center justify-center w-10 h-10 rounded-full bg-[#1c1c1e]/90 border border-white/[0.08] backdrop-blur-md text-white hover:text-primary hover:border-primary/30 shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-all active:scale-95"
-                title="Scroll to bottom"
-              >
-                <ArrowDown className="h-5 w-5" />
-                {newMessagesCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 px-1 items-center justify-center rounded-full bg-primary text-[10px] font-extrabold text-primary-foreground animate-pulse shadow-[0_0_12px_rgba(220,38,38,0.5)]">
-                    {newMessagesCount}
-                  </span>
-                )}
-              </motion.button>
-            </div>
-          )}
-        </AnimatePresence>
+
 
         {/* ── Input bar ── */}
         <div className="chat-input-bar border-t border-white/[0.06] bg-[#0d0d0e]/95 backdrop-blur-xl px-3 py-2.5 space-y-2 relative">
@@ -1930,7 +2009,7 @@ export function Chatroom() {
                 initial={{ opacity: 0, y: 8, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.98 }}
-                className="absolute bottom-full left-3 right-3 mb-2 bg-[#18181b]/95 border border-white/[0.08] backdrop-blur-xl rounded-2xl overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.6)] z-[100] p-1.5 space-y-0.5"
+                className="absolute bottom-full left-3 right-3 mb-2 bg-[#18181b]/95 border border-white/[0.08] backdrop-blur-xl rounded-2xl overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.6)] z-[110] p-1.5 space-y-0.5"
               >
                 <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-white/30 border-b border-white/[0.04]">
                   Mention User
@@ -2079,18 +2158,42 @@ export function Chatroom() {
             </div>
           </form>
 
-          {/* GIF picker */}
+          {/* Floating Scroll to Bottom Arrow Button - Instagram style */}
           <AnimatePresence>
-            {showGiphy && (
+            {showScrollBottom && (
+              <div className="absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-30">
+                <motion.button
+                  initial={{ opacity: 0, scale: 0.8, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.8, y: 10 }}
+                  transition={{ duration: 0.2 }}
+                  onClick={scrollToBottom}
+                  className="flex items-center justify-center w-10 h-10 rounded-full bg-[#1c1c1e]/90 border border-white/[0.08] backdrop-blur-md text-white hover:text-primary hover:border-primary/30 shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-all active:scale-95 cursor-pointer"
+                  title="Scroll to bottom"
+                >
+                  <ArrowDown className="h-5 w-5" />
+                  {newMessagesCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 px-1 items-center justify-center rounded-full bg-primary text-[10px] font-extrabold text-primary-foreground animate-pulse shadow-[0_0_12px_rgba(220,38,38,0.5)]">
+                      {newMessagesCount}
+                    </span>
+                  )}
+                </motion.button>
+              </div>
+            )}
+          </AnimatePresence>
+
+          {/* Original Desktop inline GIF picker */}
+          <AnimatePresence>
+            {showGiphy && !isMobile && (
               <motion.div
                 ref={giphyContainerRef}
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
                 transition={{ duration: 0.15 }}
-                className="bg-white/[0.04] border border-white/[0.06] rounded-xl p-3 space-y-2.5"
+                className="bg-white/[0.04] border border-white/[0.06] rounded-xl p-3 space-y-2.5 mt-2"
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[9px] font-bold uppercase text-white/30 tracking-widest">GIFs via GIPHY</span>
-                  <button onClick={() => setShowGiphy(false)} className="text-white/25 hover:text-white/60 transition-colors"><X className="h-3.5 w-3.5" /></button>
+                  <button onClick={() => setShowGiphy(false)} className="text-white/25 hover:text-white/60 transition-colors cursor-pointer"><X className="h-3.5 w-3.5" /></button>
                 </div>
                 <div className="relative">
                   <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-white/25" />
@@ -2110,7 +2213,7 @@ export function Chatroom() {
                       <div className="col-span-full text-center text-[10px] text-white/25 py-4">No GIFs found.</div>
                     ) : giphyGifs.map((gif) => (
                       <button key={gif.id} type="button" onClick={() => handlePostGif(gif.images.fixed_height.url)}
-                        className="aspect-video rounded-lg overflow-hidden bg-white/5 border border-white/[0.05] hover:border-primary/40 transition-all active:scale-95">
+                        className="aspect-video rounded-lg overflow-hidden bg-white/5 border border-white/[0.05] hover:border-primary/40 transition-all active:scale-95 cursor-pointer">
                         <img src={gif.images.fixed_height_small.url} alt="" className="w-full h-full object-cover" loading="lazy" />
                       </button>
                     ))}
@@ -2121,6 +2224,149 @@ export function Chatroom() {
           </AnimatePresence>
         </div>
       </div>
+
+      {/* Instagram-Style Bottom-Sheet GIPHY Picker */}
+      <AnimatePresence>
+        {showGiphy && isMobile && (
+          <>
+            {/* Backdrop overlay */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowGiphy(false)}
+              className="fixed inset-0 bg-black/60 backdrop-blur-xs z-[100] cursor-pointer"
+            />
+
+            {/* Swipeable bottom sheet */}
+            <motion.div
+              initial={{ y: "100%" }}
+              animate={{ y: 0 }}
+              exit={{ y: "100%", transition: { type: "tween", ease: "easeIn", duration: 0.16 } }}
+              transition={{ type: "spring", damping: 25, stiffness: 220 }}
+              className="fixed bottom-0 left-0 right-0 max-w-lg mx-auto bg-[#161618] border-t border-white/[0.08] rounded-t-[28px] z-[101] shadow-[0_-12px_48px_rgba(0,0,0,0.6)] flex flex-col overflow-hidden"
+              style={{ height: "60vh" }}
+            >
+              {/* Drag Handle Indicator */}
+              <div
+                onTouchStart={(e) => {
+                  e.currentTarget._touchStartY = e.touches[0].clientY;
+                }}
+                onTouchEnd={(e) => {
+                  const delta = e.changedTouches[0].clientY - (e.currentTarget._touchStartY || 0);
+                  if (delta > 60) setShowGiphy(false);
+                }}
+                className="w-full py-3 flex justify-center shrink-0 cursor-grab active:cursor-grabbing select-none"
+              >
+                <div className="w-12 h-1 bg-white/20 rounded-full" />
+              </div>
+
+              {/* Header */}
+              <div
+                onTouchStart={(e) => {
+                  e.currentTarget._touchStartY = e.touches[0].clientY;
+                }}
+                onTouchEnd={(e) => {
+                  const delta = e.changedTouches[0].clientY - (e.currentTarget._touchStartY || 0);
+                  if (delta > 60) setShowGiphy(false);
+                }}
+                className="px-4 pb-2 flex items-center justify-between shrink-0 select-none"
+              >
+                <span className="text-xs font-extrabold uppercase text-white/50 tracking-wider">Search GIPHY</span>
+              </div>
+
+              {/* Search bar */}
+              <div className="px-4 py-1.5 relative shrink-0">
+                <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-white/25" />
+                <input
+                  value={giphySearch}
+                  onChange={(e) => setGiphySearch(e.target.value)}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="w-full pl-9 pr-8 py-2 rounded-xl bg-white/[0.05] border border-white/[0.07] text-xs text-white placeholder:text-white/25 outline-none focus:border-primary/30 transition-colors"
+                  placeholder="Search GIFs…"
+                />
+                {giphySearch && (
+                  <button
+                    type="button"
+                    onClick={() => setGiphySearch("")}
+                    className="absolute right-7 top-1/2 -translate-y-1/2 text-white/40 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Categories Tab Row */}
+              {!giphySearch.trim() && (
+                <div
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="flex items-center gap-1.5 overflow-x-auto px-4 py-2 border-b border-white/[0.04] no-scrollbar shrink-0 select-none"
+                >
+                  {[
+                    { id: "trending", name: "Trending", icon: "🔥" },
+                    { id: "recent", name: "Recent", icon: "⏳" },
+                    { id: "love", name: "Love", icon: "❤️" },
+                    { id: "funny", name: "Funny", icon: "😂" },
+                    { id: "shock", name: "Shock", icon: "😮" },
+                    { id: "angry", name: "Angry", icon: "😡" },
+                  ].map((cat) => {
+                    const isActive = activeGiphyCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setActiveGiphyCategory(cat.id)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1 shrink-0 transition-all duration-150 cursor-pointer
+                          ${isActive
+                            ? "bg-primary/20 border border-primary/30 text-primary"
+                            : "bg-white/5 border border-white/[0.06] text-white/60 hover:text-white hover:bg-white/10"}`}
+                      >
+                        <span>{cat.icon}</span>
+                        <span>{cat.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Scrollable grid */}
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="flex-1 overflow-y-auto p-4 no-scrollbar bg-zinc-950/20">
+                {giphyError ? (
+                  <div className="flex items-center gap-2 text-[10px] text-red-400 bg-red-500/8 border border-red-500/15 p-2.5 rounded-lg">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />{giphyError}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pb-6">
+                    {loadingGiphy ? (
+                      <div className="col-span-full flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-primary/50" /></div>
+                    ) : giphyGifs.length === 0 ? (
+                      <div className="col-span-full text-center text-xs text-white/20 py-8">
+                        {activeGiphyCategory === "recent" ? "No recently used GIFs." : "No GIFs found."}
+                      </div>
+                    ) : giphyGifs.map((gif) => {
+                      const url = gif.images?.fixed_height?.url || gif.images?.fixed_height_small?.url;
+                      const smallUrl = gif.images?.fixed_height_small?.url || url;
+                      if (!url) return null;
+                      return (
+                        <button
+                          key={gif.id}
+                          type="button"
+                          onClick={() => handlePostGif(url)}
+                          className="aspect-video rounded-xl overflow-hidden bg-white/5 border border-white/[0.05] hover:border-primary/40 transition-all active:scale-95 cursor-pointer"
+                        >
+                          <img src={smallUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
 
       {/* ── Delete confirmation modal ── */}
       <AnimatePresence>
@@ -2167,8 +2413,8 @@ export function Chatroom() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/70 backdrop-blur-[10px] z-40 cursor-pointer"
-            onClick={() => setDraggedMsgId(null)}
+            className="fixed inset-0 bg-black/70 backdrop-blur-[1.5px] z-40 cursor-pointer"
+            onPointerDown={() => setDraggedMsgId(null)}
           />
         )}
       </AnimatePresence>

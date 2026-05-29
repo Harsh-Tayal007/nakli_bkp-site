@@ -6,6 +6,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { Button } from "@/components/ui/button";
 import { Shield, Mail, CheckCircle, AlertTriangle, Loader2 } from "lucide-react";
 import { motion } from "framer-motion";
+import { useToast } from "@/context/ToastContext";
 
 export function VerifyEmail() {
   const [searchParams] = useSearchParams();
@@ -19,6 +20,7 @@ export function VerifyEmail() {
   const [status, setStatus] = useState("loading"); // loading | verify_sent | verified | error
   const [errorMessage, setErrorMessage] = useState("");
   const [resending, setResending] = useState(false);
+  const { showSuccess, showError } = useToast();
 
   // Guard against running the verification effect twice (React StrictMode / double-mount)
   const verificationRan = useRef(false);
@@ -121,9 +123,9 @@ export function VerifyEmail() {
     try {
       setResending(true);
       await account.createVerification(window.location.origin + "/verify-email");
-      alert("Verification email resent! Please check your inbox (and spam folder).");
+      showSuccess("Verification email resent! Check your inbox (and spam folder).");
     } catch (error) {
-      alert("Failed to resend: " + error.message);
+      showError("Failed to resend: " + error.message);
     } finally {
       setResending(false);
     }

@@ -578,3 +578,35 @@ html:hover {
   color: rgba(255, 255, 255, 0.7);
   background: rgba(255, 255, 255, 0.07);
 }
+
+/* --- Mobile App Native Look & Feel Adjustments --- */
+*,
+*::before,
+*::after {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+/* Re-enable text selection for input components */
+input,
+textarea,
+[contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Safe Area Utility Classes */
+.safe-padding-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-padding-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.safe-margin-top {
+  margin-top: env(safe-area-inset-top, 0px);
+}
+.safe-margin-bottom {
+  margin-bottom: env(safe-area-inset-bottom, 0px);
+}

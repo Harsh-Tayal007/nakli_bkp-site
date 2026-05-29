@@ -1,0 +1,6 @@
+{
+  "appId": "com.harshtayal.hailbantai",
+  "appName": "HailBantai",
+  "webDir": "dist",
+  "bundledWebRuntime": false
+}

@@ -1400,12 +1400,13 @@ export function ProfileSettings() {
                   padding: "9px 12px", background: "var(--ps-surface2)",
                   border: "1px solid var(--ps-border)", borderRadius: "var(--ps-rs)",
                   textDecoration: "none", transition: "border-color var(--ps-trans)",
+                  minWidth: 0,
                 }}
                 onMouseEnter={e => e.currentTarget.style.borderColor = "rgba(208,2,27,.4)"}
                 onMouseLeave={e => e.currentTarget.style.borderColor = "var(--ps-border)"}
               >
-                <User size={13} color="var(--ps-muted)" />
-                <span style={{ fontFamily: "var(--ps-fd)", fontSize: 12, fontWeight: 700, letterSpacing: ".05em", textTransform: "uppercase", color: "var(--ps-muted)" }}>
+                <User size={13} color="var(--ps-muted)" style={{ flexShrink: 0 }} />
+                <span style={{ fontFamily: "var(--ps-fd)", fontSize: 12, fontWeight: 700, letterSpacing: ".05em", textTransform: "uppercase", color: "var(--ps-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
                   View Public Profile
                 </span>
               </a>

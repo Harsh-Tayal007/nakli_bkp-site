@@ -1,5 +1,5 @@
 // FanWall.jsx — Barlow Condensed + DM Sans | smooth hover-only reactions
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { client, databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
@@ -435,7 +435,9 @@ function ReactionPopover({ postId, postReactions, userId, onReact, onClose }) {
 
 /* ── Main ────────────────────────────────────────────────────── */
 export function FanWall() {
-  injectStyles();
+  // Inject styles once on mount
+  useEffect(() => { injectStyles(); }, []);
+
   const { user, profile } = useAuthStore();
   const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
@@ -458,7 +460,7 @@ export function FanWall() {
     { ttl: 2 * 60 * 1000 }
   );
 
-  // Fetch reactions
+  // Fetch reactions once on mount; realtime subscription handles live updates
   useEffect(() => {
     (async () => {
       try {
@@ -471,7 +473,7 @@ export function FanWall() {
         setReactionsMap(map);
       } catch (err) { console.error(err); }
     })();
-  }, [postsRaw]);
+  }, []); // ← mount only; realtime keeps it fresh
 
   // Realtime reactions
   useEffect(() => {
@@ -501,13 +503,17 @@ export function FanWall() {
     return () => unsub();
   }, []);
 
-  const posts = [...(postsRaw ?? [])].sort((a, b) => {
-    if (a.is_pinned && !b.is_pinned) return -1;
-    if (!a.is_pinned && b.is_pinned) return 1;
-    return new Date(b.created_at) - new Date(a.created_at);
-  });
+  // Memoize sorted posts — avoids spread+sort on every render
+  const posts = useMemo(() => {
+    const arr = [...(postsRaw ?? [])].sort((a, b) => {
+      if (a.is_pinned && !b.is_pinned) return -1;
+      if (!a.is_pinned && b.is_pinned) return 1;
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
+    return arr;
+  }, [postsRaw]);
 
-  const handlePostSubmit = async (e) => {
+  const handlePostSubmit = useCallback(async (e) => {
     e.preventDefault();
     if (!user) { navigate("/login"); return; }
     const trimmed = message.trim();
@@ -530,9 +536,9 @@ export function FanWall() {
       clearCache("fanwall");
     } catch (err) { showError("Could not post: " + err.message); }
     finally { setSubmitting(false); }
-  };
+  }, [user, profile, message, navigate, showSuccess, showError]);
 
-  const handleToggleReaction = async (postId, emoji) => {
+  const handleToggleReaction = useCallback(async (postId, emoji) => {
     if (!user) { navigate("/login"); return; }
     const postReactions = reactionsMap[postId] || [];
     const myReaction = postReactions.find(r => r.user_id === user.$id);
@@ -550,7 +556,7 @@ export function FanWall() {
         await databases.updateDocument(DB, "fan_wall_reactions", myReaction.$id, { emoji, reacted_at: new Date().toISOString() });
       }
     } catch (err) { showError("Reaction failed: " + err.message); }
-  };
+  }, [user, profile, reactionsMap, navigate, showError]);
 
   return (
     <div className="fw-wrap">

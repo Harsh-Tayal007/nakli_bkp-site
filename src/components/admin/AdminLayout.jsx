@@ -159,7 +159,8 @@ function AdminSidebarContent() {
       {/* Header */}
       <div
         style={{
-          height: "68px",
+          height: "calc(68px + env(safe-area-inset-top, 0px))",
+          paddingTop: "env(safe-area-inset-top, 0px)",
           display: "flex",
           alignItems: "center",
           flexShrink: 0,
@@ -508,7 +509,8 @@ export function AdminLayout() {
         {isMobile && (
           <header
             style={{
-              height: "64px",
+              height: "calc(64px + env(safe-area-inset-top, 0px))",
+              paddingTop: "env(safe-area-inset-top, 0px)",
               borderBottom: "1px solid rgba(255,255,255,0.07)",
               background: "rgba(14,14,16,0.8)",
               backdropFilter: "blur(12px)",

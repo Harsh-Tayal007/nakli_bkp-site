@@ -13,6 +13,7 @@ import {
   ArrowLeft, Share2, Shield, Calendar, Tag,
   Loader2, ShieldAlert, ImageIcon,
 } from "lucide-react";
+import { useToast } from "@/context/ToastContext";
 
 const FONTS = `@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,300&display=swap');`;
 
@@ -50,12 +51,18 @@ export function ProofDetail() {
 
   const error = fetchError ?? "";
 
+  const { showSuccess, showError } = useToast();
+
   const handleShare = async () => {
     if (navigator.share) {
       await navigator.share({ title: proof?.title, url: window.location.href });
     } else {
-      navigator.clipboard.writeText(window.location.href);
-      alert("Link copied!");
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        showSuccess("Link copied to clipboard!");
+      } catch {
+        showError("Could not copy link.");
+      }
     }
   };
 

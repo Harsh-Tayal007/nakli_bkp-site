@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Query } from "appwrite";
 import { databases } from "@/lib/appwrite";
@@ -94,6 +95,14 @@ const STYLES = `
     gap: 0;
     flex: 1;
     max-width: 200px;
+    min-width: 0; /* Crucial fix for text truncation & flex shrink */
+  }
+
+  .lb-podium-container {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 10px;
   }
 
   /* avatar floats above the block */
@@ -374,6 +383,60 @@ const STYLES = `
   }
 
   @keyframes lb-spin { to { transform: rotate(360deg); } }
+
+  @media (max-width: 480px) {
+    .lb-podium-container {
+      gap: 6px;
+    }
+    .lb-podium-col {
+      max-width: 110px;
+    }
+    .lb-podium-avatar.gold {
+      width: 60px !important;
+      height: 60px !important;
+      font-size: 18px !important;
+    }
+    .lb-podium-avatar.silver {
+      width: 50px !important;
+      height: 50px !important;
+      font-size: 15px !important;
+    }
+    .lb-podium-avatar.bronze {
+      width: 44px !important;
+      height: 44px !important;
+      font-size: 13px !important;
+    }
+    .lb-podium-avatar img,
+    .lb-podium-avatar div {
+      width: 100% !important;
+      height: 100% !important;
+      font-size: inherit !important;
+    }
+    .lb-podium-block {
+      padding: 12px 6px 14px;
+    }
+    .lb-podium-block.gold {
+      min-height: 120px !important;
+    }
+    .lb-podium-block.silver {
+      min-height: 90px !important;
+    }
+    .lb-podium-block.bronze {
+      min-height: 70px !important;
+    }
+    .lb-podium-rank.gold { font-size: 40px; margin-bottom: 4px; }
+    .lb-podium-rank.silver { font-size: 32px; margin-bottom: 4px; }
+    .lb-podium-rank.bronze { font-size: 28px; margin-bottom: 4px; }
+    .lb-podium-username {
+      font-size: 12px;
+    }
+    .lb-podium-xp {
+      font-size: 11px;
+    }
+    .lb-podium-rank-label {
+      font-size: 9px;
+    }
+  }
 `;
 
 function injectStyles() {
@@ -465,7 +528,7 @@ function PodiumEntry({ user, place, heightPx }) {
    Main Leaderboard
 ───────────────────────────────────────── */
 export function Leaderboard() {
-  injectStyles();
+  useEffect(() => { injectStyles(); }, []);
 
   const { data, loading, error } = useQuery(
     cacheKey("leaderboard", "users"),
@@ -514,7 +577,7 @@ export function Leaderboard() {
           </div>
 
           {/* Podium: 2 — 1 — 3, with 1st tallest */}
-          <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "center", gap: 10 }}>
+          <div className="lb-podium-container">
             <PodiumEntry user={top3[1]} place={2} heightPx={110} />
             <PodiumEntry user={top3[0]} place={1} heightPx={160} />
             <PodiumEntry user={top3[2]} place={3} heightPx={80} />

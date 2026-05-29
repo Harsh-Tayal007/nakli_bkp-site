@@ -1,18 +1,18 @@
-import { useState, useEffect, useRef } from "react"; // useEffect, useRef no longer needed either
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom"; // drop useLocation
+import { useState, useEffect } from "react";
+import { Link, Outlet, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
-import { Button } from "@/components/ui/button"; // keep — used in AuthModal
-import { Lock } from "lucide-react"; // keep — used in AuthModal
-import { Globe } from "lucide-react"; // keep — used in PLATFORM_ICONS
-// drop: LayoutDashboard, LogOut, Settings, User, Flame, ShieldAlert, ChevronDown, Megaphone
+import { Globe } from "lucide-react";
 import { databases } from "@/lib/appwrite";
 import { useQuery } from "@/hooks/useQuery";
 import { cacheKey } from "@/lib/queryCache";
 import { useStreakToastStore } from "../../store/useStreakToastStore";
 import { StreakToast } from "../streak/StreakToast";
 import { GlobalNavbar } from "../GlobalNavbar";
+import { useSidebar } from "@/context/SidebarContext";
+import { DashboardSidebar, GuestAuthModal, EXPANDED_W, COLLAPSED_W } from "./DashboardLayout";
+import { UserSearchModal } from "../profile/UserSearchModal";
 
 const Github = ({ size = 14 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
@@ -50,50 +50,6 @@ if (typeof document !== "undefined" && !document.getElementById("__no-scrollbar_
   s.id = "__no-scrollbar__";
   s.textContent = scrollbarStyles;
   document.head.appendChild(s);
-}
-
-/* ─── Auth Modal ──────────────────────────────────────────────── */
-function AuthModal({ onClose }) {
-  const navigate = useNavigate();
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[9999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <motion.div
-        initial={{ scale: 0.96, opacity: 0, y: 8 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.96, opacity: 0, y: 8 }}
-        transition={{ duration: 0.18 }}
-        className="bg-card border border-border p-8 rounded-2xl max-w-sm w-full text-center space-y-6 shadow-2xl"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="w-11 h-11 bg-primary/10 border border-primary/20 rounded-full flex items-center justify-center mx-auto">
-          <Lock className="h-5 w-5 text-primary" />
-        </div>
-        <div className="space-y-1.5">
-          <h2 className="text-lg font-heading font-black tracking-tight">Sign in required</h2>
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            Take quizzes, post on the Fan Wall, or join the live chatroom. Just create a free account to unlock everything!
-          </p>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Button onClick={() => { onClose(); navigate("/login"); }} className="w-full font-bold text-sm">
-            Sign In
-          </Button>
-          <Button onClick={() => { onClose(); navigate("/register"); }} variant="outline" className="w-full font-bold text-sm border-border">
-            Register
-          </Button>
-        </div>
-        <button onClick={onClose} className="text-xs text-muted-foreground hover:text-foreground transition-colors underline underline-offset-2">
-          Continue browsing
-        </button>
-      </motion.div>
-    </motion.div>
-  );
 }
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
@@ -150,11 +106,14 @@ const PLATFORM_ICONS = {
 
 /* ─── Layout Content ──────────────────────────────────────────── */
 export function GlobalLayout() {
-  const { user, profile, logout } = useAuthStore();
-  const location = useLocation();
+  const { isMobile, isOpen, isPinned, toggleSidebar, handleEdgeHover } = useSidebar();
+  const { user, profile } = useAuthStore();
   const navigate = useNavigate();
-  const { showSuccess } = useToast();
-  const [showAuthModal, setShowAuthModal] = useState(false);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  const sidebarWidth = isMobile ? 0 : (isPinned ? EXPANDED_W : COLLAPSED_W);
 
   const { toast: streakToast, hideStreakToast } = useStreakToastStore();
 
@@ -176,194 +135,245 @@ export function GlobalLayout() {
 
   const cfg = dbFooter ?? DEFAULT_FOOTER_CONFIG;
 
+  // Global "/" shortcut → open search
+  useEffect(() => {
+    const handler = (e) => {
+      if (e.key === "/" && !e.target.matches("input,textarea,[contenteditable]")) {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
-      {/* Top header navigation */}
-      <GlobalNavbar />
+    <div className="h-screen bg-background text-foreground flex overflow-hidden">
 
-      {/* Main content body */}
-      <main className="flex-1 overflow-y-auto no-scrollbar flex flex-col justify-between">
-        <div className="p-5 md:p-8 flex-1 w-full">
-          <Outlet />
-        </div>
+      {/* Edge hover strip (desktop only, unpinned) */}
+      {!isMobile && !isPinned && (
+        <div className="fixed inset-y-0 left-0 w-2 z-40" onMouseEnter={handleEdgeHover} />
+      )}
 
-        {/* Unified Dynamic Footer */}
-        <footer style={{
-          position: "relative",
-          marginTop: "auto",
-          borderTop: "1px solid rgba(255, 255, 255, 0.05)",
-          background: "#0e0e10",
-          padding: "48px 24px 24px"
-        }}>
-          <div style={{
-            display: "grid",
-            gap: "40px",
-            maxWidth: "1100px",
-            margin: "0 auto",
-            gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))"
+      {/* Mobile backdrop ── z-[55] sits between sidebar(60) and content(40) */}
+      <AnimatePresence>
+        {isMobile && isOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={toggleSidebar}
+            onWheel={e => e.stopPropagation()}
+            onTouchMove={e => e.stopPropagation()}
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm touch-none"
+            style={{ zIndex: 55 }}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Sidebar ── z-[60], renders over the navbar strip on the left edge */}
+      <DashboardSidebar onSearchOpen={() => setSearchOpen(true)} onAuthRequired={() => setAuthModalOpen(true)} />
+
+      {/* Main column */}
+      <motion.div
+        initial={false}
+        animate={{ marginLeft: sidebarWidth }}
+        transition={{ type: "spring", stiffness: 320, damping: 32 }}
+        className="flex flex-col flex-1 h-screen overflow-hidden relative"
+        style={{ willChange: "margin-left" }}
+      >
+        <GlobalNavbar hideLogo={!isMobile} />
+
+        {/* Scrollable page content */}
+        <main className="flex-1 overflow-y-auto no-scrollbar flex flex-col justify-between">
+          <div className="p-5 md:p-8 flex-1 w-full">
+            <div className="max-w-5xl mx-auto">
+              <Outlet />
+            </div>
+          </div>
+
+          {/* Unified Dynamic Footer */}
+          <footer style={{
+            position: "relative",
+            marginTop: "auto",
+            borderTop: "1px solid rgba(255, 255, 255, 0.05)",
+            background: "#0e0e10",
+            padding: "48px 24px 24px"
           }}>
+            <div style={{
+              display: "grid",
+              gap: "40px",
+              maxWidth: "1100px",
+              margin: "0 auto",
+              gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))"
+            }}>
 
-            {/* Brand Column */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-              <Link to="/" style={{ display: "inline-flex", alignItems: "center", gap: "10px", textDecoration: "none" }}>
-                <div style={{ width: "30px", height: "30px", borderRadius: "50%", overflow: "hidden", border: "1px solid rgba(255,255,255,0.1)" }}>
-                  <img src="/logo.png" alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              {/* Brand Column */}
+              <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                <Link to="/" style={{ display: "inline-flex", alignItems: "center", gap: "10px", textDecoration: "none" }}>
+                  <div style={{ width: "30px", height: "30px", borderRadius: "50%", overflow: "hidden", border: "1px solid rgba(255,255,255,0.1)" }}>
+                    <img src="/logo.png" alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  </div>
+                  <span style={{ fontFamily: "'Inter', sans-serif", fontWeight: 700, fontSize: "20px", color: "#fff" }}>
+                    <span style={{ color: "#E11D48" }}>H</span>ail<span style={{ color: "#E11D48" }}>B</span>antai
+                  </span>
+                </Link>
+                <p style={{ margin: 0, fontSize: "13px", color: "rgba(255,255,255,0.45)", lineHeight: "1.6", maxWidth: "340px", fontFamily: "'Inter', sans-serif" }}>
+                  {cfg.brandDesc}
+                </p>
+                {cfg.privacyEnabled !== false && (
+                  <div>
+                    <Link
+                      to={cfg.privacyHref}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        borderRadius: "20px",
+                        border: "1px solid rgba(255,255,255,0.08)",
+                        background: "rgba(255,255,255,0.03)",
+                        padding: "5px 14px",
+                        fontSize: "12px",
+                        color: "rgba(255,255,255,0.7)",
+                        textDecoration: "none",
+                        transition: "all 0.15s ease",
+                      }}
+                      onMouseEnter={e => {
+                        e.currentTarget.style.borderColor = "rgba(225,29,72,0.3)";
+                        e.currentTarget.style.color = "#E11D48";
+                        e.currentTarget.style.background = "rgba(225,29,72,0.04)";
+                      }}
+                      onMouseLeave={e => {
+                        e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)";
+                        e.currentTarget.style.color = "rgba(255,255,255,0.7)";
+                        e.currentTarget.style.background = "rgba(255,255,255,0.03)";
+                      }}
+                    >
+                      {cfg.privacyLabel}
+                    </Link>
+                  </div>
+                )}
+              </div>
+
+              {/* Navigation Column */}
+              <nav style={{ display: "flex", flexDirection: "column", gap: "16px" }} aria-label="Footer navigation">
+                <h4 style={{ margin: 0, fontSize: "11px", fontFamily: "'DM Mono', monospace", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.15em", color: "rgba(255,255,255,0.3)" }}>
+                  Navigation
+                </h4>
+                <ul style={{ display: "flex", flexDirection: "column", gap: "10px", padding: 0, margin: 0, listStyle: "none" }}>
+                  {cfg.navigation?.filter(link => link.enabled !== false).map((link, idx) => (
+                    <li key={idx}>
+                      <Link
+                        to={link.to}
+                        style={{
+                          fontSize: "13px",
+                          color: "rgba(255,255,255,0.5)",
+                          textDecoration: "none",
+                          transition: "color 0.15s ease",
+                          fontFamily: "'Inter', sans-serif"
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.color = "#E11D48"}
+                        onMouseLeave={e => e.currentTarget.style.color = "rgba(255,255,255,0.5)"}
+                      >
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+
+              {/* Connect Column */}
+              <section style={{ display: "flex", flexDirection: "column", gap: "16px" }} aria-label="Team social links">
+                <h4 style={{ margin: 0, fontSize: "11px", fontFamily: "'DM Mono', monospace", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.15em", color: "rgba(255,255,255,0.3)" }}>
+                  Connect
+                </h4>
+                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  {cfg.team?.map((member, mIdx) => {
+                    const activeLinks = member.links?.filter(l => l.enabled !== false) || [];
+                    if (activeLinks.length === 0) return null;
+
+                    return (
+                      <div key={mIdx} style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                        <span style={{ minWidth: "80px", fontSize: "12px", color: "rgba(255,255,255,0.45)", textTransform: "capitalize", fontFamily: "'Inter', sans-serif", fontWeight: 500, marginRight: "8px" }}>
+                          {member.name}
+                        </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          {activeLinks.map((link, lIdx) => {
+                            const PlatformIcon = PLATFORM_ICONS[link.platform] || Globe;
+                            return (
+                              <a
+                                key={lIdx}
+                                href={link.href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`${member.name} on ${link.platform}`}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  width: "28px",
+                                  height: "28px",
+                                  borderRadius: "8px",
+                                  color: "rgba(255,255,255,0.4)",
+                                  background: "rgba(255,255,255,0.02)",
+                                  border: "1px solid rgba(255,255,255,0.06)",
+                                  transition: "all 0.15s ease",
+                                }}
+                                onMouseEnter={e => {
+                                  e.currentTarget.style.color = "#E11D48";
+                                  e.currentTarget.style.background = "rgba(225,29,72,0.05)";
+                                  e.currentTarget.style.borderColor = "rgba(225,29,72,0.25)";
+                                }}
+                                onMouseLeave={e => {
+                                  e.currentTarget.style.color = "rgba(255,255,255,0.4)";
+                                  e.currentTarget.style.background = "rgba(255,255,255,0.02)";
+                                  e.currentTarget.style.borderColor = "rgba(255,255,255,0.06)";
+                                }}
+                              >
+                                <PlatformIcon size={13} />
+                              </a>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-                <span style={{ fontFamily: "'Inter', sans-serif", fontWeight: 700, fontSize: "20px", color: "#fff" }}>
-                  <span style={{ color: "#E11D48" }}>H</span>ail<span style={{ color: "#E11D48" }}>B</span>antai
-                </span>
-              </Link>
-              <p style={{ margin: 0, fontSize: "13px", color: "rgba(255,255,255,0.45)", lineHeight: "1.6", maxWidth: "340px", fontFamily: "'Inter', sans-serif" }}>
-                {cfg.brandDesc}
-              </p>
-              {cfg.privacyEnabled !== false && (
-                <div>
-                  <Link
-                    to={cfg.privacyHref}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      borderRadius: "20px",
-                      border: "1px solid rgba(255,255,255,0.08)",
-                      background: "rgba(255,255,255,0.03)",
-                      padding: "5px 14px",
-                      fontSize: "12px",
-                      color: "rgba(255,255,255,0.7)",
-                      textDecoration: "none",
-                      transition: "all 0.15s ease",
-                    }}
-                    onMouseEnter={e => {
-                      e.currentTarget.style.borderColor = "rgba(225,29,72,0.3)";
-                      e.currentTarget.style.color = "#E11D48";
-                      e.currentTarget.style.background = "rgba(225,29,72,0.04)";
-                    }}
-                    onMouseLeave={e => {
-                      e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)";
-                      e.currentTarget.style.color = "rgba(255,255,255,0.7)";
-                      e.currentTarget.style.background = "rgba(255,255,255,0.03)";
-                    }}
-                  >
-                    {cfg.privacyLabel}
-                  </Link>
-                </div>
-              )}
+              </section>
+
             </div>
 
-            {/* Navigation Column */}
-            <nav style={{ display: "flex", flexDirection: "column", gap: "16px" }} aria-label="Footer navigation">
-              <h4 style={{ margin: 0, fontSize: "11px", fontFamily: "'DM Mono', monospace", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.15em", color: "rgba(255,255,255,0.3)" }}>
-                Navigation
-              </h4>
-              <ul style={{ display: "flex", flexDirection: "column", gap: "10px", padding: 0, margin: 0, listStyle: "none" }}>
-                {cfg.navigation?.filter(link => link.enabled !== false).map((link, idx) => (
-                  <li key={idx}>
-                    <Link
-                      to={link.to}
-                      style={{
-                        fontSize: "13px",
-                        color: "rgba(255,255,255,0.5)",
-                        textDecoration: "none",
-                        transition: "color 0.15s ease",
-                        fontFamily: "'Inter', sans-serif"
-                      }}
-                      onMouseEnter={e => e.currentTarget.style.color = "#E11D48"}
-                      onMouseLeave={e => e.currentTarget.style.color = "rgba(255,255,255,0.5)"}
-                    >
-                      {link.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
+            {/* Bottom Row */}
+            <div style={{
+              marginTop: "40px",
+              paddingTop: "20px",
+              borderTop: "1px solid rgba(255,255,255,0.05)",
+              display: "flex",
+              flexDirection: "column",
+              smFlexDirection: "row",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "12px",
+              fontFamily: "'Inter', sans-serif"
+            }}>
+              <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.35)" }}>
+                {cfg.copyright?.replace("{year}", new Date().getFullYear().toString())}
+              </p>
+              <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.35)" }}>
+                {cfg.builtText}
+              </p>
+            </div>
+          </footer>
+        </main>
+      </motion.div>
 
-            {/* Connect Column */}
-            <section style={{ display: "flex", flexDirection: "column", gap: "16px" }} aria-label="Team social links">
-              <h4 style={{ margin: 0, fontSize: "11px", fontFamily: "'DM Mono', monospace", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.15em", color: "rgba(255,255,255,0.3)" }}>
-                Connect
-              </h4>
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                {cfg.team?.map((member, mIdx) => {
-                  const activeLinks = member.links?.filter(l => l.enabled !== false) || [];
-                  if (activeLinks.length === 0) return null;
+      <UserSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
 
-                  return (
-                    <div key={mIdx} style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                      <span style={{ minWidth: "80px", fontSize: "12px", color: "rgba(255,255,255,0.45)", textTransform: "capitalize", fontFamily: "'Inter', sans-serif", fontWeight: 500, marginRight: "8px" }}>
-                        {member.name}
-                      </span>
-                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                        {activeLinks.map((link, lIdx) => {
-                          const PlatformIcon = PLATFORM_ICONS[link.platform] || Globe;
-                          return (
-                            <a
-                              key={lIdx}
-                              href={link.href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title={`${member.name} on ${link.platform}`}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                width: "28px",
-                                height: "28px",
-                                borderRadius: "8px",
-                                color: "rgba(255,255,255,0.4)",
-                                background: "rgba(255,255,255,0.02)",
-                                border: "1px solid rgba(255,255,255,0.06)",
-                                transition: "all 0.15s ease",
-                              }}
-                              onMouseEnter={e => {
-                                e.currentTarget.style.color = "#E11D48";
-                                e.currentTarget.style.background = "rgba(225,29,72,0.05)";
-                                e.currentTarget.style.borderColor = "rgba(225,29,72,0.25)";
-                              }}
-                              onMouseLeave={e => {
-                                e.currentTarget.style.color = "rgba(255,255,255,0.4)";
-                                e.currentTarget.style.background = "rgba(255,255,255,0.02)";
-                                e.currentTarget.style.borderColor = "rgba(255,255,255,0.06)";
-                              }}
-                            >
-                              <PlatformIcon size={13} />
-                            </a>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-          </div>
-
-          {/* Bottom Row */}
-          <div style={{
-            marginTop: "40px",
-            paddingTop: "20px",
-            borderTop: "1px solid rgba(255,255,255,0.05)",
-            display: "flex",
-            flexDirection: "column",
-            smFlexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "12px",
-            fontFamily: "'Inter', sans-serif"
-          }}>
-            <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.35)" }}>
-              {cfg.copyright?.replace("{year}", new Date().getFullYear().toString())}
-            </p>
-            <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.35)" }}>
-              {cfg.builtText}
-            </p>
-          </div>
-        </footer>
-      </main>
-
-      {/* Auth modal */}
       <AnimatePresence>
-        {showAuthModal && <AuthModal onClose={() => setShowAuthModal(false)} />}
+        {authModalOpen && (
+          <GuestAuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+        )}
       </AnimatePresence>
+
       {streakToast && (
         <StreakToast
           days={streakToast.days}

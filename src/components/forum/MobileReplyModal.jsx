@@ -163,6 +163,7 @@ function MobileReplyModal({ isOpen, onClose, threadAuthor, parentReplyId, replyi
       position: "fixed", inset: 0, zIndex: 9999,
       display: "flex", flexDirection: "column",
       backgroundColor: COLORS.bg, color: "rgba(255,255,255,0.88)",
+      paddingTop: "env(safe-area-inset-top, 0px)",
     }}>
 
       {/* ── HEADER ─────────────────────────────────────────────────────────── */}
@@ -228,7 +229,7 @@ function MobileReplyModal({ isOpen, onClose, threadAuthor, parentReplyId, replyi
       <div style={{
         flex: 1, display: "flex", flexDirection: "column",
         minHeight: 0, overflowY: "auto",
-        paddingBottom: TOOLBAR_H + kbOffset + 8,
+        paddingBottom: (gifOpen ? 124 : TOOLBAR_H) + kbOffset + 8,
       }}>
         <TiptapEditor
           content={html}
@@ -271,62 +272,66 @@ function MobileReplyModal({ isOpen, onClose, threadAuthor, parentReplyId, replyi
             </div>
           </div>
         )}
-
-        {/* GIF Picker */}
-        {gifOpen && (
-          <div style={{ padding: "0 12px 8px" }}>
-            <GifPicker
-              onSelect={(url) => {
-                clearMedia()
-                setPreviewGif(url)
-                setGifOpen(false)
-              }}
-              onClose={() => setGifOpen(false)}
-            />
-          </div>
-        )}
       </div>
 
       {/* ── BOTTOM TOOLBAR — keyboard-aware ────────────────────────────────── */}
-      <div style={{
-        position: "fixed", left: 0, right: 0,
-        bottom: kbOffset, height: TOOLBAR_H,
-        display: "flex", alignItems: "center", gap: 4, padding: "0 12px",
-        borderTop: `1px solid ${COLORS.border}`,
-        backgroundColor: COLORS.bg, zIndex: 10000,
-        transition: "bottom 0.12s ease-out",
-      }}>
-        <button
-          onClick={() => { setPreviewGif(null); fileRef.current?.click() }}
-          style={{
-            padding: 8, borderRadius: "50%", background: "none", border: "none",
-            cursor: "pointer", color: COLORS.muted,
-          }}
-        >
-          <ImageIcon size={18} />
-        </button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          style={{ display: "none" }}
-          onChange={handleImageSelect}
-          autoComplete="off"
-          data-form-type="other"
-        />
+      {gifOpen ? (
+        <div style={{
+          position: "fixed", left: 0, right: 0,
+          bottom: kbOffset, zIndex: 10000,
+          transition: "bottom 0.12s ease-out",
+        }}>
+          <GifPicker
+            horizontal={true}
+            onSelect={(url) => {
+              clearMedia()
+              setPreviewGif(url)
+              setGifOpen(false)
+            }}
+            onClose={() => setGifOpen(false)}
+          />
+        </div>
+      ) : (
+        <div style={{
+          position: "fixed", left: 0, right: 0,
+          bottom: kbOffset, height: TOOLBAR_H,
+          display: "flex", alignItems: "center", gap: 4, padding: "0 12px",
+          borderTop: `1px solid ${COLORS.border}`,
+          backgroundColor: COLORS.bg, zIndex: 10000,
+          transition: "bottom 0.12s ease-out",
+        }}>
+          <button
+            onClick={() => { setPreviewGif(null); fileRef.current?.click() }}
+            style={{
+              padding: 8, borderRadius: "50%", background: "none", border: "none",
+              cursor: "pointer", color: COLORS.muted,
+            }}
+          >
+            <ImageIcon size={18} />
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            style={{ display: "none" }}
+            onChange={handleImageSelect}
+            autoComplete="off"
+            data-form-type="other"
+          />
 
-        <button
-          onClick={() => setGifOpen(v => !v)}
-          style={{
-            padding: "4px 8px", borderRadius: 8, fontSize: 12, fontWeight: 700,
-            background: "none", cursor: "pointer",
-            border: `1.5px solid ${gifOpen ? PRIMARY : COLORS.border}`,
-            color: gifOpen ? PRIMARY : COLORS.muted,
-          }}
-        >
-          GIF
-        </button>
-      </div>
+          <button
+            onClick={() => setGifOpen(v => !v)}
+            style={{
+              padding: "4px 8px", borderRadius: 8, fontSize: 12, fontWeight: 700,
+              background: "none", cursor: "pointer",
+              border: `1.5px solid ${gifOpen ? PRIMARY : COLORS.border}`,
+              color: gifOpen ? PRIMARY : COLORS.muted,
+            }}
+          >
+            GIF
+          </button>
+        </div>
+      )}
 
       {/* Spinner keyframe */}
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
