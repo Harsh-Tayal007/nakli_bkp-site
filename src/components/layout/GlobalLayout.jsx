@@ -106,12 +106,13 @@ const PLATFORM_ICONS = {
 
 /* ─── Layout Content ──────────────────────────────────────────── */
 export function GlobalLayout() {
-  const { isMobile, isOpen, isPinned, toggleSidebar, handleEdgeHover } = useSidebar();
+  const { isMobile, isOpen, isPinned, toggleSidebar, handleEdgeHover, handleSidebarLeave } = useSidebar();
   const { user, profile } = useAuthStore();
   const navigate = useNavigate();
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalTitle, setAuthModalTitle] = useState("Sign in to use Dashboard");
 
   const sidebarWidth = isMobile ? 0 : (isPinned ? EXPANDED_W : COLLAPSED_W);
 
@@ -130,29 +131,52 @@ export function GlobalLayout() {
       }
       return DEFAULT_FOOTER_CONFIG;
     },
-    { ttl: 10 * 60 * 1000 }
+    {
+      ttl: 10 * 60 * 1000,
+      initialData: DEFAULT_FOOTER_CONFIG,
+    }
   );
 
   const cfg = dbFooter ?? DEFAULT_FOOTER_CONFIG;
 
-  // Global "/" shortcut → open search
+  // Custom Event Bus listeners for Search and Auth modals
   useEffect(() => {
-    const handler = (e) => {
-      if (e.key === "/" && !e.target.matches("input,textarea,[contenteditable]")) {
-        e.preventDefault();
-        setSearchOpen(true);
+    const searchHandler = () => setSearchOpen(true);
+    const authHandler = (e) => {
+      if (e.detail?.title) {
+        setAuthModalTitle(e.detail.title);
+      } else {
+        setAuthModalTitle("Sign in to use Dashboard");
       }
+      setAuthModalOpen(true);
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    window.addEventListener("trigger-search-modal", searchHandler);
+    window.addEventListener("trigger-auth-modal", authHandler);
+    return () => {
+      window.removeEventListener("trigger-search-modal", searchHandler);
+      window.removeEventListener("trigger-auth-modal", authHandler);
+    };
   }, []);
+
+  // Lock mobile body scroll when modal overlays or sidebar are active
+  useEffect(() => {
+    if (isMobile && (isOpen || authModalOpen || searchOpen)) {
+      const prev = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      return () => { document.body.style.overflow = prev; };
+    }
+  }, [isMobile, isOpen, authModalOpen, searchOpen]);
 
   return (
     <div className="h-screen bg-background text-foreground flex overflow-hidden">
 
       {/* Edge hover strip (desktop only, unpinned) */}
       {!isMobile && !isPinned && (
-        <div className="fixed inset-y-0 left-0 w-2 z-40" onMouseEnter={handleEdgeHover} />
+        <div
+          className="fixed inset-y-0 left-0 w-2 z-40"
+          onMouseEnter={handleEdgeHover}
+          onMouseLeave={handleSidebarLeave}
+        />
       )}
 
       {/* Mobile backdrop ── z-[55] sits between sidebar(60) and content(40) */}
@@ -172,15 +196,24 @@ export function GlobalLayout() {
       </AnimatePresence>
 
       {/* Sidebar ── z-[60], renders over the navbar strip on the left edge */}
-      <DashboardSidebar onSearchOpen={() => setSearchOpen(true)} onAuthRequired={() => setAuthModalOpen(true)} />
+      <DashboardSidebar onSearchOpen={() => setSearchOpen(true)} onAuthRequired={(title) => {
+        if (title) setAuthModalTitle(title);
+        setAuthModalOpen(true);
+      }} />
 
       {/* Main column */}
       <motion.div
         initial={false}
-        animate={{ marginLeft: sidebarWidth }}
+        animate={{ x: sidebarWidth }}
         transition={{ type: "spring", stiffness: 320, damping: 32 }}
-        className="flex flex-col flex-1 h-screen overflow-hidden relative"
-        style={{ willChange: "margin-left" }}
+        className="flex flex-col h-screen overflow-hidden relative"
+        style={{
+          willChange: "transform",
+          width: isMobile ? "100%" : `calc(100% - ${sidebarWidth}px)`,
+          flexGrow: 0,
+          flexShrink: 0,
+          flexBasis: "auto"
+        }}
       >
         <GlobalNavbar hideLogo={!isMobile} />
 
@@ -370,7 +403,7 @@ export function GlobalLayout() {
 
       <AnimatePresence>
         {authModalOpen && (
-          <GuestAuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+          <GuestAuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} title={authModalTitle} />
         )}
       </AnimatePresence>
 

@@ -90,8 +90,8 @@ export function Login() {
         className="relative z-10 w-full max-w-md p-8 bg-card/80 backdrop-blur-xl border border-border rounded-2xl shadow-2xl"
       >
         <div className="text-center mb-8">
-          <div className="mx-auto w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-amber-500 flex items-center justify-center shadow-lg shadow-primary/20 mb-4">
-            <KeyRound className="h-6 w-6 text-primary-foreground" />
+          <div className="mx-auto w-12 h-12 rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950 flex items-center justify-center shadow-lg mb-4">
+            <img src="/logo.png" alt="HailBantai" className="w-10 h-10 object-cover rounded-xl" />
           </div>
           <h1 className="text-3xl font-heading font-black text-foreground mb-2">Welcome Back</h1>
           <p className="text-muted-foreground text-sm">Sign in to your HailBantai account</p>

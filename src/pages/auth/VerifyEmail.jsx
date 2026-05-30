@@ -150,8 +150,8 @@ export function VerifyEmail() {
       >
         {/* Icon */}
         <div className="flex justify-center mb-6">
-          <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center">
-            <Shield className="h-8 w-8 text-primary animate-pulse" />
+          <div className="w-16 h-16 rounded-2xl overflow-hidden border border-zinc-800 bg-zinc-950 flex items-center justify-center shadow-lg">
+            <img src="/logo.png" alt="HailBantai" className="w-12 h-12 object-cover rounded-xl" />
           </div>
         </div>
 

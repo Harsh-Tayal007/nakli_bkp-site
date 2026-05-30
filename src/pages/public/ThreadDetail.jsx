@@ -61,7 +61,12 @@ export function ThreadDetail() {
             localStorage.setItem("forum_guest_id", viewerId);
           }
         }
-        incrementViewCount(threadId, viewerId);
+        
+        const sessionKey = `viewed_${threadId}`;
+        if (!sessionStorage.getItem(sessionKey)) {
+          sessionStorage.setItem(sessionKey, "true");
+          incrementViewCount(threadId, viewerId);
+        }
       } catch (err) {
         setError(err.message || "Failed to load thread details.");
       } finally {
@@ -80,6 +85,22 @@ export function ThreadDetail() {
   );
 
   const { isBookmarked, toggle: handleBookmarkToggle } = useBookmarks(user?.$id);
+
+  const handleVoteInteracted = (type) => {
+    if (!user) {
+      window.dispatchEvent(new CustomEvent("trigger-auth-modal", { detail: { title: "Sign in to use Forums" } }));
+      return;
+    }
+    handleVote(type);
+  };
+
+  const handleBookmarkToggleInteracted = (t) => {
+    if (!user) {
+      window.dispatchEvent(new CustomEvent("trigger-auth-modal", { detail: { title: "Sign in to use Forums" } }));
+      return;
+    }
+    handleBookmarkToggle(t);
+  };
 
   const { showSuccess, showError } = useToast();
   const handleShare = () => {
@@ -291,7 +312,7 @@ export function ThreadDetail() {
                 {/* Vote row */}
                 <div className="flex items-center gap-0.5 bg-zinc-900/70 border border-zinc-800/80 rounded-xl px-1.5 py-0.5">
                   <button
-                    onClick={(e) => { e.preventDefault(); handleVote("up"); }}
+                    onClick={(e) => { e.preventDefault(); handleVoteInteracted("up"); }}
                     className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
                       ${upvoted
                         ? "text-rose-500 bg-rose-500/10"
@@ -305,7 +326,7 @@ export function ThreadDetail() {
                     {score}
                   </span>
                   <button
-                    onClick={(e) => { e.preventDefault(); handleVote("down"); }}
+                    onClick={(e) => { e.preventDefault(); handleVoteInteracted("down"); }}
                     className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
                       ${downvoted
                         ? "text-blue-400 bg-blue-500/10"
@@ -372,7 +393,7 @@ export function ThreadDetail() {
                           e.preventDefault(); 
                           e.stopPropagation(); 
                           setShowMenu(false); 
-                          handleBookmarkToggle(thread); 
+                          handleBookmarkToggleInteracted(thread); 
                         }}
                         className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer font-medium"
                       >

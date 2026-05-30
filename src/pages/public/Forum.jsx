@@ -283,18 +283,22 @@ export function Forum() {
             </p>
           </div>
 
-          {user && (
-            <button
-              onClick={() => setCreateModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500
-                         border border-rose-500/30 text-white font-extrabold uppercase text-[11px]
-                         tracking-widest transition-all hover:scale-[1.02] active:scale-[0.97]
-                         shadow-[0_0_20px_rgba(225,29,72,0.2)] cursor-pointer shrink-0"
-            >
-              <Plus size={13} />
-              <span>New Discussion</span>
-            </button>
-          )}
+          <button
+            onClick={() => {
+              if (!user) {
+                window.dispatchEvent(new CustomEvent("trigger-auth-modal", { detail: { title: "Sign in to use Forums" } }));
+              } else {
+                setCreateModalOpen(true);
+              }
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500
+                       border border-rose-500/30 text-white font-extrabold uppercase text-[11px]
+                       tracking-widest transition-all hover:scale-[1.02] active:scale-[0.97]
+                       shadow-[0_0_20px_rgba(225,29,72,0.2)] cursor-pointer shrink-0"
+          >
+            <Plus size={13} />
+            <span>New Discussion</span>
+          </button>
         </div>
 
         {/* ── Filter row: flair dropdown left, search right ── */}
@@ -350,15 +354,19 @@ export function Forum() {
                 ? `No matching discussions found for "${search}"`
                 : "Nothing here yet. Start the conversation!"}
             </p>
-            {user && (
-              <button
-                onClick={() => setCreateModalOpen(true)}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-500
-                           hover:text-rose-400 transition-colors uppercase tracking-wider font-mono cursor-pointer"
-              >
-                Create the first post 👋
-              </button>
-            )}
+            <button
+              onClick={() => {
+                if (!user) {
+                  window.dispatchEvent(new CustomEvent("trigger-auth-modal", { detail: { title: "Sign in to use Forums" } }));
+                } else {
+                  setCreateModalOpen(true);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-500
+                         hover:text-rose-400 transition-colors uppercase tracking-wider font-mono cursor-pointer"
+            >
+              Create the first post 👋
+            </button>
           </div>
         ) : (
           <div className="space-y-4">

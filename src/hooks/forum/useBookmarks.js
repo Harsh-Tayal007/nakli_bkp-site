@@ -40,7 +40,7 @@ export function useBookmarks(userId) {
    */
   const toggle = useCallback(async (thread) => {
     if (!userId) {
-      showError("Please sign in to bookmark discussions.");
+      window.dispatchEvent(new CustomEvent("trigger-auth-modal", { detail: { title: "Sign in to use Forums" } }));
       return;
     }
     if (!thread?.$id) return;

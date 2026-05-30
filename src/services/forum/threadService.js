@@ -115,52 +115,50 @@ export async function fetchThreadById(threadId) {
   return thread;
 }
 
-/**
- * Increment viewCount with deduplication per user
- * @param {string} threadId
- * @param {string} userId
- * @returns {Promise<object|null>}
- */
 export async function incrementViewCount(threadId, userId) {
   if (!threadId || !userId) return null;
 
   try {
-    // 1. Check if view record already exists to ensure deduplication
-    const existing = await databases.listDocuments(DATABASE_ID, VIEWS_COL, [
-      Query.equal("userId", userId),
-      Query.equal("threadId", threadId),
-      Query.limit(1),
-    ]);
+    // 1. Try checking & logging unique views (fails for guests due to lack of VIEWS_COL write access)
+    try {
+      const existing = await databases.listDocuments(DATABASE_ID, VIEWS_COL, [
+        Query.equal("userId", userId),
+        Query.equal("threadId", threadId),
+        Query.limit(1),
+      ]);
 
-    if (existing.documents.length > 0) {
-      // Already viewed by this user -> skip increment
-      return null;
+      if (existing.documents.length > 0) {
+        // Already viewed by this user -> skip increment
+        return null;
+      }
+
+      await databases.createDocument(
+        DATABASE_ID,
+        VIEWS_COL,
+        ID.unique(),
+        {
+          userId,
+          threadId,
+        },
+        [
+          Permission.read(Role.any()),
+          Permission.update(Role.any()),
+          Permission.delete(Role.any()),
+        ]
+      );
+    } catch (viewErr) {
+      // Gracefully handle permission errors (e.g. 403 for guest users)
+      console.warn("[ThreadService] Unique view logging skipped/restricted:", viewErr.message);
     }
 
-    // 2. Insert view document
-    await databases.createDocument(
-      DATABASE_ID,
-      VIEWS_COL,
-      ID.unique(),
-      {
-        userId,
-        threadId,
-      },
-      [
-        Permission.read(Role.any()),
-        Permission.update(Role.any()),
-        Permission.delete(Role.any()),
-      ]
-    );
-
-    // 3. Fetch latest doc, increment and update (atomic mitigation)
+    // 2. Fetch latest doc, increment and update (always allowed as threads has Role.any() update perm)
     const thread = await databases.getDocument(DATABASE_ID, THREADS_COL, threadId);
     return await databases.updateDocument(DATABASE_ID, THREADS_COL, threadId, {
       viewCount: (thread.viewCount ?? 0) + 1,
     });
   } catch (err) {
     // Gracefully handle duplicate composite key error if concurrent triggers hit
-    console.warn("[ThreadService] View increment conflict:", err);
+    console.warn("[ThreadService] View increment failed:", err);
     return null;
   }
 }

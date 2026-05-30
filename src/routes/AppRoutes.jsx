@@ -1080,13 +1080,13 @@ export function AppRoutes() {
             <Route path="/updates" element={<UpdatesPage />} />
             <Route path="/forum" element={<Forum />} />
             <Route path="/forum/:threadId" element={<ThreadDetail />} />
+            <Route path="/chat" element={<Chatroom />} />
+            <Route path="/quiz" element={<Quiz />} />
 
             {/* Restricted pages requiring authentication inside the Sidebar Layout */}
             <Route element={<ProtectedRoute><Outlet /></ProtectedRoute>}>
               <Route path="/dashboard" element={<UserDashboardHome />} />
               <Route path="/dashboard/settings" element={<ProfileSettings />} />
-              <Route path="/chat" element={<Chatroom />} />
-              <Route path="/quiz" element={<Quiz />} />
             </Route>
           </Route>
 

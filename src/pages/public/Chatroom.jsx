@@ -911,6 +911,10 @@ export function Chatroom() {
   const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
 
+  const triggerAuthModal = useCallback(() => {
+    window.dispatchEvent(new CustomEvent("trigger-auth-modal", { detail: { title: "Sign in to use Chatroom" } }));
+  }, []);
+
   const scrollContainerRef = useRef(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
@@ -1047,6 +1051,10 @@ export function Chatroom() {
   }, []);
 
   const handleStartHold = useCallback((msgId) => {
+    if (!user) {
+      triggerAuthModal();
+      return;
+    }
     cancelGlobalHold();
     globalHoldTimerRef.current = setTimeout(() => {
       setDragViewMode("both");
@@ -1058,6 +1066,10 @@ export function Chatroom() {
   }, [cancelGlobalHold]);
 
   const handleEnterDrag = useCallback((id, mode = "both") => {
+    if (!user) {
+      triggerAuthModal();
+      return;
+    }
     setDragViewMode(mode);
     setDraggedMsgId(id);
   }, []);
@@ -1065,12 +1077,20 @@ export function Chatroom() {
   const handleExitDrag = useCallback(() => setDraggedMsgId(null), []);
 
   const handleReply = useCallback((r) => {
+    if (!user) {
+      triggerAuthModal();
+      return;
+    }
     setReplyingTo(r);
     setEditingMessage(null);
     setDraggedMsgId(null);
   }, []);
 
   const handleEditInit = useCallback((msgInfo) => {
+    if (!user) {
+      triggerAuthModal();
+      return;
+    }
     setEditingMessage(msgInfo);
     setMessageText(stripHtml(msgInfo.text));
     setReplyingTo(null);
@@ -1082,6 +1102,10 @@ export function Chatroom() {
   }, [handleEditInit]);
 
   const handleDeleteConfirmOpen = useCallback((id) => {
+    if (!user) {
+      triggerAuthModal();
+      return;
+    }
     setDeleteConfirmMsgId(id);
     setDraggedMsgId(null);
   }, []);
@@ -1097,7 +1121,7 @@ export function Chatroom() {
 
   const isAdmin = profile?.role === "admin" || profile?.role === "super_admin" || profile?.role === "moderator";
 
-  useEffect(() => { if (!user) navigate("/login"); }, [user, navigate]);
+  // Public/guest Chatroom — no route redirection!
 
   // Pagination loading
   const loadOlderMessages = useCallback(async () => {
@@ -1178,6 +1202,43 @@ export function Chatroom() {
       setShowScrollBottom(false);
       setNewMessagesCount(0);
     }
+  }, []);
+
+  /* ── Keyboard resizing & scroll synchronization (Instagram behavior) ── */
+  useEffect(() => {
+    const isMobile = window.innerWidth < 768;
+    if (!isMobile) return;
+
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    let lastHeight = vv.height;
+
+    const onViewportResize = () => {
+      const newHeight = vv.height;
+      const heightDiff = lastHeight - newHeight;
+      const keyboardOpened = heightDiff > 80;
+      lastHeight = newHeight;
+
+      if (keyboardOpened && document.activeElement === inputRef.current) {
+        const el = scrollContainerRef.current;
+        if (!el) return;
+        
+        // Only scroll if user was already near the bottom before tapping input
+        const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+        const wasAtBottom = distanceToBottom < 80;
+        if (wasAtBottom) {
+          // Adjust scroll position by keyboard height so bottom messages stay visible
+          // without jumping — compensate for the viewport shrink
+          requestAnimationFrame(() => {
+            el.scrollTop += heightDiff;
+          });
+        }
+      }
+    };
+
+    vv.addEventListener("resize", onViewportResize);
+    return () => vv.removeEventListener("resize", onViewportResize);
   }, []);
 
   /* ── Fetch history ── */
@@ -1285,8 +1346,6 @@ export function Chatroom() {
 
   /* ── Realtime subscriptions ── */
   useEffect(() => {
-    if (!user) return;
-
     // Messages
     const unsubMsg = client.subscribe(
       `databases.${DB}.collections.${CHAT}.documents`,
@@ -1297,14 +1356,21 @@ export function Chatroom() {
           setTimeout(() => {
             if (!scrollContainerRef.current) return;
             const el = scrollContainerRef.current;
-            const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+            const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+            const isNearBottom = distanceToBottom < 140;
             const isMyMessage = payload.user_id === user?.$id;
-            if (isNearBottom || isMyMessage) {
-              el.scrollTop = el.scrollHeight;
+
+            if (isMyMessage) {
+              // Always smooth scroll for own messages
+              el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+            } else if (isNearBottom) {
+              // Other people's messages when near bottom — smooth so it feels native
+              el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
             } else {
+              // Scrolled far up — just increment badge, don't scroll at all
               setNewMessagesCount(c => c + 1);
             }
-          }, 80);
+          }, 60);
         } else if (events.some(e => e.endsWith(".delete"))) {
           setMessages(prev => prev.filter(m => m.$id !== payload.$id));
         } else if (events.some(e => e.endsWith(".update"))) {
@@ -1320,7 +1386,7 @@ export function Chatroom() {
         `databases.${DB}.collections.${TYPING}.documents`,
         ({ events, payload }) => {
           if (!typingEnabled.current || !events?.length) return;
-          if (payload.user_id === user.$id) return;
+          if (payload.user_id === user?.$id) return;
           if (events.some(e => e.endsWith(".create") || e.endsWith(".update"))) {
             setTypers(prev => {
               const filtered = prev.filter(t => t.user_id !== payload.user_id && (Date.now() - new Date(t.updated_at).getTime() < 8000));
@@ -1433,6 +1499,10 @@ export function Chatroom() {
   }, [user, profile]);
 
   const handleInputChange = (e) => {
+    if (!user) {
+      triggerAuthModal();
+      return;
+    }
     const value = e.target.value;
     setMessageText(value);
     if (!isTyping) { setIsTyping(true); setTypingStatus(true); }
@@ -1454,6 +1524,11 @@ export function Chatroom() {
   };
 
   const handleInputKeyDown = (e) => {
+    if (!user) {
+      e.preventDefault();
+      triggerAuthModal();
+      return;
+    }
     if (showMentions && mentionSuggestions.length > 0) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -1569,7 +1644,10 @@ export function Chatroom() {
   /* ── Send message ── */
   const handleSendMessage = async (e) => {
     e?.preventDefault();
-    if (!user) return;
+    if (!user) {
+      triggerAuthModal();
+      return;
+    }
     if (uploadingImage) return; // early upload guard
     const trimmed = messageText.trim();
     if (!trimmed && !pendingImageFile) return;
@@ -1639,7 +1717,10 @@ export function Chatroom() {
 
   /* ── Send GIF ── */
   const handlePostGif = async (gifUrl) => {
-    if (!user) return;
+    if (!user) {
+      triggerAuthModal();
+      return;
+    }
     clearTimeout(typingTimerRef.current);
     setIsTyping(false); setTypingStatus(false);
 
@@ -1671,6 +1752,7 @@ export function Chatroom() {
           reply_to_msg: stripHtml(replyingTo.text),
         }),
       });
+
       setShowGiphy(false); setReplyingTo(null);
     } catch (err) { showError("Could not send GIF: " + err.message); }
   };
@@ -1726,7 +1808,11 @@ export function Chatroom() {
 
   /* ── Toggle reaction (Optimized Instagram style) ── */
   const handleToggleReaction = useCallback(async (messageId, emoji) => {
-    if (!user || !reactionsEnabled.current) return;
+    if (!user) {
+      triggerAuthModal();
+      return;
+    }
+    if (!reactionsEnabled.current) return;
     const messageReactions = reactionsMap[messageId] || [];
     const myReaction = messageReactions.find(r => r.user_id === user.$id);
 
@@ -1797,17 +1883,20 @@ export function Chatroom() {
         @media (max-width: 767px) {
           .chatroom-root {
             position: fixed !important;
-            top: 0; left: 0; right: 0; bottom: 0;
+            top: 0; left: 0; right: 0;
+            /* Use dvh so it reflows on keyboard open/close */
+            height: 100dvh !important;
             width: 100% !important;
             max-width: 100% !important;
-            /* 100dvh reflows when keyboard appears */
-            height: 100dvh !important;
             padding: 0 !important; margin: 0 !important;
+            /* Safe-area top only — never pad bottom here */
             padding-top: env(safe-area-inset-top, 0px) !important;
             z-index: 50;
             border-radius: 0 !important;
             display: flex; flex-direction: column;
             overflow: hidden;
+            /* Match the root bg so no white shows through */
+            background: #0d0d0e !important;
           }
           .chatroom-root .chat-header,
           .chatroom-root .chat-input-bar {
@@ -1818,13 +1907,27 @@ export function Chatroom() {
           .chatroom-root .chat-header  { border-top: 0 !important; }
           .chatroom-root .chat-input-bar {
             border-bottom: 0 !important;
-            /* safe-area for iPhone notch/home bar */
-            padding-bottom: max(env(safe-area-inset-bottom, 0px), 6px) !important;
+            /* The ONLY place safe-area-bottom is applied */
+            padding-bottom: env(safe-area-inset-bottom, 8px) !important;
+            /* Ensure the bar background covers any gap */
+            background: #0d0d0e !important;
+          }
+          .chatroom-root .chat-input-bar::after {
+            content: '';
+            position: absolute;
+            bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
+            left: 0;
+            right: 0;
+            height: env(safe-area-inset-bottom, 0px);
+            background: #0d0d0e;
+            /* Matches the input bar bg exactly */
           }
           .chatroom-root .chat-messages {
             border-radius: 0 !important; border: 0 !important;
             flex: 1 1 0%; min-height: 0;
             overflow-y: auto; overscroll-behavior: contain;
+            /* iOS momentum scrolling */
+            -webkit-overflow-scrolling: touch;
           }
         }
 
@@ -2129,6 +2232,12 @@ export function Chatroom() {
                 value={messageText}
                 onChange={handleInputChange}
                 onKeyDown={handleInputKeyDown}
+                onFocus={(e) => {
+                  if (!user) {
+                    e.target.blur();
+                    triggerAuthModal();
+                  }
+                }}
                 placeholder={editingMessage ? "Edit message…" : "Message…"}
                 maxLength={450}
                 className="flex-1 bg-transparent border-none outline-none text-white placeholder:text-white/25 min-w-0"
@@ -2138,15 +2247,15 @@ export function Chatroom() {
               <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleImageSelect} />
 
               <div className="flex items-center gap-0.5 shrink-0">
-                <button type="button" onClick={() => imageInputRef.current?.click()} disabled={uploadingImage}
+                <button type="button" onClick={() => { if (!user) { triggerAuthModal(); } else { imageInputRef.current?.click(); } }} disabled={uploadingImage}
                   className={`p-1.5 rounded-lg transition-colors ${pendingImageUrl ? "text-primary" : "text-white/30 hover:text-white/60"}`} title="Attach image">
                   {uploadingImage ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-4 w-4" />}
                 </button>
-                <button type="button" onClick={() => cameraInputRef.current?.click()} disabled={uploadingImage}
+                <button type="button" onClick={() => { if (!user) { triggerAuthModal(); } else { cameraInputRef.current?.click(); } }} disabled={uploadingImage}
                   className="p-1.5 rounded-lg text-white/30 hover:text-white/60 transition-colors" title="Camera">
                   <Camera className="h-4 w-4" />
                 </button>
-                <button type="button" onClick={() => setShowGiphy(!showGiphy)}
+                <button type="button" onClick={() => { if (!user) { triggerAuthModal(); } else { setShowGiphy(!showGiphy); } }}
                   className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors ${showGiphy ? "text-primary bg-primary/10" : "text-white/30 hover:text-white/60"}`}>
                   GIF
                 </button>

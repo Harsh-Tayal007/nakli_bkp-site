@@ -455,6 +455,10 @@ export function Quiz() {
   }, [step, timeLeft]);
 
   const handleStartQuiz = useCallback(async (quiz) => {
+    if (!user) {
+      window.dispatchEvent(new CustomEvent("trigger-auth-modal", { detail: { title: "Sign in to take Quiz" } }));
+      return;
+    }
     try {
       setLoading(true);
       const res = await databases.listDocuments(DATABASE_ID, QUEST_COLL, [
@@ -500,9 +504,13 @@ export function Quiz() {
     } finally {
       setLoading(false);
     }
-  }, [showError]);
+  }, [showError, user]);
 
   const handleStartDailyQuestion = (dq) => {
+    if (!user) {
+      window.dispatchEvent(new CustomEvent("trigger-auth-modal", { detail: { title: "Sign in to take Quiz" } }));
+      return;
+    }
     setQuestions([dq]);
     setSelectedQuiz({
       ...dq,

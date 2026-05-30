@@ -60,18 +60,9 @@ function PortalTip({ anchorRef, visible, children }) {
 
     useEffect(() => {
         if (!visible || !anchorRef.current) return;
-        const update = () => {
-            const r = anchorRef.current?.getBoundingClientRect();
-            if (r) setCoords({ top: r.top, left: r.left, width: r.width });
-        };
-        update();
-        window.addEventListener("scroll", update, { passive: true });
-        window.addEventListener("resize", update);
-        return () => {
-            window.removeEventListener("scroll", update);
-            window.removeEventListener("resize", update);
-        };
-    }, [visible, anchorRef]);
+        const r = anchorRef.current.getBoundingClientRect();
+        setCoords({ top: r.top, left: r.left, width: r.width });
+    }, [visible]);
 
     if (!visible) return null;
 
@@ -236,7 +227,7 @@ function StreakPill({ days, username }) {
                     </div>
                     <div style={{ height: "4px", background: "rgba(255,255,255,0.08)", borderRadius: "99px", overflow: "hidden", marginBottom: "7px" }}>
                         <motion.div
-                            initial={{ width: 0 }}
+                            initial={{ width: `${progress}%` }}
                             animate={{ width: `${progress}%` }}
                             transition={{ duration: 0.7, ease: "easeOut" }}
                             style={{
@@ -262,12 +253,13 @@ function ProfileDropdown({ user, profile, isAdmin, onLogout }) {
     const ref = useRef(null);
 
     useEffect(() => {
+        if (!open) return;
         const fn = (e) => {
             if (ref.current && !ref.current.contains(e.target)) setOpen(false);
         };
         document.addEventListener("mousedown", fn);
         return () => document.removeEventListener("mousedown", fn);
-    }, []);
+    }, [open]);
 
     const menuItems = [
         { label: "View Profile", path: `/profile/${profile?.username}`, icon: User },

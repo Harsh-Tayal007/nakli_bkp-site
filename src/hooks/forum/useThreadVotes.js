@@ -62,7 +62,7 @@ export function useThreadVotes(threadId, userId = null, initialScore = 0, author
    */
   const handleVote = useCallback(async (voteType) => {
     if (!userId) {
-      showError("Please sign in to vote on discussions.");
+      window.dispatchEvent(new CustomEvent("trigger-auth-modal", { detail: { title: "Sign in to use Forums" } }));
       return;
     }
     if (voteType !== "up" && voteType !== "down") return;
