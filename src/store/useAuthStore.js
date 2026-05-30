@@ -131,7 +131,23 @@ export const useAuthStore = create((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       await account.createEmailPasswordSession(email, password);
-      const user = await account.get();
+      
+      let user = null;
+      try {
+        user = await account.get();
+      } catch (getErr) {
+        // iOS Safari cookie-block workaround:
+        // If account.get() fails but the SDK wrote cookieFallback to localStorage,
+        // trigger a hard reload to let the fresh SDK instance pick it up.
+        const fallback = localStorage.getItem("cookieFallback");
+        if (fallback) {
+          console.warn("Safari cookie block detected. Redirecting via hard reload to establish fallback session...");
+          window.location.href = "/dashboard";
+          return;
+        }
+        throw getErr;
+      }
+
       let profile = null;
       let isNew = false;
       try {
@@ -144,7 +160,17 @@ export const useAuthStore = create((set, get) => ({
             .replace(/[^a-z0-9]/g, "")
             .slice(0, 12);
           const defaultUsername = `${sanitized}_${Math.floor(100000 + Math.random() * 900000)}`;
-          const listAll = await databases.listDocuments(DATABASE_ID, COLLECTION_ID, [Query.limit(1)]);
+
+          // Safely check if there is any user already to determine role (first user gets super_admin)
+          let assignedRole = "user";
+          try {
+            const listAll = await databases.listDocuments(DATABASE_ID, COLLECTION_ID, [Query.limit(1)]);
+            if (listAll.total === 0) {
+              assignedRole = "super_admin";
+            }
+          } catch (e) {
+            console.warn("Could not check for first-user role. Defaulting to 'user'.", e);
+          }
 
           profile = await databases.createDocument(
             DATABASE_ID,
@@ -155,7 +181,7 @@ export const useAuthStore = create((set, get) => ({
               username: defaultUsername,
               bio: "",
               avatar_url: "",
-              role: listAll.total === 0 ? "super_admin" : "user",
+              role: assignedRole,
               join_date: new Date().toISOString(),
               instagram_link: "",
               twitter_link: "",
@@ -202,8 +228,13 @@ export const useAuthStore = create((set, get) => ({
           throw new Error("Could not initiate Google OAuth: URL was empty.");
         }
       } else {
-        // For Web, keep createOAuth2Session
-        await account.createOAuth2Session("google", successUrl, failureUrl);
+        // For Web, use createOAuth2Token as well to support cookie-less fallback for browsers that block third-party cookies (e.g. iOS Safari)
+        const authUrl = await account.createOAuth2Token("google", successUrl, failureUrl);
+        if (authUrl) {
+          window.location.href = authUrl;
+        } else {
+          throw new Error("Could not initiate Google OAuth: URL was empty.");
+        }
       }
     } catch (error) {
       set({ error: error.message, isLoading: false });
@@ -235,9 +266,32 @@ export const useAuthStore = create((set, get) => ({
       await account.createEmailPasswordSession(email, password);
       sessionCreated = true;
 
-      await account.createVerification(window.location.origin + "/verify-email");
+      // iOS Safari cookie-block workaround:
+      // If createVerification fails but local session fallback exists, bypass rollback
+      try {
+        await account.createVerification(window.location.origin + "/verify-email");
+      } catch (verifErr) {
+        const fallback = localStorage.getItem("cookieFallback");
+        if (fallback) {
+          console.warn("Verification setup failed on same-tick, but fallback session was written. Continuing...");
+        } else {
+          throw verifErr;
+        }
+      }
 
-      const userDetails = await account.get();
+      let userDetails = null;
+      try {
+        userDetails = await account.get();
+      } catch (getErr) {
+        const fallback = localStorage.getItem("cookieFallback");
+        if (fallback) {
+          console.warn("Safari cookie block detected. Redirecting via hard reload to verify...");
+          window.location.href = "/verify-email";
+          return;
+        }
+        throw getErr;
+      }
+
       writeCache(userDetails, null);
       set({ user: userDetails, profile: null, isLoading: false, sessionChecked: true });
       return userDetails;
