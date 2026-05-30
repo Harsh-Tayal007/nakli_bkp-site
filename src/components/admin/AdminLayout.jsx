@@ -153,7 +153,8 @@ function AdminSidebarContent() {
         flexDirection: "column",
         boxShadow: "0 20px 50px rgba(0,0,0,0.5)",
         overflow: "hidden",
-        whiteSpace: "nowrap"
+        whiteSpace: "nowrap",
+        paddingBottom: "env(safe-area-inset-bottom, 0px)"
       }}
     >
       {/* Header */}
@@ -552,7 +553,14 @@ export function AdminLayout() {
         )}
 
         {/* Page Content */}
-        <div style={{ flex: 1, overflowY: "auto", padding: isMobile ? "16px" : "32px" }}>
+        <div style={{ 
+          flex: 1, 
+          overflowY: "auto", 
+          paddingLeft: isMobile ? "16px" : "32px",
+          paddingRight: isMobile ? "16px" : "32px",
+          paddingTop: isMobile ? "16px" : "32px",
+          paddingBottom: `calc(${isMobile ? "16px" : "32px"} + env(safe-area-inset-bottom, 0px))`
+        }}>
           <div style={{ maxWidth: "1200px", marginLeft: "auto", marginRight: "auto" }}>
             <Outlet />
           </div>

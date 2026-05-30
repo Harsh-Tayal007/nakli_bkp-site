@@ -6,6 +6,7 @@ import { SidebarProvider } from "@/context/SidebarContext";
 import { AppRoutes } from "@/routes/AppRoutes";
 import { OfflineScreen, useOnlineStatus } from "@/components/OfflineScreen";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { SplashScreen } from "@capacitor/splash-screen";
 
 function App() {
   const isOnline = useOnlineStatus();
@@ -13,6 +14,11 @@ function App() {
 
   // Fade out the app startup loader once mounted
   useEffect(() => {
+    // Hide the native splash screen smoothly if running in Capacitor
+    SplashScreen.hide({
+      fadeOutDuration: 400
+    }).catch(() => {});
+
     const timer = setTimeout(() => {
       const loader = document.getElementById("app-startup-loader");
       if (loader) {

@@ -132,9 +132,10 @@
       }
       .brand {
         margin: 0;
-        font-size: 11px;
-        color: rgba(255,255,255,0.18);
-        font-weight: 500;
+        font-size: 14px;
+        color: #ffffff;
+        font-weight: 700;
+        letter-spacing: 0.05em;
       }
     </style>
   </head>
@@ -220,8 +221,8 @@
           cache: "no-store"
         })
         .then(() => {
-          // Success! Redirect to the remote app URL
-          window.location.href = "https://hailbantai.vercel.app";
+          // Internet is back — reload the bundled local app
+          window.location.reload();
         })
         .catch(() => {
           // Still offline - restore button state after a small delay

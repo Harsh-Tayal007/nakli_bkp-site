@@ -148,7 +148,7 @@ export function OfflineScreen({ onRetry, retrying }) {
         </motion.button>
 
         {/* Brand mark */}
-        <p style={{ margin: 0, fontSize: "11px", color: "rgba(255,255,255,0.18)", fontWeight: 500 }}>
+        <p style={{ margin: 0, fontSize: "14px", color: "#ffffff", fontWeight: 700, letterSpacing: "0.05em" }}>
           <span style={{ color: "#E11D48" }}>HAIL</span>Bantai
         </p>
       </motion.div>
@@ -157,19 +157,53 @@ export function OfflineScreen({ onRetry, retrying }) {
 }
 
 /* ─── Hook: network state ──────────────────────────────────────── */
+// Uses @capacitor/network on native Android for reliable detection,
+// falls back to browser online/offline events on web.
 export function useOnlineStatus() {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
 
   useEffect(() => {
+    let capacitorListener = null;
+
+    async function initCapacitorNetwork() {
+      try {
+        const { Network } = await import("@capacitor/network");
+
+        // Sync current status immediately
+        const status = await Network.getStatus();
+        setIsOnline(status.connected);
+
+        // Listen to native network change events
+        capacitorListener = await Network.addListener("networkStatusChange", (s) => {
+          setIsOnline(s.connected);
+        });
+      } catch {
+        // Not running in Capacitor native context — use browser events
+        const goOnline  = () => setIsOnline(true);
+        const goOffline = () => setIsOnline(false);
+        window.addEventListener("online",  goOnline);
+        window.addEventListener("offline", goOffline);
+        return () => {
+          window.removeEventListener("online",  goOnline);
+          window.removeEventListener("offline", goOffline);
+        };
+      }
+    }
+
+    // Also always keep browser fallback listeners in case Capacitor events miss a change
     const goOnline  = () => setIsOnline(true);
     const goOffline = () => setIsOnline(false);
-
     window.addEventListener("online",  goOnline);
     window.addEventListener("offline", goOffline);
+
+    initCapacitorNetwork();
 
     return () => {
       window.removeEventListener("online",  goOnline);
       window.removeEventListener("offline", goOffline);
+      if (capacitorListener?.remove) {
+        capacitorListener.remove();
+      }
     };
   }, []);
 

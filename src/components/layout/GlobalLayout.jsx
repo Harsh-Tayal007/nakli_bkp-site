@@ -56,7 +56,7 @@ const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 
 const DEFAULT_FOOTER_CONFIG = {
   brandName: "HailBantai",
-  brandDesc: "The definitive organic fan archive celebrating Emiway Bantai.",
+  brandDesc: "A fan platform created by Bantai ki Public (BKP), rapper Emiway Bantai's fanbase for various purposes.",
   privacyLabel: "Privacy Policy",
   privacyHref: "/privacy",
   privacyEnabled: true,
@@ -67,24 +67,16 @@ const DEFAULT_FOOTER_CONFIG = {
   ],
   team: [
     {
-      name: "Harsh",
+      name: "HailBantai",
       links: [
-        { platform: "github", href: "https://github.com/Harsh-Tayal007", enabled: true },
-        { platform: "linkedin", href: "https://www.linkedin.com/in/harsh-tayal-619521247", enabled: true },
-        { platform: "instagram", href: "https://www.instagram.com/harshisweeb/", enabled: true },
+        { platform: "instagram", href: "https://www.instagram.com/hailbantai.in/", enabled: true },
         { platform: "discord", href: "https://discord.gg/eZcF8eMu", enabled: true },
-      ]
-    },
-    {
-      name: "Kuldeep",
-      links: [
-        { platform: "github", href: "https://github.com/kuldeepvashisth", enabled: true },
-        { platform: "linkedin", href: "https://www.linkedin.com/in/kuldeep-vashisth-974630380", enabled: true },
+        { platform: "reddit", href: "https://www.reddit.com/r/EmiwayBantai/", enabled: true }
       ]
     }
   ],
   copyright: "© {year} HailBantai. All rights reserved.",
-  builtText: "Built for the culture, by the fans.",
+  builtText: "Built for the Lala, by Nakli Public",
 };
 
 const PLATFORM_ICONS = {
@@ -231,7 +223,7 @@ export function GlobalLayout() {
             marginTop: "auto",
             borderTop: "1px solid rgba(255, 255, 255, 0.05)",
             background: "#0e0e10",
-            padding: "48px 24px 24px"
+            padding: "48px 24px calc(24px + env(safe-area-inset-bottom, 0px))"
           }}>
             <div style={{
               display: "grid",

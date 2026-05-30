@@ -299,7 +299,7 @@ export function PublicLayout() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-border bg-card mt-20 py-12">
+      <footer className="border-t border-border bg-card mt-20 py-12" style={{ paddingBottom: "calc(3rem + env(safe-area-inset-bottom, 0px))" }}>
         <div className="container mx-auto px-6 text-center text-muted-foreground">
           <div className="flex items-center justify-center gap-3 mb-4">
             <div className="w-8 h-8 rounded-full overflow-hidden border border-border">

@@ -249,7 +249,8 @@ export function DashboardSidebar({ onSearchOpen, onAuthRequired }) {
         zIndex: 60,
         width: expanded ? EXPANDED_W : COLLAPSED_W,
         willChange: "transform",
-        transition: "width 0.18s ease"
+        transition: "width 0.18s ease",
+        paddingBottom: "env(safe-area-inset-bottom, 0px)"
       }}
     >
       {/* ── Header — same visual weight as navbar ── */}
@@ -658,7 +659,12 @@ export function DashboardLayout() {
         <GlobalNavbar hideLogo={!isMobile || isDashboardRoute} />
 
         {/* Scrollable page content */}
-        <main className="flex-1 overflow-y-auto no-scrollbar px-5 pb-5 pt-0 md:px-8 md:pb-8 md:pt-0">
+        <main 
+          className="flex-1 overflow-y-auto no-scrollbar px-5 pt-0 md:px-8 md:pt-0"
+          style={{
+            paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 20px)"
+          }}
+        >
           <div className="max-w-5xl mx-auto pt-5 md:pt-8">
             <Outlet />
           </div>
