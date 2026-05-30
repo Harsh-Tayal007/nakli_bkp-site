@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link, Outlet, useNavigate } from "react-router-dom";
+import { Link, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
@@ -101,6 +101,7 @@ export function GlobalLayout() {
   const { isMobile, isOpen, isPinned, toggleSidebar, handleEdgeHover, handleSidebarLeave } = useSidebar();
   const { user, profile } = useAuthStore();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -211,11 +212,17 @@ export function GlobalLayout() {
 
         {/* Scrollable page content */}
         <main className="flex-1 overflow-y-auto no-scrollbar flex flex-col justify-between">
-          <div className="p-5 md:p-8 flex-1 w-full">
-            <div className="max-w-5xl mx-auto">
+          {location.pathname === "/" ? (
+            <div className="flex-1 w-full">
               <Outlet />
             </div>
-          </div>
+          ) : (
+            <div className="p-5 md:p-8 flex-1 w-full">
+              <div className="max-w-5xl mx-auto">
+                <Outlet />
+              </div>
+            </div>
+          )}
 
           {/* Unified Dynamic Footer */}
           <footer style={{
