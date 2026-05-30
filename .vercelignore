@@ -1,0 +1,8 @@
+# Ignore native Android build directory and local dependencies/builds
+node_modules/
+dist/
+android/
+.git/
+.env
+.env.local
+*.log
