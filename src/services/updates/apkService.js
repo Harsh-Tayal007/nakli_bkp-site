@@ -198,12 +198,27 @@ export const apkService = {
 
   /* Update package metadata and active toggles */
   update: async (docId, patch, isActive) => {
-    const doc = await databases.updateDocument(
-      DATABASE_ID,
-      COLLECTION_ID,
-      docId,
-      patch
-    );
+    let doc = null;
+    if (patch && Object.keys(patch).length > 0) {
+      doc = await databases.updateDocument(
+        DATABASE_ID,
+        COLLECTION_ID,
+        docId,
+        patch
+      );
+    } else {
+      // If patch is empty, just fetch the existing document or fallback to mocks
+      try {
+        if (docId.startsWith("mock-")) {
+          doc = MOCK_RELEASES.find(r => r.$id === docId);
+        } else {
+          doc = await databases.getDocument(DATABASE_ID, COLLECTION_ID, docId);
+        }
+      } catch (err) {
+        console.warn("apkService.update: could not fetch document, using mock fallback.", err);
+        doc = MOCK_RELEASES.find(r => r.$id === docId) || { $id: docId };
+      }
+    }
 
     if (isActive) {
       await updateActiveReleaseInConfig(docId);
