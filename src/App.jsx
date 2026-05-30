@@ -1,10 +1,15 @@
-import { useEffect } from "react";
+import { useState, useEffect } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ToastProvider } from "@/context/ToastContext";
 import { SidebarProvider } from "@/context/SidebarContext";
 import { AppRoutes } from "@/routes/AppRoutes";
+import { OfflineScreen, useOnlineStatus } from "@/components/OfflineScreen";
 
 function App() {
+  const isOnline = useOnlineStatus();
+  const [retrying, setRetrying] = useState(false);
+
   // Unified global keyboard listener for "/" search shortcut
   useEffect(() => {
     const handler = (e) => {
@@ -17,11 +22,46 @@ function App() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
+  // Retry: actively fetch a tiny resource to confirm real connectivity
+  const handleRetry = async () => {
+    setRetrying(true);
+    try {
+      await fetch("https://www.gstatic.com/generate_204", {
+        method: "HEAD",
+        mode: "no-cors",
+        cache: "no-store",
+      });
+      // If fetch resolves (even opaque), we likely have internet
+      // navigator.onLine will update and the overlay will dismiss
+    } catch {
+      // Still offline — stays on screen
+    } finally {
+      // Give the browser a moment to fire the "online" event naturally
+      setTimeout(() => setRetrying(false), 1200);
+    }
+  };
+
   return (
     <ThemeProvider defaultTheme="dark" storageKey="hailbantai-theme">
       <ToastProvider>
         <SidebarProvider>
           <AppRoutes />
+
+          {/* Offline overlay — sits above everything including modals */}
+          <AnimatePresence>
+            {!isOnline && (
+              <motion.div
+                key="offline-overlay"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.25 }}
+                style={{ position: "fixed", inset: 0, zIndex: 99999 }}
+              >
+                <OfflineScreen onRetry={handleRetry} retrying={retrying} />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </SidebarProvider>
       </ToastProvider>
     </ThemeProvider>
@@ -29,3 +69,4 @@ function App() {
 }
 
 export default App;
+

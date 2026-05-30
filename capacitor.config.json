@@ -2,5 +2,10 @@
   "appId": "com.harshtayal.hailbantai",
   "appName": "HailBantai",
   "webDir": "dist",
-  "bundledWebRuntime": false
+  "bundledWebRuntime": false,
+  "server": {
+    "url": "https://hailbantai.vercel.app",
+    "cleartext": false,
+    "androidScheme": "https"
+  }
 }

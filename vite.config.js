@@ -24,5 +24,20 @@ export default defineConfig({
       ],
     },
   },
+  build: {
+    // Ensure all output filenames are content-hashed so Vercel CDN and
+    // the Android WebView HTTP cache can safely cache them for 1 year.
+    // A new deploy = new hash = fresh fetch automatically.
+    rollupOptions: {
+      output: {
+        entryFileNames: "assets/[name]-[hash].js",
+        chunkFileNames: "assets/[name]-[hash].js",
+        assetFileNames: "assets/[name]-[hash][extname]",
+      },
+    },
+    // Raise warning threshold — large chunks are expected in a feature-rich app
+    chunkSizeWarningLimit: 800,
+  },
 })
+
 
