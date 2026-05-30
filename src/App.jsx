@@ -5,10 +5,24 @@ import { ToastProvider } from "@/context/ToastContext";
 import { SidebarProvider } from "@/context/SidebarContext";
 import { AppRoutes } from "@/routes/AppRoutes";
 import { OfflineScreen, useOnlineStatus } from "@/components/OfflineScreen";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 function App() {
   const isOnline = useOnlineStatus();
   const [retrying, setRetrying] = useState(false);
+
+  // Fade out the app startup loader once mounted
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const loader = document.getElementById("app-startup-loader");
+      if (loader) {
+        loader.style.opacity = "0";
+        loader.style.pointerEvents = "none";
+        setTimeout(() => loader.remove(), 400);
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Unified global keyboard listener for "/" search shortcut
   useEffect(() => {
@@ -45,7 +59,9 @@ function App() {
     <ThemeProvider defaultTheme="dark" storageKey="hailbantai-theme">
       <ToastProvider>
         <SidebarProvider>
-          <AppRoutes />
+          <ErrorBoundary>
+            <AppRoutes />
+          </ErrorBoundary>
 
           {/* Offline overlay — sits above everything including modals */}
           <AnimatePresence>

@@ -6,6 +6,7 @@
   "server": {
     "url": "https://hailbantai.vercel.app",
     "cleartext": false,
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "errorPath": "offline.html"
   }
 }
