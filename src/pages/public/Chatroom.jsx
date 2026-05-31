@@ -293,7 +293,10 @@ const MessageBubble = memo(function MessageBubble({
   const imgMatch = msg.message.match(/<img[^>]+src="([^">]+)"/);
   const imgSrc = imgMatch ? imgMatch[1] : null;
   const isImgOnly = imgSrc && stripHtml(msg.message).length === 0;
-  const isEdited = msg.edited === true;
+  const isEdited = msg.edited === true || msg.is_edited === true || (
+    msg.$updatedAt && msg.$createdAt && 
+    (new Date(msg.$updatedAt).getTime() - new Date(msg.$createdAt).getTime() > 2000)
+  );
 
   // When drag activates: measure direction; when it ends: reset state
   useEffect(() => {
@@ -918,6 +921,7 @@ export function Chatroom() {
   const scrollContainerRef = useRef(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+  const textareaRef = useRef(null);
   const giphyContainerRef = useRef(null);
   const imageInputRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -990,6 +994,61 @@ export function Chatroom() {
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
+
+  // Auto-grow textarea height dynamically based on content text
+  useEffect(() => {
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 120)}px`;
+    }
+  }, [messageText]);
+
+  const isManualCloseRef = useRef(false);
+  const showGiphyRef = useRef(showGiphy);
+
+  // Keep the ref in sync
+  useEffect(() => {
+    showGiphyRef.current = showGiphy;
+  }, [showGiphy]);
+
+  // Capturing back gesture handler to cleanly close GIPHY bottom sheet
+  useEffect(() => {
+    if (!isMobile) return;
+
+    const handlePopState = (e) => {
+      if (isManualCloseRef.current) {
+        isManualCloseRef.current = false;
+        e.stopImmediatePropagation();
+        return;
+      }
+
+      if (showGiphyRef.current) {
+        e.stopImmediatePropagation();
+        setShowGiphy(false);
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState, true);
+    return () => {
+      window.removeEventListener("popstate", handlePopState, true);
+    };
+  }, [isMobile]);
+
+  // Push dummy state to window history when GIPHY bottom sheet is shown
+  useEffect(() => {
+    if (!isMobile) return;
+
+    if (showGiphy) {
+      if (!window.history.state?.giphyOpen) {
+        window.history.pushState({ giphyOpen: true }, "");
+      }
+    } else {
+      if (window.history.state?.giphyOpen) {
+        isManualCloseRef.current = true;
+        window.history.back();
+      }
+    }
+  }, [showGiphy, isMobile]);
 
   // Fetch mention suggestions
   useEffect(() => {
@@ -1657,10 +1716,28 @@ export function Chatroom() {
 
     if (editingMessage) {
       try {
-        await databases.updateDocument(DB, CHAT, editingMessage.id, {
-          message: trimmed,
-          edited: true // store edited: true explicit flag
-        });
+        try {
+          await databases.updateDocument(DB, CHAT, editingMessage.id, {
+            message: trimmed,
+            edited: true
+          });
+        } catch (updateErr) {
+          // If Appwrite collection doesn't support the 'edited' attribute, retry with 'is_edited' or just updating the message text
+          if (updateErr.message?.includes("Unknown attribute") || updateErr.message?.includes("structure")) {
+            try {
+              await databases.updateDocument(DB, CHAT, editingMessage.id, {
+                message: trimmed,
+                is_edited: true
+              });
+            } catch (err2) {
+              await databases.updateDocument(DB, CHAT, editingMessage.id, {
+                message: trimmed
+              });
+            }
+          } else {
+            throw updateErr;
+          }
+        }
         setMessageText("");
         setEditingMessage(null);
         showSuccess("Message updated.");
@@ -1898,29 +1975,13 @@ export function Chatroom() {
             /* Match the root bg so no white shows through */
             background: #0d0d0e !important;
           }
-          .chatroom-root .chat-header,
-          .chatroom-root .chat-input-bar {
+          .chatroom-root .chat-header {
             border-radius: 0 !important;
             border-left: 0 !important; border-right: 0 !important;
             flex-shrink: 0;
-          }
-          .chatroom-root .chat-header  { border-top: 0 !important; }
-          .chatroom-root .chat-input-bar {
-            border-bottom: 0 !important;
-            /* The ONLY place safe-area-bottom is applied */
-            padding-bottom: env(safe-area-inset-bottom, 8px) !important;
-            /* Ensure the bar background covers any gap */
+            border-top: 0 !important;
             background: #0d0d0e !important;
-          }
-          .chatroom-root .chat-input-bar::after {
-            content: '';
-            position: absolute;
-            bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
-            left: 0;
-            right: 0;
-            height: env(safe-area-inset-bottom, 0px);
-            background: #0d0d0e;
-            /* Matches the input bar bg exactly */
+            z-index: 10 !important;
           }
           .chatroom-root .chat-messages {
             border-radius: 0 !important; border: 0 !important;
@@ -1928,6 +1989,20 @@ export function Chatroom() {
             overflow-y: auto; overscroll-behavior: contain;
             /* iOS momentum scrolling */
             -webkit-overflow-scrolling: touch;
+            padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px)) !important;
+          }
+          .chatroom-root .chat-input-bar {
+            position: absolute !important;
+            bottom: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            z-index: 30 !important;
+            border: 0 !important;
+            padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+            background: linear-gradient(to top, #0d0d0e 60%, rgba(13, 13, 14, 0)) !important;
+          }
+          .chatroom-root .chat-input-bar::after {
+            display: none !important;
           }
         }
 
@@ -1940,16 +2015,80 @@ export function Chatroom() {
             max-height: calc(100vh - var(--navbar-h) - 2rem);
             display: flex; flex-direction: column;
             overflow: hidden;
+            position: relative !important;
           }
           .chatroom-root .chat-messages {
             flex: 1 1 0%; min-height: 0;
             overflow-y: auto;
+            padding-bottom: 90px !important;
+          }
+          .chatroom-root .chat-input-bar {
+            position: absolute !important;
+            bottom: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            z-index: 30 !important;
+            border: 0 !important;
+            padding-bottom: 16px !important;
+            background: linear-gradient(to top, #0d0d0e 60%, rgba(13, 13, 14, 0)) !important;
           }
         }
 
-        /* Prevent iOS font-size zoom on focus */
+        /* Prevent iOS font-size zoom on focus & hide textarea scrollbars & remove outlines/tap highlight & ensure absolutely no focus glow */
         .chatroom-root input[type="text"],
-        .chatroom-root textarea { font-size: 16px !important; }
+        .chatroom-root textarea {
+          font-size: 16px !important;
+          scrollbar-width: none !important;
+          -ms-overflow-style: none !important;
+        }
+        .chatroom-root textarea::-webkit-scrollbar {
+          display: none !important;
+        }
+        .chatroom-root textarea:focus,
+        .chatroom-root button:focus,
+        .chatroom-root button:active,
+        .chatroom-root button:focus-visible,
+        .chatroom-root input:focus,
+        .chatroom-root input:active,
+        .chatroom-root input:focus-visible,
+        .chatroom-root div:focus,
+        .chatroom-root div:focus-within {
+          outline: none !important;
+          box-shadow: none !important;
+        }
+        .chatroom-root * {
+          -webkit-tap-highlight-color: transparent !important;
+          outline: none !important;
+          box-shadow: none !important;
+        }
+        .chatroom-root button.no-active-glow:not(.bg-primary\/10) {
+          background: transparent !important;
+          background-color: transparent !important;
+          box-shadow: none !important;
+          outline: none !important;
+          color: rgba(255, 255, 255, 0.4) !important;
+          -webkit-tap-highlight-color: transparent !important;
+        }
+
+        .chatroom-root button.no-active-glow:not(.bg-primary\/10):hover,
+        .chatroom-root button.no-active-glow:not(.bg-primary\/10):active,
+        .chatroom-root button.no-active-glow:not(.bg-primary\/10):focus,
+        .chatroom-root button.no-active-glow:not(.bg-primary\/10):focus-visible,
+        .chatroom-root button.no-active-glow:not(.bg-primary\/10):focus-within {
+          background: transparent !important;
+          background-color: transparent !important;
+          box-shadow: none !important;
+          outline: none !important;
+          color: rgba(255, 255, 255, 0.4) !important;
+          -webkit-tap-highlight-color: transparent !important;
+        }
+
+        /* Only allow color change on true pointer hover (not touch) */
+        @media (hover: hover) and (pointer: fine) {
+          .chatroom-root button.no-active-glow:not(.bg-primary\/10):hover {
+            color: rgba(255, 255, 255, 0.85) !important;
+          }
+        }
       `}</style>
 
       {/* Lightbox */}
@@ -2100,10 +2239,8 @@ export function Chatroom() {
           <div ref={messagesEndRef} />
         </div>
 
-
-
         {/* ── Input bar ── */}
-        <div className="chat-input-bar border-t border-white/[0.06] bg-[#0d0d0e]/95 backdrop-blur-xl px-3 py-2.5 space-y-2 relative">
+        <div className="chat-input-bar border-t-0 bg-transparent px-4 py-2 space-y-2 relative">
 
           {/* Mentions Dropdown */}
           <AnimatePresence>
@@ -2112,7 +2249,7 @@ export function Chatroom() {
                 initial={{ opacity: 0, y: 8, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.98 }}
-                className="absolute bottom-full left-3 right-3 mb-2 bg-[#18181b]/95 border border-white/[0.08] backdrop-blur-xl rounded-2xl overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.6)] z-[110] p-1.5 space-y-0.5"
+                className="absolute bottom-full left-4 right-4 mb-2 bg-[#18181b]/95 border border-white/[0.08] backdrop-blur-xl rounded-2xl overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.6)] z-[110] p-1.5 space-y-0.5"
               >
                 <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-white/30 border-b border-white/[0.04]">
                   Mention User
@@ -2157,7 +2294,7 @@ export function Chatroom() {
               <motion.div
                 initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }}
                 transition={{ duration: 0.15 }}
-                className="flex items-center justify-between bg-white/[0.04] border border-white/[0.06] px-3 py-1.5 rounded-xl"
+                className="flex items-center justify-between bg-white/[0.04] border border-white/[0.06] px-3 py-1.5 rounded-xl mb-1.5"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <CornerUpLeft className="h-3 w-3 text-primary shrink-0" />
@@ -2173,23 +2310,21 @@ export function Chatroom() {
             )}
           </AnimatePresence>
 
-          {/* Editing bar */}
+          {/* Editing bar - Instagram-Style Strip */}
           <AnimatePresence>
             {editingMessage && (
               <motion.div
                 initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }}
                 transition={{ duration: 0.15 }}
-                className="flex items-center justify-between bg-amber-500/10 border border-amber-500/20 px-3 py-1.5 rounded-xl"
+                className="flex items-center justify-between px-2 py-1.5 border-b border-white/[0.04] mb-1.5 select-none"
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Edit3 className="h-3 w-3 text-amber-400 shrink-0" />
-                  <div className="truncate">
-                    <span className="text-[10px] font-semibold text-amber-400">Editing Message</span>
-                    <p className="text-[9px] text-white/35 italic truncate max-w-[280px]">{stripHtml(editingMessage.text)}</p>
-                  </div>
-                </div>
-                <button onClick={() => { setEditingMessage(null); setMessageText(""); }} className="text-white/25 hover:text-white/60 transition-colors ml-2 shrink-0">
-                  <X className="h-3.5 w-3.5" />
+                <span className="text-xs font-semibold text-zinc-300">Editing message</span>
+                <button
+                  type="button"
+                  onClick={() => { setEditingMessage(null); setMessageText(""); }}
+                  className="text-zinc-500 hover:text-zinc-300 transition-colors shrink-0"
+                >
+                  <X className="h-4 w-4" />
                 </button>
               </motion.div>
             )}
@@ -2200,7 +2335,7 @@ export function Chatroom() {
             {pendingImageUrl && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }}
-                className="relative inline-block rounded-xl overflow-hidden border border-white/10 max-w-[140px]"
+                className="relative inline-block rounded-xl overflow-hidden border border-white/10 max-w-[140px] mb-1.5"
               >
                 <img src={pendingImageUrl} alt="Preview" className="w-full h-auto max-h-24 object-cover" />
                 <button type="button" onClick={handleCancelImage} className="absolute top-1 right-1 p-0.5 bg-black/70 rounded-full text-white hover:bg-black/90 transition-colors">
@@ -2210,59 +2345,104 @@ export function Chatroom() {
             )}
           </AnimatePresence>
 
-          {/* Input row */}
+          {/* Input row - Instagram-Style Capsule layout */}
           <form onSubmit={handleSendMessage} autoComplete="off" action="javascript:void(0);">
-            <div className="flex items-center gap-2 bg-white/[0.05] border border-white/[0.07] rounded-2xl px-3 py-2 focus-within:border-primary/30 focus-within:bg-white/[0.07] transition-all">
-              <input
-                ref={inputRef}
-                type="search"
-                /**
-                 * type="search" + name="chat-msg" + autoComplete="off" + autoCorrect="off" + autoCapitalize
-                 * completely bypasses credit card, password, and address autofills in all mobile browsers.
-                 */
-                name="chat-msg"
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="sentences"
-                spellCheck="true"
-                enterKeyHint="send"
-                data-1password-ignore="true"
-                data-lpignore="true"
-                data-bitwarden-ignore="true"
-                value={messageText}
-                onChange={handleInputChange}
-                onKeyDown={handleInputKeyDown}
-                onFocus={(e) => {
-                  if (!user) {
-                    e.target.blur();
-                    triggerAuthModal();
-                  }
-                }}
-                placeholder={editingMessage ? "Edit message…" : "Message…"}
-                maxLength={450}
-                className="flex-1 bg-transparent border-none outline-none text-white placeholder:text-white/25 min-w-0"
-              />
+            <div className="flex items-center w-full">
+              {/* Center/Right: Capsule Container */}
+              <div className="flex-1 flex items-center gap-2 bg-[#1c1c1e] border border-white/[0.07] rounded-3xl pl-1.5 md:pl-3.5 pr-3.5 py-1.5 transition-all min-w-0">
+                {/* Left: Camera Button (Solid circular reddish-pinkish gradient button like Instagram, inside capsule, hidden on desktop) */}
+                <button
+                  type="button"
+                  onClick={() => { if (!user) { triggerAuthModal(); } else { cameraInputRef.current?.click(); } }}
+                  disabled={uploadingImage}
+                  className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#E11D48] to-[#EC4899] hover:brightness-110 flex md:hidden items-center justify-center text-white transition-all active:scale-95 shrink-0 shadow-md shadow-rose-500/10 mr-0.5"
+                  title="Camera"
+                >
+                  <Camera className="h-4.5 w-4.5" />
+                </button>
+                <textarea
+                  ref={(el) => {
+                    inputRef.current = el;
+                    textareaRef.current = el;
+                  }}
+                  rows={1}
+                  name="chat-msg"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="sentences"
+                  spellCheck="true"
+                  data-1password-ignore="true"
+                  data-lpignore="true"
+                  data-bitwarden-ignore="true"
+                  value={messageText}
+                  onChange={handleInputChange}
+                  onKeyDown={handleInputKeyDown}
+                  onFocus={(e) => {
+                    if (!user) {
+                      e.target.blur();
+                      triggerAuthModal();
+                    }
+                  }}
+                  placeholder={editingMessage ? "Edit message…" : "Message…"}
+                  maxLength={450}
+                  className="flex-1 bg-transparent border-none outline-none text-white placeholder:text-white/25 min-w-0 resize-none max-h-32 text-xs sm:text-sm py-1 font-sans leading-relaxed"
+                  style={{ height: "auto" }}
+                />
 
-              <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageSelect} />
-              <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleImageSelect} />
+                <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageSelect} />
+                <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleImageSelect} />
 
-              <div className="flex items-center gap-0.5 shrink-0">
-                <button type="button" onClick={() => { if (!user) { triggerAuthModal(); } else { imageInputRef.current?.click(); } }} disabled={uploadingImage}
-                  className={`p-1.5 rounded-lg transition-colors ${pendingImageUrl ? "text-primary" : "text-white/30 hover:text-white/60"}`} title="Attach image">
-                  {uploadingImage ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-4 w-4" />}
-                </button>
-                <button type="button" onClick={() => { if (!user) { triggerAuthModal(); } else { cameraInputRef.current?.click(); } }} disabled={uploadingImage}
-                  className="p-1.5 rounded-lg text-white/30 hover:text-white/60 transition-colors" title="Camera">
-                  <Camera className="h-4 w-4" />
-                </button>
-                <button type="button" onClick={() => { if (!user) { triggerAuthModal(); } else { setShowGiphy(!showGiphy); } }}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors ${showGiphy ? "text-primary bg-primary/10" : "text-white/30 hover:text-white/60"}`}>
-                  GIF
-                </button>
-                <button type="submit" disabled={!messageText.trim() && !pendingImageUrl}
-                  className="ml-1 h-7 w-7 rounded-full bg-primary hover:bg-primary/90 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-all active:scale-95 shrink-0">
-                  <Send className="h-3.5 w-3.5 text-primary-foreground" />
-                </button>
+                {/* Icons Area - media/gif options smoothly slide to send button when user starts typing */}
+                <div className="flex items-center gap-1 shrink-0">
+                  <AnimatePresence mode="wait">
+                    {!messageText.trim() && !pendingImageUrl ? (
+                      <motion.div
+                        key="media-options"
+                        initial={{ opacity: 0, scale: 0.9 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.9 }}
+                        transition={{ duration: 0.15 }}
+                        className="flex items-center gap-1"
+                      >
+                        {/* Media Attachment - exact w-9 h-9 button consistency */}
+                        <button
+                          type="button"
+                          onClick={() => { if (!user) { triggerAuthModal(); } else { imageInputRef.current?.click(); } }}
+                          disabled={uploadingImage}
+                          className="no-active-glow w-9 h-9 rounded-full text-white/40 hover:text-white flex items-center justify-center transition-all shrink-0"
+                          title="Attach image"
+                        >
+                          {uploadingImage ? <Loader2 className="h-4.5 w-4.5 animate-spin" /> : <ImageIcon className="h-4.5 w-4.5" />}
+                        </button>
+                        
+                        {/* GIF Picker - exact w-9 h-9 circular bold label consistency */}
+                        <button
+                          type="button"
+                          onClick={() => { if (!user) { triggerAuthModal(); } else { setShowGiphy(!showGiphy); } }}
+                          className={`no-active-glow w-9 h-9 rounded-full flex items-center justify-center text-[10px] font-extrabold tracking-wider transition-all shrink-0 ${
+                            showGiphy ? "text-primary bg-primary/10" : "text-white/40 hover:text-white"
+                          }`}
+                          title="Search GIFs"
+                        >
+                          GIF
+                        </button>
+                      </motion.div>
+                    ) : (
+                      /* Send Button - exact w-9 h-9 circular reddish-pink gradient button consistency */
+                      <motion.button
+                        key="send-btn"
+                        type="submit"
+                        initial={{ opacity: 0, scale: 0.8 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.8 }}
+                        transition={{ duration: 0.15 }}
+                        className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#E11D48] to-[#EC4899] hover:brightness-110 flex items-center justify-center text-white transition-all active:scale-95 shrink-0 shadow-md shadow-rose-500/10"
+                      >
+                        <Send className="h-4 w-4 text-white" />
+                      </motion.button>
+                    )}
+                  </AnimatePresence>
+                </div>
               </div>
             </div>
           </form>

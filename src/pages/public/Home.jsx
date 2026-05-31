@@ -151,6 +151,7 @@ function PastReleasesDrawer({ open, onClose, releases, onDownload }) {
                     <span className="text-[9px] text-zinc-500 font-mono">Size: {rel.fileSize || "14MB"}</span>
                     <a
                       href={apkService.getDownloadUrl(rel.fileId)}
+                      download={`${rel.name || 'HailBantai'}-v${rel.version}.apk`}
                       onClick={() => onDownload(rel.version)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E11D48]/10 hover:bg-[#E11D48] hover:text-white font-semibold text-[10px] text-[#E11D48] transition-all duration-300"
                     >
@@ -435,6 +436,7 @@ export function Home() {
                   {latestApk ? (
                     <a
                       href={apkService.getDownloadUrl(latestApk.fileId)}
+                      download={`${latestApk.name || 'HailBantai'}-v${latestApk.version}.apk`}
                       onClick={trackDownload}
                       className="inline-flex items-center justify-center gap-2 px-8 h-12 rounded-xl bg-primary text-white font-bold text-sm shadow-lg shadow-rose-500/10 hover:scale-[1.02] active:scale-[0.98] transition-transform w-full sm:w-auto"
                     >

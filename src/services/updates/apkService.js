@@ -136,6 +136,13 @@ export const apkService = {
     }
     
     // 2. Upload APK to Storage (simulated progress tracking to prevent permissions array issues)
+    // Force the correct Android package mime type. Desktop browsers often recognize APKs as ZIP files,
+    // or leave their type empty, causing Appwrite to serve them with a MIME type like application/zip or application/octet-stream.
+    // When mobile browsers download such files, they see the ZIP header, notice the mismatch, and auto-convert/rename the file to .zip.
+    const apkFileWithCorrectMime = new File([file], file.name, {
+      type: "application/vnd.android.package-archive"
+    });
+
     let progressTracker = null;
     if (onProgress) {
       let currentProgress = 0;
@@ -160,7 +167,7 @@ export const apkService = {
       uploadedFile = await storage.createFile(
         BUCKET_ID,
         ID.unique(),
-        file
+        apkFileWithCorrectMime
       );
       if (progressTracker) progressTracker.stop();
     } catch (err) {
