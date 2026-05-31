@@ -2129,7 +2129,7 @@ export function Chatroom() {
             </button>
             <div className="flex items-center gap-1.5">
               <Sparkles className="h-4 w-4 text-primary" />
-              <h1 className="text-sm font-bold tracking-tight">BKP Live Chat</h1>
+              <h1 className="text-sm font-bold tracking-tight">Live Chat Room</h1>
             </div>
             <span className="text-white/20 text-xs">·</span>
             <div className="flex items-center gap-1 text-[10px] text-primary font-semibold">
