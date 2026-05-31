@@ -456,9 +456,6 @@ export function AdminUpdates() {
   const handleToggleOtaStatus = async (release, newStatus) => {
     try {
       const patch = { status: newStatus };
-      if (newStatus === "published") {
-        patch.releaseDate = new Date().toISOString();
-      }
       await otaService.update(release.$id, patch);
       showSuccess(`Release status updated to ${newStatus}.`);
       fetchOtaReleases();
@@ -1105,7 +1102,7 @@ export function AdminUpdates() {
                       </td>
 
                       <td style={{ padding: "14px 16px", fontSize: "11px", color: "rgba(255,255,255,0.4)", whiteSpace: "nowrap" }}>
-                        {release.releaseDate ? new Date(release.releaseDate).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "Unreleased"}
+                        {release.status !== "draft" ? new Date(release.createdAt || release.$createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "Unreleased"}
                       </td>
 
                       <td style={{ padding: "14px 16px" }}>
