@@ -72,7 +72,7 @@ function StepCard({ number, title, children, isExpanded, onToggle }) {
 }
 
 /* ─── Sub-component: Past Releases Sliding Drawer ─── */
-function PastReleasesDrawer({ open, onClose, releases, onDownload }) {
+function PastReleasesDrawer({ open, onClose, releases, onDownload, downloadingFileId, onDownloadApk }) {
   return (
     <AnimatePresence>
       {open && (
@@ -149,14 +149,21 @@ function PastReleasesDrawer({ open, onClose, releases, onDownload }) {
 
                   <div className="flex items-center justify-between border-t border-white/5 pt-3">
                     <span className="text-[9px] text-zinc-500 font-mono">Size: {rel.fileSize || "14MB"}</span>
-                    <a
-                      href={apkService.getDownloadUrl(rel.fileId)}
-                      download={`${rel.name || 'HailBantai'}-v${rel.version}.apk`}
-                      onClick={() => onDownload(rel.version)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E11D48]/10 hover:bg-[#E11D48] hover:text-white font-semibold text-[10px] text-[#E11D48] transition-all duration-300"
+                    <button
+                      onClick={() => {
+                        onDownload(rel.version);
+                        onDownloadApk(rel.fileId, `${rel.name || 'HailBantai'}-v${rel.version}.apk`);
+                      }}
+                      disabled={downloadingFileId === rel.fileId}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E11D48]/10 hover:bg-[#E11D48] hover:text-white font-semibold text-[10px] text-[#E11D48] transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed"
                     >
-                      <Download className="h-3 w-3" /> Download APK
-                    </a>
+                      {downloadingFileId === rel.fileId ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Download className="h-3 w-3" />
+                      )}
+                      {downloadingFileId === rel.fileId ? "Downloading..." : "Download APK"}
+                    </button>
                   </div>
                 </div>
               ))}
@@ -185,6 +192,39 @@ export function Home() {
 
   const [expandedStep, setExpandedStep] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [downloadingFileId, setDownloadingFileId] = useState(null);
+
+  const downloadApkFile = async (fileId, fileName) => {
+    if (downloadingFileId) return;
+    setDownloadingFileId(fileId);
+    try {
+      const url = apkService.getDownloadUrl(fileId);
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Failed to fetch APK");
+      const fetchedBlob = await res.blob();
+      
+      // Explicitly specify the correct APK MIME type so mobile browsers do not rename to .zip
+      const blob = new Blob([fetchedBlob], { type: "application/vnd.android.package-archive" });
+      const blobUrl = window.URL.createObjectURL(blob);
+      
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = fileName.endsWith(".apk") ? fileName : `${fileName}.apk`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      console.error("Fetch download failed, falling back to direct download:", err);
+      const fallbackUrl = apkService.getDownloadUrl(fileId);
+      const a = document.createElement("a");
+      a.href = fallbackUrl;
+      a.target = "_blank";
+      a.click();
+    } finally {
+      setDownloadingFileId(null);
+    }
+  };
 
   const previewMode = window.location.search.includes("preview=1");
   const isNative = Capacitor.isNativePlatform();
@@ -434,15 +474,21 @@ export function Home() {
                 {/* Action buttons */}
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full">
                   {latestApk ? (
-                    <a
-                      href={apkService.getDownloadUrl(latestApk.fileId)}
-                      download={`${latestApk.name || 'HailBantai'}-v${latestApk.version}.apk`}
-                      onClick={trackDownload}
-                      className="inline-flex items-center justify-center gap-2 px-8 h-12 rounded-xl bg-primary text-white font-bold text-sm shadow-lg shadow-rose-500/10 hover:scale-[1.02] active:scale-[0.98] transition-transform w-full sm:w-auto"
+                    <button
+                      onClick={(e) => {
+                        trackDownload();
+                        downloadApkFile(latestApk.fileId, `${latestApk.name || 'HailBantai'}-v${latestApk.version}.apk`);
+                      }}
+                      disabled={downloadingFileId === latestApk.fileId}
+                      className="inline-flex items-center justify-center gap-2 px-8 h-12 rounded-xl bg-primary text-white font-bold text-sm shadow-lg shadow-rose-500/10 hover:scale-[1.02] active:scale-[0.98] transition-transform w-full sm:w-auto disabled:opacity-60 disabled:cursor-not-allowed"
                     >
-                      <Download className="h-4 w-4 shrink-0" />
-                      Download Latest APK (v{latestApk.version})
-                    </a>
+                      {downloadingFileId === latestApk.fileId ? (
+                        <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                      ) : (
+                        <Download className="h-4 w-4 shrink-0" />
+                      )}
+                      {downloadingFileId === latestApk.fileId ? "Downloading APK..." : `Download Latest APK (v${latestApk.version})`}
+                    </button>
                   ) : (
                     /* Disabled Graceful Degradation State */
                     <button
@@ -475,6 +521,8 @@ export function Home() {
           onClose={() => setDrawerOpen(false)}
           releases={pastReleases}
           onDownload={trackVersionClick}
+          downloadingFileId={downloadingFileId}
+          onDownloadApk={downloadApkFile}
         />
 
       </div>

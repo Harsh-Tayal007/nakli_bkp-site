@@ -14,6 +14,7 @@ export default defineConfig({
     },
   },
   server: {
+    host: true,
     watch: {
       // Exclude native build dirs from the file watcher — prevents the
       // "UNKNOWN: scandir android/capacitor-cordova-android-plugins" crash

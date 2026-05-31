@@ -1160,14 +1160,7 @@ export function Chatroom() {
     setDraggedMsgId(null);
   }, [handleEditInit]);
 
-  const handleDeleteConfirmOpen = useCallback((id) => {
-    if (!user) {
-      triggerAuthModal();
-      return;
-    }
-    setDeleteConfirmMsgId(id);
-    setDraggedMsgId(null);
-  }, []);
+
 
   const handleImageClick = useCallback((src) => {
     setLightboxSrc(src);
@@ -1271,33 +1264,42 @@ export function Chatroom() {
     const vv = window.visualViewport;
     if (!vv) return;
 
-    let lastHeight = vv.height;
+    const rootEl = document.querySelector(".chatroom-root");
 
-    const onViewportResize = () => {
-      const newHeight = vv.height;
-      const heightDiff = lastHeight - newHeight;
-      const keyboardOpened = heightDiff > 80;
-      lastHeight = newHeight;
-
-      if (keyboardOpened && document.activeElement === inputRef.current) {
-        const el = scrollContainerRef.current;
-        if (!el) return;
-        
-        // Only scroll if user was already near the bottom before tapping input
-        const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-        const wasAtBottom = distanceToBottom < 80;
-        if (wasAtBottom) {
-          // Adjust scroll position by keyboard height so bottom messages stay visible
-          // without jumping — compensate for the viewport shrink
-          requestAnimationFrame(() => {
-            el.scrollTop += heightDiff;
-          });
+    const onViewportChange = () => {
+      if (!rootEl) return;
+      
+      const height = vv.height;
+      const offsetTop = vv.offsetTop;
+      
+      // Set height and top position to match the visual viewport exactly (forces override of CSS !important rules)
+      rootEl.style.setProperty("height", `${height}px`, "important");
+      rootEl.style.setProperty("top", `${offsetTop}px`, "important");
+      
+      // Force scroll to bottom when keyboard opens to keep conversation history in view
+      requestAnimationFrame(() => {
+        if (scrollContainerRef.current) {
+          scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
         }
-      }
+      });
     };
 
-    vv.addEventListener("resize", onViewportResize);
-    return () => vv.removeEventListener("resize", onViewportResize);
+    // Listen to both resize and scroll on visualViewport to ensure instantaneous feedback
+    vv.addEventListener("resize", onViewportChange);
+    vv.addEventListener("scroll", onViewportChange);
+    
+    // Initial call
+    onViewportChange();
+
+    return () => {
+      vv.removeEventListener("resize", onViewportChange);
+      vv.removeEventListener("scroll", onViewportChange);
+      
+      if (rootEl) {
+        rootEl.style.removeProperty("height");
+        rootEl.style.removeProperty("top");
+      }
+    };
   }, []);
 
   /* ── Fetch history ── */
@@ -1588,6 +1590,8 @@ export function Chatroom() {
       triggerAuthModal();
       return;
     }
+    const isMobileOrTablet = isMobile || /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
     if (showMentions && mentionSuggestions.length > 0) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -1606,7 +1610,7 @@ export function Chatroom() {
       }
     }
 
-    if (e.key === "Enter" && !e.shiftKey && !e.defaultPrevented) {
+    if (e.key === "Enter" && !e.shiftKey && !isMobileOrTablet && !e.defaultPrevented) {
       e.preventDefault();
       handleSendMessage();
     }
@@ -1882,6 +1886,15 @@ export function Chatroom() {
       showError("Failed to delete: " + err.message);
     }
   }, [reactionsMap, seenMap]);
+
+  const handleDeleteConfirmOpen = useCallback((id) => {
+    if (!user) {
+      triggerAuthModal();
+      return;
+    }
+    handleDeleteMessage(id);
+    setDraggedMsgId(null);
+  }, [user, handleDeleteMessage]);
 
   /* ── Toggle reaction (Optimized Instagram style) ── */
   const handleToggleReaction = useCallback(async (messageId, emoji) => {
@@ -2294,7 +2307,7 @@ export function Chatroom() {
               <motion.div
                 initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }}
                 transition={{ duration: 0.15 }}
-                className="flex items-center justify-between bg-white/[0.04] border border-white/[0.06] px-3 py-1.5 rounded-xl mb-1.5"
+                className="flex items-center justify-between bg-[#1c1c1e] border border-white/[0.06] px-3 py-1.5 rounded-xl mb-1.5 shadow-md"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <CornerUpLeft className="h-3 w-3 text-primary shrink-0" />
@@ -2316,7 +2329,7 @@ export function Chatroom() {
               <motion.div
                 initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }}
                 transition={{ duration: 0.15 }}
-                className="flex items-center justify-between px-2 py-1.5 border-b border-white/[0.04] mb-1.5 select-none"
+                className="flex items-center justify-between bg-[#1c1c1e] border border-white/[0.06] px-3 py-1.5 rounded-xl mb-1.5 shadow-md select-none"
               >
                 <span className="text-xs font-semibold text-zinc-300">Editing message</span>
                 <button
@@ -2346,7 +2359,7 @@ export function Chatroom() {
           </AnimatePresence>
 
           {/* Input row - Instagram-Style Capsule layout */}
-          <form onSubmit={handleSendMessage} autoComplete="off" action="javascript:void(0);">
+          <form onSubmit={(e) => e.preventDefault()} autoComplete="off" action="javascript:void(0);">
             <div className="flex items-center w-full">
               {/* Center/Right: Capsule Container */}
               <div className="flex-1 flex items-center gap-2 bg-[#1c1c1e] border border-white/[0.07] rounded-3xl pl-1.5 md:pl-3.5 pr-3.5 py-1.5 transition-all min-w-0">
@@ -2431,7 +2444,8 @@ export function Chatroom() {
                       /* Send Button - exact w-9 h-9 circular reddish-pink gradient button consistency */
                       <motion.button
                         key="send-btn"
-                        type="submit"
+                        type="button"
+                        onClick={handleSendMessage}
                         initial={{ opacity: 0, scale: 0.8 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0, scale: 0.8 }}
@@ -2657,43 +2671,7 @@ export function Chatroom() {
         )}
       </AnimatePresence>
 
-      {/* ── Delete confirmation modal ── */}
-      <AnimatePresence>
-        {deleteConfirmMsgId && (
-          <motion.div
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            onClick={() => setDeleteConfirmMsgId(null)}
-            className="fixed inset-0 z-[999] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 24, opacity: 0 }}
-              transition={{ type: "spring", stiffness: 400, damping: 35 }}
-              onClick={(e) => e.stopPropagation()}
-              className="bg-[#18181b] border border-white/[0.06] p-5 rounded-2xl w-full max-w-xs space-y-4 shadow-2xl"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 bg-red-500/10 border border-red-500/20 rounded-full flex items-center justify-center text-red-400 shrink-0">
-                  <Trash2 className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold">Delete message?</h3>
-                  <p className="text-[10px] text-white/40 mt-0.5">This can't be undone.</p>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button onClick={() => setDeleteConfirmMsgId(null)}
-                  className="py-2 rounded-xl border border-white/[0.07] text-xs text-white/60 hover:text-white hover:bg-white/5 transition-all">
-                  Cancel
-                </button>
-                <button onClick={async () => { const id = deleteConfirmMsgId; setDeleteConfirmMsgId(null); await handleDeleteMessage(id); }}
-                  className="py-2 rounded-xl bg-red-500/90 hover:bg-red-500 text-white text-xs font-semibold transition-all active:scale-95">
-                  Delete
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Delete confirmation dialog bypassed and removed */}
 
       {/* Global Backdrop Blur for Instagram-style Modal Overlay */}
       <AnimatePresence>
