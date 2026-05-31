@@ -8,6 +8,7 @@ import { useState, useEffect } from "react";
 import { Megaphone, Pin, Loader2, Calendar, ChevronDown, Zap } from "lucide-react";
 import { sortUpdateLogs, updateLogsService } from "@/services/updates/updateLogsService";
 import { motion, AnimatePresence } from "framer-motion";
+import { Capacitor } from "@capacitor/core";
 
 /* Google Fonts injection */
 const FONTS = `@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,300&display=swap');`;
@@ -39,7 +40,8 @@ export function UpdatesPage() {
     async function fetchLogs() {
       try {
         setLoading(true);
-        const data = await updateLogsService.list(true);
+        const logType = Capacitor.isNativePlatform() ? "app" : "site";
+        const data = await updateLogsService.list(true, logType);
         setLogs(sortUpdateLogs(data));
         setError(null);
       } catch (err) {

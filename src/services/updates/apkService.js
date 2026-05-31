@@ -10,13 +10,13 @@ const BUCKET_ID = import.meta.env.VITE_APPWRITE_BUCKET_APK || "hailbantai_assets
 const MOCK_RELEASES = [
   {
     $id: "mock-1",
-    $createdAt: new Date("2026-05-30T12:00:00.000Z").toISOString(),
+    $createdAt: new Date("2026-05-31T06:00:00.000Z").toISOString(),
     name: "HailBantai Android App",
-    version: "1.3.0",
+    version: "1.4.0",
     fileId: "mock-file-1",
-    releaseNotes: "• Upgraded app to Version 1.3\n• Improved safe-area support for gesture navigation and system bars\n• Added smoother splash screen loading transition\n• Optimized status and navigation bar styling\n• Refined dashboard and footer layout spacing\n• Recommended: Update to Version 1.3 for the best Android experience.",
-    fileSize: "5.2 MB",
-    uploadedAt: new Date("2026-05-30T12:00:00.000Z").toISOString()
+    releaseNotes: "• Upgraded app to Version 1.4\n• Introduced OTA live update engine with staged rollouts\n• Separate App & Site update logs with dynamic platform detection\n• Premium update alert modal with What's New overlay\n• Auto-zip dist/ folder upload for OTA deployments\n• Recommended: Update to Version 1.4 for live update support.",
+    fileSize: "5.5 MB",
+    uploadedAt: new Date("2026-05-31T06:00:00.000Z").toISOString()
   },
   {
     $id: "mock-2",

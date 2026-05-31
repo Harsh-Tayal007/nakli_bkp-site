@@ -6,14 +6,17 @@ import {
   Megaphone, Plus, Edit, Trash2, Pin, Eye, EyeOff, Loader2,
   Check, X, Bold, Italic, List, ListOrdered, Quote, Undo, Redo,
   Heading1, Heading2, Heading3, Link as LinkIcon, FileText,
-  Newspaper
+  Newspaper, Smartphone, CloudLightning, ArrowUpCircle, History,
+  Info, AlertTriangle, RefreshCw
 } from "lucide-react";
 import { sortUpdateLogs, updateLogsService } from "@/services/updates/updateLogsService";
+import { otaService } from "@/services/updates/otaService";
 import { motion, AnimatePresence } from "framer-motion";
 
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import LinkExtension from "@tiptap/extension-link";
+import JSZip from "jszip";
 
 /* ── Editor styles ── */
 const EDITOR_STYLES = `
@@ -160,28 +163,55 @@ function Toggle({ checked, onChange, label, sub }) {
 export function AdminUpdates() {
   const { showSuccess, showError } = useToast();
 
+  const [activeTab, setActiveTab] = useState("site"); // "site" | "app" | "ota"
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [statusFilter, setStatusFilter] = useState("all");
   const [tagFilter, setTagFilter] = useState("all");
 
-  const [showModal, setShowModal] = useState(false);
+  /* Site & App Changelog CRUD State */
+  const [showLogModal, setShowLogModal] = useState(false);
   const [editingLog, setEditingLog] = useState(null);
   const [formTitle, setFormTitle] = useState("");
   const [formVersion, setFormVersion] = useState("");
   const [formTags, setFormTags] = useState([]);
   const [formPinned, setFormPinned] = useState(false);
   const [formPublished, setFormPublished] = useState(false);
+  const [formShortSummary, setFormShortSummary] = useState("");
   const [saving, setSaving] = useState(false);
   const [focusedField, setFocusedField] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
+  /* OTA Updates Staged Rollouts State */
+  const [otaReleases, setOtaReleases] = useState([]);
+  const [loadingOta, setLoadingOta] = useState(false);
+  const [showOtaModal, setShowOtaModal] = useState(false);
+  const [otaVersion, setOtaVersion] = useState("");
+  const [otaTitle, setOtaTitle] = useState("");
+  const [otaShortMessage, setOtaShortMessage] = useState("");
+  const [otaMinVersion, setOtaMinVersion] = useState("1.0.0");
+  const [otaMaxVersion, setOtaMaxVersion] = useState("9.9.9");
+  const [otaMandatory, setOtaMandatory] = useState(false);
+  const [otaRollout, setOtaRollout] = useState(100);
+  const [otaTargetGroup, setOtaTargetGroup] = useState("production");
+  const [otaFile, setOtaFile] = useState(null);
+  const [otaChecksum, setOtaChecksum] = useState("");
+  const [crossPostToChangelog, setCrossPostToChangelog] = useState(true);
+  const [uploadProgress, setUploadProgress] = useState(null);
+  const [deployingOta, setDeployingOta] = useState(false);
+  const [confirmDeleteOtaId, setConfirmDeleteOtaId] = useState(null);
+  const [otaUploadMode, setOtaUploadMode] = useState("folder"); // "folder" | "zip"
+  const [zippingProgress, setZippingProgress] = useState(false);
+
   const editor = useEditor({
-    extensions: [
-      StarterKit,
-      LinkExtension.configure({ openOnClick: false }),
-    ],
+    extensions: [StarterKit, LinkExtension.configure({ openOnClick: false })],
+    content: "",
+    editorProps: { attributes: { class: "tiptap-prose" } },
+  });
+
+  const otaEditor = useEditor({
+    extensions: [StarterKit, LinkExtension.configure({ openOnClick: false })],
     content: "",
     editorProps: { attributes: { class: "tiptap-prose" } },
   });
@@ -189,7 +219,8 @@ export function AdminUpdates() {
   const fetchLogs = async () => {
     try {
       setLoading(true);
-      const data = await updateLogsService.list(false);
+      // Fetches and handles database logs based on horizontal navigation tabs
+      const data = await updateLogsService.list(false, activeTab === "ota" ? null : activeTab);
       setLogs(sortUpdateLogs(data));
       setError(null);
     } catch (e) {
@@ -199,42 +230,66 @@ export function AdminUpdates() {
     }
   };
 
-  useEffect(() => { fetchLogs(); }, []);
+  const fetchOtaReleases = async () => {
+    try {
+      setLoadingOta(true);
+      const res = await otaService.list(50, 0);
+      setOtaReleases(res.documents);
+    } catch (e) {
+      console.error("Failed to load OTA Releases", e);
+    } finally {
+      setLoadingOta(false);
+    }
+  };
 
-  const filtered = logs.filter(l => {
+  useEffect(() => {
+    if (activeTab === "ota") {
+      fetchOtaReleases();
+    } else {
+      fetchLogs();
+    }
+  }, [activeTab]);
+
+  const filteredLogs = logs.filter(l => {
     if (statusFilter === "published" && !l.isPublished) return false;
     if (statusFilter === "draft" && l.isPublished) return false;
     if (tagFilter !== "all" && !(l.tags ?? []).includes(tagFilter)) return false;
     return true;
   });
 
-  const openCreate = () => {
+  const openCreateLog = () => {
     setEditingLog(null); setFormTitle(""); setFormVersion(""); setFormTags([]);
-    setFormPinned(false); setFormPublished(true);
+    setFormPinned(false); setFormPublished(true); setFormShortSummary("");
     editor?.commands.setContent("");
-    setShowModal(true);
+    setShowLogModal(true);
   };
 
-  const openEdit = (log) => {
+  const openEditLog = (log) => {
     setEditingLog(log); setFormTitle(log.title); setFormVersion(log.version || "");
     setFormTags(log.tags || []); setFormPinned(log.pinned || false);
     setFormPublished(log.isPublished || false);
+    setFormShortSummary(log.shortSummary || "");
     editor?.commands.setContent(log.body || "");
-    setShowModal(true);
+    setShowLogModal(true);
   };
 
   const toggleTag = (t) => setFormTags(prev => prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t]);
 
-  const handleSave = async (e) => {
+  const handleSaveLog = async (e) => {
     e.preventDefault();
     if (!formTitle.trim()) { showError("Title is required."); return; }
     if (!editor || !editor.getText().trim()) { showError("Body cannot be empty."); return; }
     setSaving(true);
     try {
       const payload = {
-        title: formTitle.trim(), body: editor.getHTML(),
-        version: formVersion.trim(), tags: formTags,
-        pinned: formPinned, isPublished: formPublished,
+        title: formTitle.trim(),
+        body: editor.getHTML(),
+        version: formVersion.trim(),
+        tags: formTags,
+        pinned: formPinned,
+        isPublished: formPublished,
+        type: activeTab, // site or app
+        shortSummary: formShortSummary.trim()
       };
       if (editingLog) {
         payload.publishedAt = editingLog.publishedAt;
@@ -244,7 +299,7 @@ export function AdminUpdates() {
         await updateLogsService.create(payload);
         showSuccess("Changelog created.");
       }
-      setShowModal(false); fetchLogs();
+      setShowLogModal(false); fetchLogs();
     } catch (e) {
       showError(e.message || "Failed to save.");
     } finally {
@@ -252,7 +307,7 @@ export function AdminUpdates() {
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDeleteLog = async (id) => {
     try { await updateLogsService.delete(id); showSuccess("Deleted."); fetchLogs(); }
     catch { showError("Could not delete."); }
   };
@@ -271,6 +326,155 @@ export function AdminUpdates() {
       showSuccess(log.pinned ? "Unpinned." : "Pinned to top.");
       fetchLogs();
     } catch { showError("Failed to update."); }
+  };
+
+  /* OTA Releases Execution Methods */
+  const openCreateOta = () => {
+    setOtaVersion(""); setOtaTitle(""); setOtaShortMessage(""); otaEditor?.commands.setContent("");
+    setOtaMinVersion("1.0.0"); setOtaMaxVersion("9.9.9"); setOtaMandatory(false);
+    setOtaRollout(100); setOtaTargetGroup("production"); setOtaFile(null); setOtaChecksum("");
+    setCrossPostToChangelog(true); setUploadProgress(null);
+    setOtaUploadMode("folder"); setZippingProgress(false);
+    setShowOtaModal(true);
+  };
+
+  const handleFolderSelect = async (e) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setZippingProgress(true);
+    try {
+      const zip = new JSZip();
+      let fileCount = 0;
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const pathParts = file.webkitRelativePath.split("/");
+        
+        // Remove the parent folder (e.g. "dist") to keep the root flat
+        pathParts.shift();
+        const relativePath = pathParts.join("/");
+
+        if (relativePath) {
+          zip.file(relativePath, file);
+          fileCount++;
+        }
+      }
+
+      if (fileCount === 0) {
+        showError("The selected folder is empty or invalid.");
+        setZippingProgress(false);
+        return;
+      }
+
+      // Generate ZIP blob
+      const zipContent = await zip.generateAsync({ type: "blob" });
+      
+      // Calculate SHA-256 hex string automatically
+      const arrayBuffer = await zipContent.arrayBuffer();
+      const hashBuffer = await crypto.subtle.digest("SHA-256", arrayBuffer);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      const hashHex = hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
+
+      const formattedVersion = otaVersion.trim() || "update";
+      const packedFile = new File([zipContent], `bundle-v${formattedVersion}.zip`, {
+        type: "application/zip"
+      });
+
+      setOtaFile(packedFile);
+      setOtaChecksum(hashHex);
+      showSuccess(`Folder successfully packaged! Zipped ${fileCount} files and auto-generated Checksum.`);
+    } catch (err) {
+      console.error("Zipping failed:", err);
+      showError("Failed to automatically package the folder: " + err.message);
+    } finally {
+      setZippingProgress(false);
+    }
+  };
+
+  const handleCreateOta = async (e) => {
+    e.preventDefault();
+    if (!otaVersion.trim()) { showError("Version is required."); return; }
+    if (!otaTitle.trim()) { showError("Title is required."); return; }
+    if (!otaFile) { showError("ZIP web bundle file is required."); return; }
+    if (!otaEditor || !otaEditor.getText().trim()) { showError("Changelog text is required."); return; }
+
+    setDeployingOta(true);
+    try {
+      // 1. Deploy new OTA package through service layer and upload dist.zip to unified bucket
+      const otaDoc = await otaService.create({
+        version: otaVersion.trim(),
+        title: otaTitle.trim(),
+        shortMessage: otaShortMessage.trim(),
+        changelog: otaEditor.getHTML(),
+        file: otaFile,
+        checksum: otaChecksum.trim(),
+        minSupportedVersion: otaMinVersion.trim(),
+        maxSupportedVersion: otaMaxVersion.trim(),
+        mandatory: otaMandatory,
+        rolloutPercent: parseInt(otaRollout, 10),
+        targetGroup: otaTargetGroup,
+        onProgress: ({ progress }) => setUploadProgress(progress)
+      });
+
+      // 2. If selected, cross-post update details immediately to Mobile App Changelog logs
+      if (crossPostToChangelog) {
+        await updateLogsService.create({
+          title: otaTitle.trim(),
+          body: otaEditor.getHTML(),
+          version: otaVersion.trim(),
+          tags: ["feature"],
+          isPublished: true,
+          pinned: false,
+          type: "app",
+          shortSummary: otaShortMessage.trim()
+        });
+      }
+
+      showSuccess("OTA Release deployed successfully!");
+      setShowOtaModal(false);
+      fetchOtaReleases();
+    } catch (err) {
+      showError(err.message || "Failed to deploy OTA Release.");
+    } finally {
+      setDeployingOta(false);
+      setUploadProgress(null);
+    }
+  };
+
+  const handleDeleteOta = async (id, fileId) => {
+    try {
+      // Cascades zip file removal in Appwrite Storage hailbantai_assets bucket
+      await otaService.delete(id, fileId);
+      showSuccess("OTA Release and its ZIP bundle deleted.");
+      fetchOtaReleases();
+    } catch (err) {
+      showError("Failed to delete release: " + err.message);
+    }
+  };
+
+  const handleToggleOtaStatus = async (release, newStatus) => {
+    try {
+      const patch = { status: newStatus };
+      if (newStatus === "published") {
+        patch.releaseDate = new Date().toISOString();
+      }
+      await otaService.update(release.$id, patch);
+      showSuccess(`Release status updated to ${newStatus}.`);
+      fetchOtaReleases();
+    } catch (err) {
+      showError("Failed to update status: " + err.message);
+    }
+  };
+
+  const handleUpdateOtaRollout = async (release, newRollout) => {
+    try {
+      await otaService.update(release.$id, { rolloutPercent: parseInt(newRollout, 10) });
+      showSuccess(`Staged rollout set to ${newRollout}%.`);
+      fetchOtaReleases();
+    } catch (err) {
+      showError("Failed to update rollout: " + err.message);
+    }
   };
 
   const draftCount = logs.filter(l => !l.isPublished).length;
@@ -304,478 +508,801 @@ export function AdminUpdates() {
             margin: 0,
             lineHeight: 1.1
           }}>
-            Changelog Manager
+            Updates Control Center
           </h1>
-          <p style={{ margin: 0, fontSize: "14px", color: "rgba(255,255,255,0.45)" }}>Manage update logs, drafts, and pinned announcements.</p>
+          <p style={{ margin: 0, fontSize: "14px", color: "rgba(255,255,255,0.45)" }}>Redesigned portal to deploy website updates, mobile APK changelogs, and staged OTA hotfixes.</p>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "16px", flexShrink: 0 }}>
-          {/* Quick stats */}
-          <div style={{ display: "flex", alignItems: "center", gap: "12px", fontSize: "12px", color: "rgba(255,255,255,0.45)" }}>
-            <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#10B981" }} />
-              {publishedCount} live
-            </span>
-            <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#E8B84B" }} />
-              {draftCount} draft{draftCount !== 1 ? "s" : ""}
-            </span>
-          </div>
-          
+          {activeTab !== "ota" && (
+            <div style={{ display: "flex", alignItems: "center", gap: "12px", fontSize: "12px", color: "rgba(255,255,255,0.45)" }}>
+              <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#10B981" }} />
+                {publishedCount} live
+              </span>
+              <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#E8B84B" }} />
+                {draftCount} draft{draftCount !== 1 ? "s" : ""}
+              </span>
+            </div>
+          )}
+
+          {activeTab === "ota" ? (
+            <button
+              type="button"
+              onClick={openCreateOta}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "8px 16px",
+                borderRadius: "10px",
+                background: "#E8B84B",
+                color: "#111113",
+                border: "none",
+                fontSize: "13px",
+                fontWeight: 600,
+                cursor: "pointer",
+                transition: "all 0.15s ease",
+              }}
+            >
+              <CloudLightning style={{ height: "16px", width: "16px" }} /> Push OTA Update
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={openCreateLog}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "8px 16px",
+                borderRadius: "10px",
+                background: "#E8B84B",
+                color: "#111113",
+                border: "none",
+                fontSize: "13px",
+                fontWeight: 600,
+                cursor: "pointer",
+                transition: "all 0.15s ease",
+              }}
+            >
+              <Plus style={{ height: "16px", width: "16px" }} /> New Entry
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ── Unified Tab Panel Navigation ── */}
+      <div style={{ display: "flex", borderBottom: "1px solid rgba(255,255,255,0.08)", gap: "16px" }}>
+        {[
+          { id: "site", label: "Site Update Logs", icon: Newspaper },
+          { id: "app", label: "App Update Logs", icon: Smartphone },
+          { id: "ota", label: "OTA Updates Console", icon: CloudLightning },
+        ].map(tab => (
           <button
-            type="button"
-            onClick={openCreate}
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "6px",
-              padding: "8px 16px",
-              borderRadius: "10px",
-              background: "#E8B84B",
-              color: "#111113",
+              gap: "8px",
+              padding: "12px 6px",
+              background: "transparent",
               border: "none",
-              fontSize: "13px",
-              fontWeight: 600,
+              borderBottom: activeTab === tab.id ? "2px solid #E8B84B" : "2px solid transparent",
+              color: activeTab === tab.id ? "#fff" : "rgba(255,255,255,0.45)",
+              fontSize: "14px",
+              fontWeight: activeTab === tab.id ? 700 : 500,
               cursor: "pointer",
               transition: "all 0.15s ease",
+              outline: "none"
             }}
-            onMouseEnter={(e) => e.currentTarget.style.background = "#f5cd68"}
-            onMouseLeave={(e) => e.currentTarget.style.background = "#E8B84B"}
           >
-            <Plus style={{ height: "16px", width: "16px" }} /> New Entry
+            <tab.icon style={{ height: "16px", width: "16px", color: activeTab === tab.id ? "#E8B84B" : "inherit" }} />
+            {tab.label}
           </button>
-        </div>
+        ))}
       </div>
 
-      {/* ── Filters ── */}
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px" }}>
-        {/* Status */}
-        <div 
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "4px",
-            padding: "4px",
-            background: "rgba(255,255,255,0.02)",
-            border: "1px solid rgba(255,255,255,0.07)",
-            borderRadius: "12px"
-          }}
-        >
-          {STATUS_TABS.map(s => (
-            <button
-              key={s}
-              onClick={() => setStatusFilter(s)}
+      {activeTab !== "ota" ? (
+        <>
+          {/* ── Filters ── */}
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px" }}>
+            <div 
               style={{
-                padding: "5px 12px",
-                borderRadius: "8px",
-                fontSize: "12px",
-                fontWeight: 600,
-                textTransform: "capitalize",
-                border: "none",
-                cursor: "pointer",
-                transition: "all 0.15s",
-                background: statusFilter === s ? "#E8B84B" : "transparent",
-                color: statusFilter === s ? "#111113" : "rgba(255, 255, 255, 0.45)"
+                display: "flex",
+                alignItems: "center",
+                gap: "4px",
+                padding: "4px",
+                background: "rgba(255,255,255,0.02)",
+                border: "1px solid rgba(255,255,255,0.07)",
+                borderRadius: "12px"
               }}
             >
-              {s}
-            </button>
-          ))}
-        </div>
+              {STATUS_TABS.map(s => (
+                <button
+                  key={s}
+                  onClick={() => setStatusFilter(s)}
+                  style={{
+                    padding: "5px 12px",
+                    borderRadius: "8px",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    textTransform: "capitalize",
+                    border: "none",
+                    cursor: "pointer",
+                    transition: "all 0.15s",
+                    background: statusFilter === s ? "#E8B84B" : "transparent",
+                    color: statusFilter === s ? "#111113" : "rgba(255, 255, 255, 0.45)"
+                  }}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
 
-        <div style={{ width: "1px", height: "20px", background: "rgba(255,255,255,0.08)" }} />
+            <div style={{ width: "1px", height: "20px", background: "rgba(255,255,255,0.08)" }} />
 
-        {/* Tags */}
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px" }}>
-          {TAG_TABS.map(t => {
-            const meta = TAG_META[t];
-            const active = tagFilter === t;
-            return (
-              <button
-                key={t}
-                onClick={() => setTagFilter(t)}
-                style={{
-                  padding: "4px 10px",
-                  borderRadius: "8px",
-                  fontSize: "11px",
-                  fontWeight: 600,
-                  textTransform: "capitalize",
-                  border: active
-                    ? t === "all"
-                      ? "1px solid rgba(255,255,255,0.15)"
-                      : `1px solid ${meta.border}`
-                    : "1px solid rgba(255,255,255,0.06)",
-                  background: active
-                    ? t === "all"
-                      ? "rgba(255,255,255,0.04)"
-                      : meta.bg
-                    : "transparent",
-                  color: active
-                    ? t === "all"
-                      ? "#fff"
-                      : meta.color
-                    : "rgba(255,255,255,0.4)",
-                  cursor: "pointer",
-                  transition: "all 0.15s"
-                }}
-              >
-                {t === "all" ? "All tags" : meta.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <span style={{ marginLeft: "auto", fontSize: "12px", color: "rgba(255,255,255,0.3)", fontFamily: "'DM Mono', monospace" }}>
-          {filtered.length} entr{filtered.length === 1 ? "y" : "ies"}
-        </span>
-      </div>
-
-      {/* ── Content Grid ── */}
-      {loading ? (
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "100px 0", gap: "12px" }}>
-          <Loader2 style={{ height: "24px", width: "24px", color: "#E8B84B", animation: "spin 1s linear infinite" }} />
-          <p style={{ fontSize: "12px", color: "rgba(255,255,255,0.45)", fontFamily: "'DM Mono', monospace" }}>Loading changelogs…</p>
-        </div>
-      ) : error ? (
-        <div style={{ padding: "16px", borderRadius: "10px", border: "1px solid rgba(220,60,60,0.2)", background: "rgba(220,60,60,0.05)", color: "#f47373", fontSize: "13px", textAlign: "center" }}>
-          {error}
-        </div>
-      ) : filtered.length === 0 ? (
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "80px 0", gap: "16px" }}>
-          <div style={{ width: "56px", height: "56px", borderRadius: "16px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <FileText style={{ height: "24px", width: "24px", color: "rgba(255,255,255,0.25)" }} />
-          </div>
-          <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: "4px" }}>
-            <p style={{ margin: 0, fontWeight: 600, fontSize: "14px", color: "#fff" }}>No entries found</p>
-            <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.35)" }}>Adjust filters or create a new changelog entry.</p>
-          </div>
-        </div>
-      ) : (
-        <div 
-          style={{
-            background: "rgba(255,255,255,0.025)",
-            border: "1px solid rgba(255, 255, 255, 0.07)",
-            borderLeft: "3px solid #E8B84B",
-            borderRadius: "10px",
-            overflow: "hidden"
-          }}
-        >
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
-              <thead>
-                <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.01)" }}>
-                  {["Title", "Version", "Tags", "Date", "Pin", "Status", ""].map((h, i) => (
-                    <th 
-                      key={i} 
-                      style={{
-                        padding: "12px 16px",
-                        fontSize: "10px",
-                        fontWeight: 500,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.1em",
-                        fontFamily: "'DM Mono', monospace",
-                        color: "rgba(255,255,255,0.35)",
-                        textAlign: i === 6 ? "right" : "left",
-                        paddingLeft: i === 0 ? "20px" : "16px"
-                      }}
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((log, i) => (
-                  <motion.tr
-                    key={log.$id}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: i * 0.02 }}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px" }}>
+              {TAG_TABS.map(t => {
+                const meta = TAG_META[t];
+                const active = tagFilter === t;
+                return (
+                  <button
+                    key={t}
+                    onClick={() => setTagFilter(t)}
                     style={{
-                      borderBottom: "1px solid rgba(255,255,255,0.04)"
+                      padding: "4px 10px",
+                      borderRadius: "8px",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      textTransform: "capitalize",
+                      border: active
+                        ? t === "all"
+                          ? "1px solid rgba(255,255,255,0.15)"
+                          : `1px solid ${meta.border}`
+                        : "1px solid rgba(255,255,255,0.06)",
+                      background: active
+                        ? t === "all"
+                          ? "rgba(255,255,255,0.04)"
+                          : meta.bg
+                        : "transparent",
+                      color: active
+                        ? t === "all"
+                          ? "#fff"
+                          : meta.color
+                        : "rgba(255,255,255,0.4)",
+                      cursor: "pointer",
+                      transition: "all 0.15s"
                     }}
                   >
-                    <td style={{ padding: "14px 16px", paddingLeft: "20px", maxWidth: "200px" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                        {log.pinned && <Pin style={{ height: "12px", width: "12px", color: "#E8B84B", fill: "#E8B84B", flexShrink: 0 }} />}
-                        <span style={{ fontWeight: 600, fontSize: "14px", color: "#fff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={log.title}>
-                          {log.title}
-                        </span>
-                      </div>
-                    </td>
-                    <td style={{ padding: "14px 16px" }}>
-                      <span style={{ fontSize: "12px", fontFamily: "'DM Mono', monospace", color: "rgba(255,255,255,0.4)" }}>
-                        {log.version ? `v${log.version}` : "-"}
-                      </span>
-                    </td>
-                    <td style={{ padding: "14px 16px" }}>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                        {(log.tags ?? []).map(t => (
-                          <span 
-                            key={t} 
+                    {t === "all" ? "All tags" : meta.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <span style={{ marginLeft: "auto", fontSize: "12px", color: "rgba(255,255,255,0.3)", fontFamily: "'DM Mono', monospace" }}>
+              {filteredLogs.length} entr{filteredLogs.length === 1 ? "y" : "ies"}
+            </span>
+          </div>
+
+          {/* ── Content Grid ── */}
+          {loading ? (
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "100px 0", gap: "12px" }}>
+              <Loader2 style={{ height: "24px", width: "24px", color: "#E8B84B", animation: "spin 1s linear infinite" }} />
+              <p style={{ fontSize: "12px", color: "rgba(255,255,255,0.45)", fontFamily: "'DM Mono', monospace" }}>Loading logs…</p>
+            </div>
+          ) : error ? (
+            <div style={{ padding: "16px", borderRadius: "10px", border: "1px solid rgba(220,60,60,0.2)", background: "rgba(220,60,60,0.05)", color: "#f47373", fontSize: "13px", textAlign: "center" }}>
+              {error}
+            </div>
+          ) : filteredLogs.length === 0 ? (
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "80px 0", gap: "16px" }}>
+              <div style={{ width: "56px", height: "56px", borderRadius: "16px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <FileText style={{ height: "24px", width: "24px", color: "rgba(255,255,255,0.25)" }} />
+              </div>
+              <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: "4px" }}>
+                <p style={{ margin: 0, fontWeight: 600, fontSize: "14px", color: "#fff" }}>No entries found</p>
+                <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.35)" }}>Adjust filters or create a new entry.</p>
+              </div>
+            </div>
+          ) : (
+            <div 
+              style={{
+                background: "rgba(255,255,255,0.025)",
+                border: "1px solid rgba(255, 255, 255, 0.07)",
+                borderLeft: activeTab === "site" ? "3px solid #E8B84B" : "3px solid #EC4899",
+                borderRadius: "10px",
+                overflow: "hidden"
+              }}
+            >
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+                  <thead>
+                    <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.01)" }}>
+                      {["Title", "Version", "Tags", "Date", "Pin", "Status", ""].map((h, i) => (
+                        <th 
+                          key={i} 
+                          style={{
+                            padding: "12px 16px",
+                            fontSize: "10px",
+                            fontWeight: 500,
+                            textTransform: "uppercase",
+                            letterSpacing: "0.1em",
+                            fontFamily: "'DM Mono', monospace",
+                            color: "rgba(255,255,255,0.35)",
+                            textAlign: i === 6 ? "right" : "left",
+                            paddingLeft: i === 0 ? "20px" : "16px"
+                          }}
+                        >
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredLogs.map((log, i) => (
+                      <tr
+                        key={log.$id}
+                        style={{
+                          borderBottom: "1px solid rgba(255,255,255,0.04)"
+                        }}
+                      >
+                        <td style={{ padding: "14px 16px", paddingLeft: "20px", maxWidth: "240px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                            {log.pinned && <Pin style={{ height: "12px", width: "12px", color: "#E8B84B", fill: "#E8B84B", flexShrink: 0 }} />}
+                            <span style={{ fontWeight: 600, fontSize: "14px", color: "#fff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={log.title}>
+                              {log.title}
+                            </span>
+                          </div>
+                        </td>
+                        <td style={{ padding: "14px 16px" }}>
+                          <span style={{ fontSize: "12px", fontFamily: "'DM Mono', monospace", color: "rgba(255,255,255,0.4)" }}>
+                            {log.version ? `v${log.version}` : "-"}
+                          </span>
+                        </td>
+                        <td style={{ padding: "14px 16px" }}>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                            {(log.tags ?? []).map(t => (
+                              <span 
+                                key={t} 
+                                style={{
+                                  padding: "2px 8px",
+                                  borderRadius: "20px",
+                                  fontSize: "10px",
+                                  fontWeight: "bold",
+                                  fontFamily: "'DM Mono', monospace",
+                                  textTransform: "uppercase",
+                                  border: TAG_META[t] ? `1px solid ${TAG_META[t].border}` : "1px solid rgba(255,255,255,0.1)",
+                                  background: TAG_META[t] ? TAG_META[t].bg : "rgba(255,255,255,0.03)",
+                                  color: TAG_META[t] ? TAG_META[t].color : "rgba(255,255,255,0.5)"
+                                }}
+                              >
+                                {TAG_META[t]?.label ?? t}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td style={{ padding: "14px 16px", fontSize: "12px", color: "rgba(255,255,255,0.4)", whiteSpace: "nowrap" }}>
+                          {log.publishedAt ? new Date(log.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "-"}
+                        </td>
+                        <td style={{ padding: "14px 16px" }}>
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePin(log)}
+                            title={log.pinned ? "Unpin" : "Pin to top"}
                             style={{
-                              padding: "2px 8px",
+                              background: log.pinned ? "rgba(232,184,75,0.1)" : "transparent",
+                              border: `1px solid ${log.pinned ? "rgba(232,184,75,0.25)" : "rgba(255,255,255,0.1)"}`,
+                              color: log.pinned ? "#E8B84B" : "rgba(255,255,255,0.45)",
+                              padding: "6px",
+                              borderRadius: "8px",
+                              cursor: "pointer",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              transition: "all 0.15s ease"
+                            }}
+                          >
+                            <Pin style={{ height: "14px", width: "14px", fill: log.pinned ? "#E8B84B" : "none" }} />
+                          </button>
+                        </td>
+                        <td style={{ padding: "14px 16px" }}>
+                          <span 
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              padding: "3px 10px",
                               borderRadius: "20px",
                               fontSize: "10px",
                               fontWeight: "bold",
                               fontFamily: "'DM Mono', monospace",
                               textTransform: "uppercase",
-                              border: TAG_META[t] ? `1px solid ${TAG_META[t].border}` : "1px solid rgba(255,255,255,0.1)",
-                              background: TAG_META[t] ? TAG_META[t].bg : "rgba(255,255,255,0.03)",
-                              color: TAG_META[t] ? TAG_META[t].color : "rgba(255,255,255,0.5)"
+                              letterSpacing: "0.05em",
+                              border: log.isPublished ? "1px solid rgba(16,185,129,0.2)" : "1px solid rgba(232,184,75,0.2)",
+                              background: log.isPublished ? "rgba(16,185,129,0.08)" : "rgba(232,184,75,0.08)",
+                              color: log.isPublished ? "#10B981" : "#E8B84B"
                             }}
                           >
-                            {TAG_META[t]?.label ?? t}
+                            <span style={{ width: "5px", height: "5px", borderRadius: "50%", background: log.isPublished ? "#10B981" : "#E8B84B" }} />
+                            {log.isPublished ? "Live" : "Draft"}
                           </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td style={{ padding: "14px 16px", fontSize: "12px", color: "rgba(255,255,255,0.4)", whiteSpace: "nowrap" }}>
-                      {log.publishedAt ? new Date(log.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "-"}
-                    </td>
-                    <td style={{ padding: "14px 16px" }}>
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePin(log)}
-                        title={log.pinned ? "Unpin" : "Pin to top"}
+                        </td>
+                        <td style={{ padding: "14px 16px", paddingRight: "20px" }}>
+                          <div style={{ display: "flex", itemsCenter: "center", justifyContent: "flex-end", gap: "6px" }}>
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePublish(log)}
+                              title={log.isPublished ? "Move to draft" : "Publish"}
+                              style={{
+                                background: "transparent",
+                                border: "1px solid rgba(255, 255, 255, 0.1)",
+                                color: "rgba(255, 255, 255, 0.45)",
+                                borderRadius: "8px",
+                                padding: "6px",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                cursor: "pointer",
+                                transition: "all 0.15s ease"
+                              }}
+                            >
+                              {log.isPublished ? <EyeOff style={{ height: "14px", width: "14px" }} /> : <Eye style={{ height: "14px", width: "14px" }} />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditLog(log)}
+                              title="Edit"
+                              style={{
+                                background: "transparent",
+                                border: "1px solid rgba(255, 255, 255, 0.1)",
+                                color: "rgba(255, 255, 255, 0.45)",
+                                borderRadius: "8px",
+                                padding: "6px",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                cursor: "pointer",
+                                transition: "all 0.15s ease"
+                              }}
+                            >
+                              <Edit style={{ height: "14px", width: "14px" }} />
+                            </button>
+                            
+                            <div style={{ position: "relative", display: "inline-block" }}>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(log.$id)}
+                                title="Delete"
+                                style={{
+                                  background: "transparent",
+                                  border: "1px solid rgba(255, 255, 255, 0.1)",
+                                  color: "rgba(255, 255, 255, 0.45)",
+                                  borderRadius: "8px",
+                                  padding: "6px",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  cursor: "pointer",
+                                  transition: "all 0.15s ease"
+                                }}
+                              >
+                                <Trash2 style={{ height: "14px", width: "14px" }} />
+                              </button>
+                              
+                              <AnimatePresence>
+                                {confirmDeleteId === log.$id && (
+                                  <motion.div
+                                    initial={{ opacity: 0, scale: 0.92, y: -6 }}
+                                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                                    exit={{ opacity: 0, scale: 0.92, y: -6 }}
+                                    transition={{ duration: 0.12 }}
+                                    style={{
+                                      position: "absolute",
+                                      bottom: "calc(100% + 8px)",
+                                      right: 0,
+                                      zIndex: 100,
+                                      background: "#151518",
+                                      border: "1px solid rgba(239,68,68,0.25)",
+                                      borderRadius: "8px",
+                                      padding: "12px",
+                                      width: "200px",
+                                      boxShadow: "0 8px 30px rgba(0,0,0,0.6)",
+                                      textAlign: "left"
+                                    }}
+                                  >
+                                    <p style={{ margin: "0 0 10px", fontSize: "11px", color: "rgba(255,255,255,0.7)", lineHeight: "1.4", fontFamily: "'Inter', sans-serif" }}>
+                                      Permanently delete this entry?
+                                    </p>
+                                    <div style={{ display: "flex", gap: "6px" }}>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); }}
+                                        style={{
+                                          flex: 1,
+                                          padding: "5px 0",
+                                          borderRadius: "6px",
+                                          background: "transparent",
+                                          border: "1px solid rgba(255,255,255,0.1)",
+                                          color: "rgba(255,255,255,0.6)",
+                                          fontSize: "11px",
+                                          fontWeight: 500,
+                                          cursor: "pointer"
+                                        }}
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); handleDeleteLog(log.$id); }}
+                                        style={{
+                                          flex: 1,
+                                          padding: "5px 0",
+                                          borderRadius: "6px",
+                                          background: "rgba(239,68,68,0.12)",
+                                          border: "1px solid rgba(239,68,68,0.3)",
+                                          color: "#f47373",
+                                          fontSize: "11px",
+                                          fontWeight: 600,
+                                          cursor: "pointer"
+                                        }}
+                                      >
+                                        Delete
+                                      </button>
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        /* ── OTA Updates Console Panel ── */
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+          
+          {/* Rollout Dashboard Header */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
+            <div style={{ padding: "16px", borderRadius: "12px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", display: "flex", flexDirection: "column", gap: "4px" }}>
+              <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600, fontFamily: "'DM Mono', monospace" }}>OTA Engine Status</span>
+              <span style={{ fontSize: "16px", color: "#10B981", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
+                <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#10B981", animation: "pulse 1.5s infinite" }} />
+                Active / Listening
+              </span>
+            </div>
+            
+            <div style={{ padding: "16px", borderRadius: "12px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", display: "flex", flexDirection: "column", gap: "4px" }}>
+              <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600, fontFamily: "'DM Mono', monospace" }}>OTA Releases</span>
+              <span style={{ fontSize: "16px", color: "#fff", fontWeight: 700 }}>
+                {otaReleases.length} version{otaReleases.length !== 1 ? "s" : ""} deployed
+              </span>
+            </div>
+            
+            <div style={{ padding: "16px", borderRadius: "12px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", display: "flex", flexDirection: "column", gap: "4px" }}>
+              <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600, fontFamily: "'DM Mono', monospace" }}>Target Bucket</span>
+              <span style={{ fontSize: "12px", color: "rgba(255,255,255,0.6)", fontFamily: "'DM Mono', monospace", marginTop: "4px" }}>
+                hailbantai_assets
+              </span>
+            </div>
+          </div>
+
+          {/* ── OTA Release History & Space Cleanup Table ── */}
+          <div 
+            style={{
+              background: "rgba(255,255,255,0.025)",
+              border: "1px solid rgba(255, 255, 255, 0.07)",
+              borderLeft: "3px solid #E8B84B",
+              borderRadius: "10px",
+              overflow: "hidden",
+              marginTop: "12px"
+            }}
+          >
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+                <thead>
+                  <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.01)" }}>
+                    {["OTA Version", "Rollout", "Target Group", "Native Limits", "Date", "Status", ""].map((h, i) => (
+                      <th 
+                        key={i} 
                         style={{
-                          background: log.pinned ? "rgba(232,184,75,0.1)" : "transparent",
-                          border: `1px solid ${log.pinned ? "rgba(232,184,75,0.25)" : "rgba(255,255,255,0.1)"}`,
-                          color: log.pinned ? "#E8B84B" : "rgba(255,255,255,0.45)",
-                          padding: "6px",
-                          borderRadius: "8px",
-                          cursor: "pointer",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          transition: "all 0.15s ease"
+                          padding: "12px 16px",
+                          fontSize: "10px",
+                          fontWeight: 500,
+                          textTransform: "uppercase",
+                          letterSpacing: "0.1em",
+                          fontFamily: "'DM Mono', monospace",
+                          color: "rgba(255,255,255,0.35)",
+                          textAlign: i === 6 ? "right" : "left",
+                          paddingLeft: i === 0 ? "20px" : "16px"
                         }}
                       >
-                        <Pin style={{ height: "14px", width: "14px", fill: log.pinned ? "#E8B84B" : "none" }} />
-                      </button>
-                    </td>
-                    <td style={{ padding: "14px 16px" }}>
-                      <span 
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          padding: "3px 10px",
-                          borderRadius: "20px",
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {loadingOta ? (
+                    <tr>
+                      <td colSpan="7" style={{ padding: "40px", textAlign: "center" }}>
+                        <Loader2 style={{ height: "20px", width: "20px", color: "#E8B84B", animation: "spin 1s linear infinite", margin: "0 auto 8px" }} />
+                        <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.35)", fontFamily: "'DM Mono', monospace" }}>Loading OTA history…</span>
+                      </td>
+                    </tr>
+                  ) : otaReleases.length === 0 ? (
+                    <tr>
+                      <td colSpan="7" style={{ padding: "40px", textAlign: "center" }}>
+                        <CloudLightning style={{ height: "24px", width: "24px", color: "rgba(255,255,255,0.15)", margin: "0 auto 8px" }} />
+                        <p style={{ margin: 0, fontWeight: 600, fontSize: "13px", color: "#fff" }}>No OTA updates pushed yet</p>
+                        <p style={{ margin: "4px 0 0", fontSize: "11px", color: "rgba(255,255,255,0.35)" }}>Deploy a web ZIP bundle to push instant changes to mobile WebView.</p>
+                      </td>
+                    </tr>
+                  ) : otaReleases.map((release) => (
+                    <tr key={release.$id} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
+                      <td style={{ padding: "14px 16px", paddingLeft: "20px" }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                          <span style={{ fontWeight: 700, fontSize: "14px", color: "#fff" }}>
+                            v{release.version}
+                          </span>
+                          <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)", fontFamily: "'DM Mono', monospace" }} title={release.fileId}>
+                            File ID: {release.fileId ? release.fileId.substring(0, 8) + "..." : "-"}
+                          </span>
+                        </div>
+                      </td>
+                      
+                      <td style={{ padding: "14px 16px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <select
+                            value={release.rolloutPercent ?? 100}
+                            onChange={(e) => handleUpdateOtaRollout(release, e.target.value)}
+                            style={{
+                              background: "rgba(255,255,255,0.05)",
+                              border: "1px solid rgba(255,255,255,0.1)",
+                              borderRadius: "6px",
+                              color: "#fff",
+                              fontSize: "11px",
+                              padding: "4px",
+                              cursor: "pointer",
+                              fontFamily: "'DM Mono', monospace",
+                              outline: "none"
+                            }}
+                          >
+                            {[0, 10, 25, 50, 75, 90, 100].map(pct => (
+                              <option key={pct} value={pct} style={{ background: "#111113", color: "#fff" }}>{pct}%</option>
+                            ))}
+                          </select>
+                        </div>
+                      </td>
+
+                      <td style={{ padding: "14px 16px" }}>
+                        <span style={{
                           fontSize: "10px",
                           fontWeight: "bold",
                           fontFamily: "'DM Mono', monospace",
                           textTransform: "uppercase",
-                          letterSpacing: "0.05em",
-                          border: log.isPublished ? "1px solid rgba(16,185,129,0.2)" : "1px solid rgba(232,184,75,0.2)",
-                          background: log.isPublished ? "rgba(16,185,129,0.08)" : "rgba(232,184,75,0.08)",
-                          color: log.isPublished ? "#10B981" : "#E8B84B"
-                        }}
-                      >
-                        <span style={{ width: "5px", height: "5px", borderRadius: "50%", background: log.isPublished ? "#10B981" : "#E8B84B" }} />
-                        {log.isPublished ? "Live" : "Draft"}
-                      </span>
-                    </td>
-                    <td style={{ padding: "14px 16px", paddingRight: "20px" }}>
-                      <div style={{ display: "flex", itemsCenter: "center", justifyContent: "flex-end", gap: "6px" }}>
-                        <button
-                          type="button"
-                          onClick={() => handleTogglePublish(log)}
-                          title={log.isPublished ? "Move to draft" : "Publish"}
-                          style={{
-                            background: "transparent",
-                            border: "1px solid rgba(255, 255, 255, 0.1)",
-                            color: "rgba(255, 255, 255, 0.45)",
-                            borderRadius: "8px",
-                            padding: "6px",
-                            display: "flex",
+                          padding: "2px 8px",
+                          borderRadius: "12px",
+                          background: release.targetGroup === "production" ? "rgba(16,185,129,0.08)" : "rgba(232,184,75,0.08)",
+                          color: release.targetGroup === "production" ? "#10B981" : "#E8B84B",
+                          border: release.targetGroup === "production" ? "1px solid rgba(16,185,129,0.15)" : "1px solid rgba(232,184,75,0.15)"
+                        }}>
+                          {release.targetGroup}
+                        </span>
+                      </td>
+
+                      <td style={{ padding: "14px 16px", fontSize: "11px", color: "rgba(255,255,255,0.45)", fontFamily: "'DM Mono', monospace" }}>
+                        {release.minSupportedVersion} - {release.maxSupportedVersion}
+                      </td>
+
+                      <td style={{ padding: "14px 16px", fontSize: "11px", color: "rgba(255,255,255,0.4)", whiteSpace: "nowrap" }}>
+                        {release.releaseDate ? new Date(release.releaseDate).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "Unreleased"}
+                      </td>
+
+                      <td style={{ padding: "14px 16px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                          <span style={{
+                            display: "inline-flex",
                             alignItems: "center",
-                            justifyContent: "center",
-                            cursor: "pointer",
-                            transition: "all 0.15s ease"
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.color = log.isPublished ? "#E8B84B" : "#10B981";
-                            e.currentTarget.style.border = log.isPublished ? "1px solid rgba(232,184,75,0.3)" : "1px solid rgba(16,185,129,0.3)";
-                            e.currentTarget.style.background = log.isPublished ? "rgba(232,184,75,0.05)" : "rgba(16,185,129,0.05)";
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.color = "rgba(255, 255, 255, 0.45)";
-                            e.currentTarget.style.border = "1px solid rgba(255, 255, 255, 0.1)";
-                            e.currentTarget.style.background = "transparent";
-                          }}
-                        >
-                          {log.isPublished ? <EyeOff style={{ height: "14px", width: "14px" }} /> : <Eye style={{ height: "14px", width: "14px" }} />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEdit(log)}
-                          title="Edit"
-                          style={{
-                            background: "transparent",
-                            border: "1px solid rgba(255, 255, 255, 0.1)",
-                            color: "rgba(255, 255, 255, 0.45)",
-                            borderRadius: "8px",
-                            padding: "6px",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            cursor: "pointer",
-                            transition: "all 0.15s ease"
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.color = "#fff";
-                            e.currentTarget.style.border = "1px solid rgba(255,255,255,0.2)";
-                            e.currentTarget.style.background = "rgba(255,255,255,0.02)";
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.color = "rgba(255, 255, 255, 0.45)";
-                            e.currentTarget.style.border = "1px solid rgba(255, 255, 255, 0.1)";
-                            e.currentTarget.style.background = "transparent";
-                          }}
-                        >
-                          <Edit style={{ height: "14px", width: "14px" }} />
-                        </button>
-                        
-                        <div style={{ position: "relative", display: "inline-block" }}>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(log.$id)}
-                            title="Delete"
-                            style={{
-                              background: "transparent",
-                              border: "1px solid rgba(255, 255, 255, 0.1)",
-                              color: "rgba(255, 255, 255, 0.45)",
-                              borderRadius: "8px",
-                              padding: "6px",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              cursor: "pointer",
-                              transition: "all 0.15s ease"
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.color = "#ef4444";
-                              e.currentTarget.style.border = "1px solid rgba(239,68,68,0.3)";
-                              e.currentTarget.style.background = "rgba(239,68,68,0.05)";
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.color = "rgba(255, 255, 255, 0.45)";
-                              e.currentTarget.style.border = "1px solid rgba(255, 255, 255, 0.1)";
-                              e.currentTarget.style.background = "transparent";
-                            }}
-                          >
-                            <Trash2 style={{ height: "14px", width: "14px" }} />
-                          </button>
-                          
-                          <AnimatePresence>
-                            {confirmDeleteId === log.$id && (
-                              <motion.div
-                                initial={{ opacity: 0, scale: 0.92, y: -6 }}
-                                animate={{ opacity: 1, scale: 1, y: 0 }}
-                                exit={{ opacity: 0, scale: 0.92, y: -6 }}
-                                transition={{ duration: 0.12 }}
-                                style={{
-                                  position: "absolute",
-                                  bottom: "calc(100% + 8px)",
-                                  right: 0,
-                                  zIndex: 100,
-                                  background: "#151518",
-                                  border: "1px solid rgba(239,68,68,0.25)",
-                                  borderRadius: "8px",
-                                  padding: "12px",
-                                  width: "200px",
-                                  boxShadow: "0 8px 30px rgba(0,0,0,0.6)",
-                                  textAlign: "left"
-                                }}
-                              >
-                                <p style={{ margin: "0 0 10px", fontSize: "11px", color: "rgba(255,255,255,0.7)", lineHeight: "1.4", fontFamily: "'Inter', sans-serif" }}>
-                                  Permanently delete this changelog?
-                                </p>
-                                <div style={{ display: "flex", gap: "6px" }}>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); }}
-                                    style={{
-                                      flex: 1,
-                                      padding: "5px 0",
-                                      borderRadius: "6px",
-                                      background: "transparent",
-                                      border: "1px solid rgba(255,255,255,0.1)",
-                                      color: "rgba(255,255,255,0.6)",
-                                      fontSize: "11px",
-                                      fontWeight: 500,
-                                      cursor: "pointer"
-                                    }}
-                                  >
-                                    Cancel
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); handleDelete(log.$id); }}
-                                    style={{
-                                      flex: 1,
-                                      padding: "5px 0",
-                                      borderRadius: "6px",
-                                      background: "rgba(239,68,68,0.12)",
-                                      border: "1px solid rgba(239,68,68,0.3)",
-                                      color: "#f47373",
-                                      fontSize: "11px",
-                                      fontWeight: 600,
-                                      cursor: "pointer"
-                                    }}
-                                  >
-                                    Delete
-                                  </button>
-                                </div>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
+                            gap: "5px",
+                            padding: "3px 8px",
+                            borderRadius: "12px",
+                            fontSize: "10px",
+                            fontWeight: "bold",
+                            fontFamily: "'DM Mono', monospace",
+                            textTransform: "uppercase",
+                            background: 
+                              release.status === "published" ? "rgba(16,185,129,0.08)" : 
+                              release.status === "paused" ? "rgba(232,184,75,0.08)" : 
+                              release.status === "rolled_back" ? "rgba(239,68,68,0.08)" : "rgba(255,255,255,0.04)",
+                            color: 
+                              release.status === "published" ? "#10B981" : 
+                              release.status === "paused" ? "#E8B84B" : 
+                              release.status === "rolled_back" ? "#EF4444" : "rgba(255,255,255,0.45)",
+                            border: 
+                              release.status === "published" ? "1px solid rgba(16,185,129,0.15)" : 
+                              release.status === "paused" ? "1px solid rgba(232,184,75,0.15)" : 
+                              release.status === "rolled_back" ? "1px solid rgba(239,68,68,0.15)" : "1px solid rgba(255,255,255,0.08)"
+                          }}>
+                            {release.status}
+                          </span>
                         </div>
-                      </div>
-                    </td>
-                  </motion.tr>
-                ))}
-              </tbody>
-            </table>
+                      </td>
+
+                      <td style={{ padding: "14px 16px", paddingRight: "20px" }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "6px" }}>
+                          
+                          {/* Active / Pause toggle buttons */}
+                          {release.status === "published" ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleOtaStatus(release, "paused")}
+                              title="Pause Rollout"
+                              style={{ background: "transparent", border: "1px solid rgba(232,184,75,0.25)", color: "#E8B84B", borderRadius: "8px", padding: "6px", display: "flex", cursor: "pointer" }}
+                            >
+                              <X style={{ height: "13px", width: "13px" }} />
+                            </button>
+                          ) : release.status === "paused" || release.status === "draft" ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleOtaStatus(release, "published")}
+                              title="Publish / Resume"
+                              style={{ background: "transparent", border: "1px solid rgba(16,185,129,0.25)", color: "#10B981", borderRadius: "8px", padding: "6px", display: "flex", cursor: "pointer" }}
+                            >
+                              <Check style={{ height: "13px", width: "13px" }} />
+                            </button>
+                          ) : null}
+
+                          {/* Rollback button */}
+                          {release.status === "published" && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleOtaStatus(release, "rolled_back")}
+                              title="Rollback Release"
+                              style={{ background: "transparent", border: "1px solid rgba(239,68,68,0.25)", color: "#EF4444", borderRadius: "8px", padding: "6px", display: "flex", cursor: "pointer" }}
+                            >
+                              <RefreshCw style={{ height: "13px", width: "13px" }} />
+                            </button>
+                          )}
+
+                          {/* Delete Space Reclaiming Button */}
+                          <div style={{ position: "relative", display: "inline-block" }}>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteOtaId(release.$id)}
+                              title="Delete & Reclaim Storage Space"
+                              style={{
+                                background: "transparent",
+                                border: "1px solid rgba(255,255,255,0.1)",
+                                color: "rgba(255, 255, 255, 0.4)",
+                                borderRadius: "8px",
+                                padding: "6px",
+                                display: "flex",
+                                cursor: "pointer",
+                                transition: "all 0.15s ease"
+                              }}
+                              onMouseEnter={(e) => {
+                                e.currentTarget.style.color = "#ef4444";
+                                e.currentTarget.style.border = "1px solid rgba(239,68,68,0.3)";
+                                e.currentTarget.style.background = "rgba(239,68,68,0.05)";
+                              }}
+                              onMouseLeave={(e) => {
+                                e.currentTarget.style.color = "rgba(255, 255, 255, 0.4)";
+                                e.currentTarget.style.border = "1px solid rgba(255,255,255,0.1)";
+                                e.currentTarget.style.background = "transparent";
+                              }}
+                            >
+                              <Trash2 style={{ height: "13px", width: "13px" }} />
+                            </button>
+
+                            <AnimatePresence>
+                              {confirmDeleteOtaId === release.$id && (
+                                <motion.div
+                                  initial={{ opacity: 0, scale: 0.92, y: -6 }}
+                                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                                  exit={{ opacity: 0, scale: 0.92, y: -6 }}
+                                  transition={{ duration: 0.12 }}
+                                  style={{
+                                    position: "absolute",
+                                    bottom: "calc(100% + 8px)",
+                                    right: 0,
+                                    zIndex: 100,
+                                    background: "#151518",
+                                    border: "1px solid rgba(239,68,68,0.25)",
+                                    borderRadius: "8px",
+                                    padding: "12px",
+                                    width: "210px",
+                                    boxShadow: "0 8px 30px rgba(0,0,0,0.6)",
+                                    textAlign: "left"
+                                  }}
+                                >
+                                  <p style={{ margin: "0 0 10px", fontSize: "11px", color: "rgba(255,255,255,0.7)", lineHeight: "1.4", fontFamily: "'Inter', sans-serif" }}>
+                                    Delete and permanently remove ZIP bundle from storage?
+                                  </p>
+                                  <div style={{ display: "flex", gap: "6px" }}>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); setConfirmDeleteOtaId(null); }}
+                                      style={{
+                                        flex: 1,
+                                        padding: "5px 0",
+                                        borderRadius: "6px",
+                                        background: "transparent",
+                                        border: "1px solid rgba(255,255,255,0.1)",
+                                        color: "rgba(255,255,255,0.6)",
+                                        fontSize: "11px",
+                                        fontWeight: 500,
+                                        cursor: "pointer"
+                                      }}
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setConfirmDeleteOtaId(null);
+                                        handleDeleteOta(release.$id, release.fileId);
+                                      }}
+                                      style={{
+                                        flex: 1,
+                                        padding: "5px 0",
+                                        borderRadius: "6px",
+                                        background: "rgba(239,68,68,0.12)",
+                                        border: "1px solid rgba(239,68,68,0.3)",
+                                        color: "#f47373",
+                                        fontSize: "11px",
+                                        fontWeight: 600,
+                                        cursor: "pointer"
+                                      }}
+                                    >
+                                      Clean
+                                    </button>
+                                  </div>
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
-      {/* ── Modal ── */}
-      {showModal && createPortal(
+      {/* ── Site / App Changelog CRUD Modal ── */}
+      {showLogModal && createPortal(
         <AnimatePresence>
           <motion.div
             key="overlay"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 9998,
-              background: "rgba(0,0,0,0.8)",
-              backdropFilter: "blur(4px)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: "16px"
-            }}
-            onClick={() => setShowModal(false)}
+            style={{ position: "fixed", inset: 0, zIndex: 9998, background: "rgba(0,0,0,0.8)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}
+            onClick={() => setShowLogModal(false)}
           >
             <motion.form
               key="modal"
-              initial={{ opacity: 0, scale: 0.96, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96 }}
+              initial={{ opacity: 0, scale: 0.96, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }}
               transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
-              onSubmit={handleSave}
+              onSubmit={handleSaveLog}
               onClick={e => e.stopPropagation()}
               style={{
                 background: "#111113",
                 border: "1px solid rgba(255, 255, 255, 0.07)",
-                borderLeft: "3px solid #E8B84B",
+                borderLeft: activeTab === "site" ? "3px solid #E8B84B" : "3px solid #EC4899",
                 borderRadius: "16px",
                 width: "100%",
                 maxWidth: "640px",
@@ -786,98 +1313,68 @@ export function AdminUpdates() {
               }}
             >
               {/* Modal header */}
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 24px", borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyBetween: "space-between", padding: "16px 24px", borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  <div style={{ width: "28px", height: "28px", borderRadius: "8px", background: "rgba(232,184,75,0.1)", display: "flex", alignItems: "center", justifyCenter: "center" }}>
-                    <Megaphone style={{ height: "14px", width: "14px", color: "#E8B84B" }} />
+                  <div style={{ width: "28px", height: "28px", borderRadius: "8px", background: activeTab === "site" ? "rgba(232,184,75,0.1)" : "rgba(236,72,153,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <Megaphone style={{ height: "14px", width: "14px", color: activeTab === "site" ? "#E8B84B" : "#EC4899" }} />
                   </div>
                   <div>
-                    <p style={{ margin: 0, fontWeight: 600, fontSize: "14px", color: "#fff" }}>{editingLog ? "Edit Entry" : "New Entry"}</p>
-                    <p style={{ margin: 0, fontSize: "10px", color: "rgba(255,255,255,0.35)", textTransform: "uppercase", letterSpacing: "0.05em", fontFamily: "'DM Mono', monospace" }}>Changelog</p>
+                    <p style={{ margin: 0, fontWeight: 700, fontSize: "14px", color: "#fff" }}>
+                      {editingLog ? `Edit ${activeTab === 'site' ? 'Website' : 'App'} Entry` : `New ${activeTab === 'site' ? 'Website' : 'App'} Entry`}
+                    </p>
+                    <p style={{ margin: 0, fontSize: "10px", color: "rgba(255,255,255,0.35)", textTransform: "uppercase", letterSpacing: "0.05em", fontFamily: "'DM Mono', monospace" }}>Changelog System</p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
-                  style={{
-                    width: "28px",
-                    height: "28px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: "8px",
-                    border: "1px solid rgba(255,255,255,0.1)",
-                    background: "transparent",
-                    color: "rgba(255,255,255,0.45)",
-                    cursor: "pointer",
-                    transition: "all 0.15s"
-                  }}
-                  onMouseEnter={(e) => e.currentTarget.style.color = "#fff"}
-                  onMouseLeave={(e) => e.currentTarget.style.color = "rgba(255,255,255,0.45)"}
+                  onClick={() => setShowLogModal(false)}
+                  style={{ width: "28px", height: "28px", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.1)", background: "transparent", color: "rgba(255,255,255,0.45)", cursor: "pointer" }}
                 >
                   <X style={{ height: "16px", width: "16px" }} />
                 </button>
               </div>
 
               {/* Scrollable body */}
-              <div style={{ flex: 1, overflowY: "auto", padding: "20px 24px", display: "flex", flexDirection: "column", gap: "20px" }}>
-
+              <div style={{ flex: 1, overflowY: "auto", padding: "20px 24px", display: "flex", flexDirection: "column", gap: "16px" }}>
+                
                 {/* Title + version */}
                 <div style={{ display: "grid", gap: "16px", gridTemplateColumns: "2fr 1fr" }}>
                   <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                    <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "11px", fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.1em", color: "rgba(255, 255, 255, 0.35)" }}>Title *</label>
+                    <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Title *</label>
                     <input
                       value={formTitle}
                       onChange={e => setFormTitle(e.target.value)}
-                      placeholder="e.g. Added real-time lyrics translation"
+                      placeholder="e.g. Redesigned landing page graphics"
                       required
-                      onFocus={() => setFocusedField("title")}
-                      onBlur={() => setFocusedField(null)}
-                      style={{
-                        height: "36px",
-                        width: "100%",
-                        boxSizing: "border-box",
-                        background: "rgba(255, 255, 255, 0.05)",
-                        border: focusedField === "title" ? "1px solid #E8B84B" : "1px solid rgba(255, 255, 255, 0.1)",
-                        borderRadius: "8px",
-                        padding: "8px 12px",
-                        color: "#fff",
-                        fontSize: "14px",
-                        outline: "none",
-                        transition: "border-color 0.15s ease",
-                        fontFamily: "'Inter', sans-serif"
-                      }}
+                      style={{ height: "36px", width: "100%", boxSizing: "border-box", background: "rgba(255, 255, 255, 0.04)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: "8px", padding: "8px 12px", color: "#fff", fontSize: "13px", outline: "none" }}
                     />
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                    <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "11px", fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.1em", color: "rgba(255, 255, 255, 0.35)" }}>Version</label>
+                    <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Version</label>
                     <input
                       value={formVersion}
                       onChange={e => setFormVersion(e.target.value)}
-                      placeholder="1.2.0"
-                      onFocus={() => setFocusedField("version")}
-                      onBlur={() => setFocusedField(null)}
-                      style={{
-                        height: "36px",
-                        width: "100%",
-                        boxSizing: "border-box",
-                        background: "rgba(255, 255, 255, 0.05)",
-                        border: focusedField === "version" ? "1px solid #E8B84B" : "1px solid rgba(255, 255, 255, 0.1)",
-                        borderRadius: "8px",
-                        padding: "8px 12px",
-                        color: "#fff",
-                        fontSize: "14px",
-                        fontFamily: "'DM Mono', monospace",
-                        outline: "none",
-                        transition: "border-color 0.15s ease"
-                      }}
+                      placeholder="v1.3.0"
+                      style={{ height: "36px", width: "100%", boxSizing: "border-box", background: "rgba(255, 255, 255, 0.04)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: "8px", padding: "8px 12px", color: "#fff", fontSize: "13px", fontFamily: "'DM Mono', monospace", outline: "none" }}
                     />
                   </div>
                 </div>
 
-                {/* Tags */}
+                {/* Short summary */}
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Short Summary *</label>
+                  <input
+                    value={formShortSummary}
+                    onChange={e => setFormShortSummary(e.target.value)}
+                    placeholder="Provide a quick one-sentence highlight for client dashboards"
+                    required
+                    style={{ height: "36px", width: "100%", boxSizing: "border-box", background: "rgba(255, 255, 255, 0.04)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: "8px", padding: "8px 12px", color: "#fff", fontSize: "13px", outline: "none" }}
+                  />
+                </div>
+
+                {/* Category Tags */}
                 <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                  <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "11px", fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.1em", color: "rgba(255, 255, 255, 0.35)" }}>Category Tags</label>
+                  <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Category Tags</label>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
                     {Object.entries(TAG_META).map(([key, { label, color, bg, border }]) => {
                       const on = formTags.includes(key);
@@ -890,18 +1387,18 @@ export function AdminUpdates() {
                             display: "flex",
                             alignItems: "center",
                             gap: "6px",
-                            padding: "6px 12px",
-                            borderRadius: "12px",
-                            fontSize: "12px",
+                            padding: "5px 12px",
+                            borderRadius: "10px",
+                            fontSize: "11px",
                             fontWeight: 600,
                             cursor: "pointer",
                             transition: "all 0.15s ease",
                             border: on ? `1px solid ${border}` : "1px solid rgba(255,255,255,0.06)",
                             background: on ? bg : "rgba(255,255,255,0.02)",
-                            color: on ? color : "rgba(255,255,255,0.5)"
+                            color: on ? color : "rgba(255,255,255,0.4)"
                           }}
                         >
-                          {on && <Check style={{ height: "12px", width: "12px" }} />}
+                          {on && <Check style={{ height: "10px", width: "10px" }} />}
                           {label}
                         </button>
                       );
@@ -909,22 +1406,22 @@ export function AdminUpdates() {
                   </div>
                 </div>
 
-                {/* Editor */}
+                {/* TipTap Rich Editor */}
                 <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "11px", fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.1em", color: "rgba(255, 255, 255, 0.35)" }}>Content *</label>
+                  <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Changelog Details *</label>
                   <div style={{ borderRadius: "12px", border: "1px solid rgba(255,255,255,0.1)", overflow: "hidden", background: "rgba(255,255,255,0.01)" }}>
                     <EditorMenuBar editor={editor} />
                     <EditorContent editor={editor} />
                   </div>
                 </div>
 
-                {/* Toggles */}
+                {/* Pinned / Published controls */}
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "24px", padding: "16px", borderRadius: "12px", background: "rgba(255,255,255,0.01)", border: "1px solid rgba(255,255,255,0.05)" }}>
                   <Toggle
                     checked={formPublished}
                     onChange={setFormPublished}
                     label="Publish live"
-                    sub="Instantly visible to the public"
+                    sub={`Instantly visible on the ${activeTab === 'site' ? 'website changelog feed' : 'Android app'}`}
                   />
                   <Toggle
                     checked={formPinned}
@@ -939,28 +1436,360 @@ export function AdminUpdates() {
               <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "10px", padding: "16px 24px", borderTop: "1px solid rgba(255,255,255,0.07)", shrink: 0 }}>
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
+                  onClick={() => setShowLogModal(false)}
                   disabled={saving}
-                  style={{
-                    padding: "8px 16px",
-                    borderRadius: "10px",
-                    border: "1px solid rgba(255,255,255,0.12)",
-                    background: "transparent",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    color: "rgba(255,255,255,0.7)",
-                    cursor: "pointer",
-                    transition: "all 0.15s ease",
-                    opacity: saving ? 0.5 : 1
-                  }}
-                  onMouseEnter={(e) => { if (!saving) { e.currentTarget.style.color = "#fff"; e.currentTarget.style.background = "rgba(255,255,255,0.02)"; } }}
-                  onMouseLeave={(e) => { if (!saving) { e.currentTarget.style.color = "rgba(255,255,255,0.7)"; e.currentTarget.style.background = "transparent"; } }}
+                  style={{ padding: "8px 16px", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.12)", background: "transparent", fontSize: "13px", fontWeight: 600, color: "rgba(255,255,255,0.7)", cursor: "pointer" }}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "6px",
+                    padding: "8px 20px",
+                    borderRadius: "10px",
+                    background: activeTab === "site" ? "#E8B84B" : "#EC4899",
+                    color: "#111113",
+                    border: "none",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    transition: "all 0.15s ease",
+                    opacity: saving ? 0.6 : 1
+                  }}
+                >
+                  {saving ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : "Save Entry"}
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
+        </AnimatePresence>,
+        document.body
+      )}
+
+      {/* ── OTA Release Creation Modal ── */}
+      {showOtaModal && createPortal(
+        <AnimatePresence>
+          <motion.div
+            key="ota-overlay"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            style={{ position: "fixed", inset: 0, zIndex: 9998, background: "rgba(0,0,0,0.8)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}
+            onClick={() => setShowOtaModal(false)}
+          >
+            <motion.form
+              key="ota-modal"
+              initial={{ opacity: 0, scale: 0.96, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
+              onSubmit={handleCreateOta}
+              onClick={e => e.stopPropagation()}
+              style={{
+                background: "#111113",
+                border: "1px solid rgba(255, 255, 255, 0.07)",
+                borderLeft: "3px solid #E8B84B",
+                borderRadius: "16px",
+                width: "100%",
+                maxWidth: "680px",
+                display: "flex",
+                flexDirection: "column",
+                boxShadow: "0 20px 50px rgba(0,0,0,0.7)",
+                maxHeight: "94vh"
+              }}
+            >
+              {/* Modal header */}
+              <div style={{ display: "flex", alignItems: "center", justifyBetween: "space-between", padding: "16px 24px", borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <div style={{ width: "28px", height: "28px", borderRadius: "8px", background: "rgba(232,184,75,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <CloudLightning style={{ height: "14px", width: "14px", color: "#E8B84B" }} />
+                  </div>
+                  <div>
+                    <p style={{ margin: 0, fontWeight: 700, fontSize: "14px", color: "#fff" }}>Deploy New OTA Hotfix</p>
+                    <p style={{ margin: 0, fontSize: "10px", color: "rgba(255,255,255,0.35)", textTransform: "uppercase", letterSpacing: "0.05em", fontFamily: "'DM Mono', monospace" }}>Capawesome Updater Console</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOtaModal(false)}
+                  style={{ width: "28px", height: "28px", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.1)", background: "transparent", color: "rgba(255,255,255,0.45)", cursor: "pointer" }}
+                >
+                  <X style={{ height: "16px", width: "16px" }} />
+                </button>
+              </div>
+
+               {/* Scrollable body */}
+              <div style={{ flex: 1, overflowY: "auto", padding: "20px 24px", display: "flex", flexDirection: "column", gap: "16px" }}>
+                
+                {/* Upload Mode Selector */}
+                <div style={{ display: "flex", gap: "8px", borderBottom: "1px solid rgba(255,255,255,0.06)", paddingBottom: "8px" }}>
+                  <button
+                    type="button"
+                    onClick={() => { setOtaUploadMode("folder"); setOtaFile(null); setOtaChecksum(""); }}
+                    style={{
+                      flex: 1,
+                      padding: "8px 0",
+                      borderRadius: "8px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      border: "none",
+                      cursor: "pointer",
+                      transition: "all 0.15s",
+                      background: otaUploadMode === "folder" ? "rgba(232,184,75,0.12)" : "transparent",
+                      color: otaUploadMode === "folder" ? "#E8B84B" : "rgba(255,255,255,0.4)"
+                    }}
+                  >
+                    Select Build Folder (Auto-Zip)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setOtaUploadMode("zip"); setOtaFile(null); setOtaChecksum(""); }}
+                    style={{
+                      flex: 1,
+                      padding: "8px 0",
+                      borderRadius: "8px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      border: "none",
+                      cursor: "pointer",
+                      transition: "all 0.15s",
+                      background: otaUploadMode === "zip" ? "rgba(232,184,75,0.12)" : "transparent",
+                      color: otaUploadMode === "zip" ? "#E8B84B" : "rgba(255,255,255,0.4)"
+                    }}
+                  >
+                    Upload ZIP Archive (Manual)
+                  </button>
+                </div>
+
+                {/* File Upload Area */}
+                {otaUploadMode === "folder" ? (
+                  <div style={{ padding: "18px", borderRadius: "12px", border: "1px dashed rgba(232, 184, 75, 0.25)", background: "rgba(232, 184, 75, 0.01)", display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", textAlign: "center" }}>
+                    <CloudLightning style={{ height: "24px", width: "24px", color: otaFile ? "#E8B84B" : "rgba(255,255,255,0.3)", animation: zippingProgress ? "spin 1.5s linear infinite" : "none" }} />
+                    <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                      <span style={{ fontSize: "12px", fontWeight: 600, color: "#fff" }}>
+                        {zippingProgress ? "Zipping folder contents..." : otaFile ? `Folder loaded: ${otaFile.name}` : "Select build folder"}
+                      </span>
+                      <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)" }}>
+                        Select the VITE compiled "dist" folder. We will automatically zip it and calculate the checksum!
+                      </span>
+                    </div>
+                    <input
+                      type="file"
+                      webkitdirectory="true"
+                      directory="true"
+                      multiple
+                      onChange={handleFolderSelect}
+                      style={{ display: "none" }}
+                      id="ota-folder-uploader"
+                      disabled={zippingProgress}
+                    />
+                    <button
+                      type="button"
+                      disabled={zippingProgress}
+                      onClick={() => document.getElementById("ota-folder-uploader")?.click()}
+                      style={{
+                        marginTop: "4px",
+                        padding: "6px 14px",
+                        borderRadius: "8px",
+                        background: "rgba(232, 184, 75, 0.1)",
+                        border: "1px solid rgba(232, 184, 75, 0.2)",
+                        color: "#E8B84B",
+                        fontSize: "11px",
+                        fontWeight: 600,
+                        cursor: zippingProgress ? "not-allowed" : "pointer"
+                      }}
+                    >
+                      {zippingProgress ? "Zipping..." : otaFile ? "Change Folder" : "Select 'dist' Folder"}
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ padding: "18px", borderRadius: "12px", border: "1px dashed rgba(255,255,255,0.15)", background: "rgba(255,255,255,0.01)", display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", textAlign: "center" }}>
+                    <CloudLightning style={{ height: "24px", width: "24px", color: otaFile ? "#E8B84B" : "rgba(255,255,255,0.3)" }} />
+                    <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                      <span style={{ fontSize: "12px", fontWeight: 600, color: "#fff" }}>
+                        {otaFile ? otaFile.name : "Select Web Bundle ZIP archive"}
+                      </span>
+                      <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)" }}>
+                        Zip package containing VITE built dist/ files (max size 20MB)
+                      </span>
+                    </div>
+                    <input
+                      type="file"
+                      accept=".zip"
+                      onChange={(e) => setOtaFile(e.target.files?.[0] || null)}
+                      style={{ display: "none" }}
+                      id="ota-zip-uploader"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => document.getElementById("ota-zip-uploader")?.click()}
+                      style={{
+                        marginTop: "4px",
+                        padding: "6px 14px",
+                        borderRadius: "8px",
+                        background: "rgba(255,255,255,0.06)",
+                        border: "1px solid rgba(255,255,255,0.1)",
+                        color: "#fff",
+                        fontSize: "11px",
+                        fontWeight: 600,
+                        cursor: "pointer"
+                      }}
+                    >
+                      {otaFile ? "Change ZIP File" : "Choose ZIP Bundle"}
+                    </button>
+                  </div>
+                )}
+
+                {/* Staged Rollout Group, Target Group */}
+                <div style={{ display: "grid", gap: "16px", gridTemplateColumns: "1fr 1fr" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>OTA Version Tag *</label>
+                    <input
+                      value={otaVersion}
+                      onChange={e => setOtaVersion(e.target.value)}
+                      placeholder="e.g. 1.3.1-ota"
+                      required
+                      style={{ height: "36px", width: "100%", boxSizing: "border-box", background: "rgba(255, 255, 255, 0.04)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: "8px", padding: "8px 12px", color: "#fff", fontSize: "13px", fontFamily: "'DM Mono', monospace", outline: "none" }}
+                    />
+                  </div>
+                  
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>SHA-256 Checksum *</label>
+                    <input
+                      value={otaChecksum}
+                      onChange={e => setOtaChecksum(e.target.value)}
+                      placeholder="Integrity verification SHA hash..."
+                      required
+                      style={{ height: "36px", width: "100%", boxSizing: "border-box", background: "rgba(255, 255, 255, 0.04)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: "8px", padding: "8px 12px", color: "#fff", fontSize: "13px", fontFamily: "'DM Mono', monospace", outline: "none" }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gap: "16px", gridTemplateColumns: "1fr 1fr" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Staged Rollout Percent</label>
+                    <select
+                      value={otaRollout}
+                      onChange={e => setOtaRollout(e.target.value)}
+                      style={{ height: "36px", width: "100%", boxSizing: "border-box", background: "rgba(255, 255, 255, 0.04)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: "8px", padding: "8px 12px", color: "#fff", fontSize: "13px", cursor: "pointer", outline: "none" }}
+                    >
+                      {[10, 25, 50, 75, 90, 100].map(pct => (
+                        <option key={pct} value={pct} style={{ background: "#111113", color: "#fff" }}>{pct}% users rollout</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Target Channel Group</label>
+                    <select
+                      value={otaTargetGroup}
+                      onChange={e => setOtaTargetGroup(e.target.value)}
+                      style={{ height: "36px", width: "100%", boxSizing: "border-box", background: "rgba(255, 255, 255, 0.04)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: "8px", padding: "8px 12px", color: "#fff", fontSize: "13px", cursor: "pointer", outline: "none" }}
+                    >
+                      <option value="production" style={{ background: "#111113", color: "#fff" }}>Production Channel</option>
+                      <option value="beta" style={{ background: "#111113", color: "#fff" }}>Beta Testers Group</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Staged Native Version Floor and Ceiling limits */}
+                <div style={{ display: "grid", gap: "16px", gridTemplateColumns: "1fr 1fr" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Min Supported Native APK</label>
+                    <input
+                      value={otaMinVersion}
+                      onChange={e => setOtaMinVersion(e.target.value)}
+                      placeholder="e.g. 1.0.0"
+                      style={{ height: "36px", width: "100%", boxSizing: "border-box", background: "rgba(255, 255, 255, 0.04)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: "8px", padding: "8px 12px", color: "#fff", fontSize: "13px", fontFamily: "'DM Mono', monospace", outline: "none" }}
+                    />
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Max Supported Native APK</label>
+                    <input
+                      value={otaMaxVersion}
+                      onChange={e => setOtaMaxVersion(e.target.value)}
+                      placeholder="e.g. 9.9.9"
+                      style={{ height: "36px", width: "100%", boxSizing: "border-box", background: "rgba(255, 255, 255, 0.04)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: "8px", padding: "8px 12px", color: "#fff", fontSize: "13px", fontFamily: "'DM Mono', monospace", outline: "none" }}
+                    />
+                  </div>
+                </div>
+
+                {/* Title + Short Alert message */}
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Update Header Title *</label>
+                  <input
+                    value={otaTitle}
+                    onChange={e => setOtaTitle(e.target.value)}
+                    placeholder="e.g. Bug Fixes & Layout Overhaul"
+                    required
+                    style={{ height: "36px", width: "100%", boxSizing: "border-box", background: "rgba(255, 255, 255, 0.04)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: "8px", padding: "8px 12px", color: "#fff", fontSize: "13px", outline: "none" }}
+                  />
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Alert Notification Message *</label>
+                  <input
+                    value={otaShortMessage}
+                    onChange={e => setOtaShortMessage(e.target.value)}
+                    placeholder="A quick prompt message shown to the user on startup"
+                    required
+                    style={{ height: "36px", width: "100%", boxSizing: "border-box", background: "rgba(255, 255, 255, 0.04)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: "8px", padding: "8px 12px", color: "#fff", fontSize: "13px", outline: "none" }}
+                  />
+                </div>
+
+                {/* TipTap Rich editor for release notes */}
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255, 255, 255, 0.4)" }}>Detailed Release Notes (Changelog) *</label>
+                  <div style={{ borderRadius: "12px", border: "1px solid rgba(255,255,255,0.1)", overflow: "hidden", background: "rgba(255,255,255,0.01)" }}>
+                    <EditorMenuBar editor={otaEditor} />
+                    <EditorContent editor={otaEditor} />
+                  </div>
+                </div>
+
+                {/* Mandatory Checkbox & Cross Post Checkbox */}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "24px", padding: "16px", borderRadius: "12px", background: "rgba(255,255,255,0.01)", border: "1px solid rgba(255,255,255,0.05)" }}>
+                  <Toggle
+                    checked={otaMandatory}
+                    onChange={setOtaMandatory}
+                    label="Mandatory Hotfix"
+                    sub="Forces restart instantly without allowing 'Later' bypass"
+                  />
+                  <Toggle
+                    checked={crossPostToChangelog}
+                    onChange={setCrossPostToChangelog}
+                    label="Auto-post App Changelog"
+                    sub="Synchronizes details immediately to App Update Logs"
+                  />
+                </div>
+
+                {/* Progress bar inside form */}
+                {uploadProgress !== null && (
+                  <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <div style={{ display: "flex", justifyBetween: "space-between", fontSize: "11px", color: "rgba(255,255,255,0.45)", fontFamily: "'DM Mono', monospace" }}>
+                      <span>Uploading zip bundle...</span>
+                      <span>{uploadProgress}%</span>
+                    </div>
+                    <div style={{ width: "100%", height: "4px", background: "rgba(255,255,255,0.08)", borderRadius: "100px", overflow: "hidden" }}>
+                      <div style={{ width: `${uploadProgress}%`, height: "100%", background: "#E8B84B", borderRadius: "100px", transition: "width 0.1s linear" }} />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "10px", padding: "16px 24px", borderTop: "1px solid rgba(255,255,255,0.07)", shrink: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowOtaModal(false)}
+                  disabled={deployingOta}
+                  style={{ padding: "8px 16px", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.12)", background: "transparent", fontSize: "13px", fontWeight: 600, color: "rgba(255,255,255,0.7)", cursor: "pointer" }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={deployingOta}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -975,13 +1804,10 @@ export function AdminUpdates() {
                     fontWeight: 600,
                     cursor: "pointer",
                     transition: "all 0.15s ease",
-                    opacity: saving ? 0.6 : 1,
-                    minWidth: "110px"
+                    opacity: deployingOta ? 0.6 : 1
                   }}
-                  onMouseEnter={(e) => { if (!saving) e.currentTarget.style.background = "#f5cd68"; }}
-                  onMouseLeave={(e) => { if (!saving) e.currentTarget.style.background = "#E8B84B"; }}
                 >
-                  {saving ? <><Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> Saving…</> : "Save Entry"}
+                  {deployingOta ? <><Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> Deploying…</> : "Deploy Release"}
                 </button>
               </div>
             </motion.form>
@@ -989,6 +1815,19 @@ export function AdminUpdates() {
         </AnimatePresence>,
         document.body
       )}
+
+      {/* Global Backdrop Blur overlay for CRUD and rollout actions */}
+      <AnimatePresence>
+        {saving || deployingOta ? (
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(2px)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px" }}
+          >
+            <Loader2 style={{ height: "28px", width: "28px", color: "#E8B84B", animation: "spin 1s linear infinite" }} />
+            <span style={{ fontSize: "12px", fontWeight: 600, color: "#fff", fontFamily: "'DM Mono', monospace" }}>Syncing Appwrite Services…</span>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

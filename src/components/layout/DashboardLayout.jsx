@@ -229,7 +229,7 @@ export function DashboardSidebar({ onSearchOpen, onAuthRequired }) {
       { name: "Verified Milestones", path: "/archive", icon: Sparkles },
       { name: "Artwork Gallery", path: "/gallery", icon: Image },
       { name: "Artist Hub", path: "/hub", icon: Link2 },
-      { name: "Update Logs", path: "/updates", icon: Megaphone },
+      { name: "Updates", path: "/updates", icon: Megaphone },
     ],
   }), []);
 

@@ -8,8 +8,9 @@ export const updateLogsService = {
   /**
    * Fetches all update logs.
    * @param {boolean} onlyPublished - If true, retrieves only published updates.
+   * @param {string} type - 'site' or 'app' to filter logs.
    */
-  async list(onlyPublished = false) {
+  async list(onlyPublished = false, type = null) {
     const queries = [
       Query.limit(100)
     ];
@@ -18,13 +19,30 @@ export const updateLogsService = {
       queries.push(Query.equal("isPublished", true));
     }
 
-    const response = await databases.listDocuments(
-      DATABASE_ID,
-      COLLECTION_ID,
-      queries
-    );
-
-    return response.documents;
+    try {
+      const typeQueries = [...queries];
+      if (type) {
+        typeQueries.push(Query.equal("type", type));
+      }
+      const response = await databases.listDocuments(
+        DATABASE_ID,
+        COLLECTION_ID,
+        typeQueries
+      );
+      return response.documents;
+    } catch (err) {
+      console.warn("updateLogsService.list: failed database type query, falling back to client-side filtering", err);
+      // Fallback: fetch all and filter manually
+      const response = await databases.listDocuments(
+        DATABASE_ID,
+        COLLECTION_ID,
+        queries
+      );
+      if (type) {
+        return response.documents.filter(doc => doc.type === type || (!doc.type && type === "site"));
+      }
+      return response.documents;
+    }
   },
 
   /**
@@ -37,7 +55,7 @@ export const updateLogsService = {
 
   /**
    * Creates a new update log.
-   * @param {object} data - Update log fields (title, body, version, tags, isPublished, pinned, etc.)
+   * @param {object} data - Update log fields (title, body, version, tags, isPublished, pinned, type, etc.)
    */
   async create(data) {
     const defaultData = {
@@ -47,16 +65,34 @@ export const updateLogsService = {
       tags: data.tags || [],
       isPublished: data.isPublished ?? false,
       pinned: data.pinned ?? false,
+      type: data.type || "site",
+      shortSummary: data.shortSummary || "",
       created_at: new Date().toISOString(),
       publishedAt: data.isPublished ? new Date().toISOString() : null,
     };
 
-    return await databases.createDocument(
-      DATABASE_ID,
-      COLLECTION_ID,
-      ID.unique(),
-      defaultData
-    );
+    try {
+      return await databases.createDocument(
+        DATABASE_ID,
+        COLLECTION_ID,
+        ID.unique(),
+        defaultData
+      );
+    } catch (err) {
+      if (err.message?.includes("Unknown attribute") || err.message?.includes("structure")) {
+        console.warn("updateLogsService.create: type or shortSummary not found, falling back to legacy schema creation", err);
+        const legacyData = { ...defaultData };
+        delete legacyData.type;
+        delete legacyData.shortSummary;
+        return await databases.createDocument(
+          DATABASE_ID,
+          COLLECTION_ID,
+          ID.unique(),
+          legacyData
+        );
+      }
+      throw err;
+    }
   },
 
   /**
@@ -74,12 +110,28 @@ export const updateLogsService = {
       updatedData.publishedAt = null;
     }
 
-    return await databases.updateDocument(
-      DATABASE_ID,
-      COLLECTION_ID,
-      id,
-      updatedData
-    );
+    try {
+      return await databases.updateDocument(
+        DATABASE_ID,
+        COLLECTION_ID,
+        id,
+        updatedData
+      );
+    } catch (err) {
+      if (err.message?.includes("Unknown attribute") || err.message?.includes("structure")) {
+        console.warn("updateLogsService.update: type or shortSummary not found, falling back to legacy schema update", err);
+        const legacyData = { ...updatedData };
+        delete legacyData.type;
+        delete legacyData.shortSummary;
+        return await databases.updateDocument(
+          DATABASE_ID,
+          COLLECTION_ID,
+          id,
+          legacyData
+        );
+      }
+      throw err;
+    }
   },
 
   /**

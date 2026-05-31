@@ -123,7 +123,7 @@ function AdminSidebarContent() {
     { name: "Fan Wall", path: "/admin/wall", icon: MessageSquare },
     { name: "Leaderboard", path: "/admin/leaderboard", icon: Trophy },
     { name: "Concert Badges", path: "/admin/concerts", icon: Award },
-    { name: "Update Logs", path: "/admin/updates", icon: Megaphone },
+    { name: "Updates", path: "/admin/updates", icon: Megaphone },
     { name: "Links", path: "/admin/links", icon: Link2 },
     { name: "Home Builder", path: "/admin/builder", icon: Shield },
     { name: "Footer Config", path: "/admin/footer", icon: Settings },

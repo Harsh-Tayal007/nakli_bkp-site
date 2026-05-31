@@ -8,9 +8,25 @@ import { OfflineScreen, useOnlineStatus } from "@/components/OfflineScreen";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { SplashScreen } from "@capacitor/splash-screen";
 
+// OTA Update Imports
+import { useOtaUpdater } from "@/hooks/updates/useOtaUpdater";
+import { UpdateAlertModal } from "@/components/updates/UpdateAlertModal";
+import { WhatsNewModal } from "@/components/updates/WhatsNewModal";
+
 function App() {
   const isOnline = useOnlineStatus();
   const [retrying, setRetrying] = useState(false);
+
+  // Invoke global OTA check and management hook
+  const {
+    updateAvailable,
+    whatsNewRelease,
+    isAlertOpen,
+    isWhatsNewOpen,
+    applyUpdate,
+    postponeUpdate,
+    dismissWhatsNew,
+  } = useOtaUpdater();
 
   // Fade out the app startup loader once mounted
   useEffect(() => {
@@ -68,6 +84,25 @@ function App() {
           <ErrorBoundary>
             <AppRoutes />
           </ErrorBoundary>
+
+          {/* Over-The-Air Update Alerts */}
+          <UpdateAlertModal
+            isOpen={isAlertOpen}
+            version={updateAvailable?.version}
+            title={updateAvailable?.title}
+            message={updateAvailable?.shortMessage}
+            mandatory={updateAvailable?.mandatory}
+            onUpdate={applyUpdate}
+            onCancel={postponeUpdate}
+          />
+
+          <WhatsNewModal
+            isOpen={isWhatsNewOpen}
+            version={whatsNewRelease?.version}
+            title={whatsNewRelease?.title}
+            changelogHtml={whatsNewRelease?.changelog}
+            onDismiss={dismissWhatsNew}
+          />
 
           {/* Offline overlay — sits above everything including modals */}
           <AnimatePresence>
