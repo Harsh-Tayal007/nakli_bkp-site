@@ -23,11 +23,12 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Heart, Upload, X, Search, Palette, Loader2,
+  Upload, X, Search, Palette, Loader2,
   ZoomIn, ChevronLeft, ChevronRight, Tag, ImageIcon,
   FolderOpen, User, LayoutGrid, Sparkles, AlertCircle, Edit,
   Download, Share2, ArrowLeft, CheckCircle,
 } from "lucide-react";
+import { HeartFavorite } from "@/components/ui/heart-favorite-shadcnui";
 
 const FONTS = `@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,300&display=swap');`;
 
@@ -421,14 +422,16 @@ function Lightbox({ items, openId, onClose, onEditClick, currentUserId, isAdmin,
 
           {/* Action row */}
           <div className="flex items-center justify-center gap-2 pt-2">
-            <button
+            <HeartFavorite
+              isLiked={isLiked}
               onClick={() => onLike(art)}
               disabled={isLiking}
-              className={`lightbox-btn ${isLiked ? "liked" : ""}`}
-            >
-              <Heart className={`h-3.5 w-3.5 ${isLiked ? "fill-red-400" : ""}`} />
-              {art.like_count ?? 0}
-            </button>
+              likeCount={art.like_count ?? 0}
+              size="small"
+              className=""
+              buttonClassName={`lightbox-btn ${isLiked ? "liked" : ""}`}
+              iconClassName={`h-3.5 w-3.5 transition-colors ${isLiked ? "fill-red-400 text-red-400" : "text-white/70"}`}
+            />
             <button className="lightbox-btn" onClick={() => downloadImage(art.image_url, art.title, showSuccess)}>
               <Download className="h-3.5 w-3.5" /> Save
             </button>
@@ -814,17 +817,13 @@ function ArtworkCard({ art, onOpen, onEditClick, likedIds, onLike, isLiking, cur
             )}
           </div>
           {/* Like button */}
-          <button
+          <HeartFavorite
+            isLiked={isLiked}
             onClick={e => { e.stopPropagation(); onLike(art); }}
             disabled={isLiking}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border shrink-0 transition-all font-display font-700 ${isLiked
-                ? "bg-red-500/12 border-red-500/30 text-red-400"
-                : "bg-zinc-800/60 border-zinc-700/60 text-zinc-500 hover:border-red-500/30 hover:text-red-400"
-              } ${isLiking ? "opacity-50 cursor-not-allowed" : ""}`}
-          >
-            <Heart className={`h-3 w-3 ${isLiked ? "fill-red-400" : ""}`} />
-            {art.like_count ?? 0}
-          </button>
+            likeCount={art.like_count ?? 0}
+            size="small"
+          />
         </div>
 
         {/* Tags */}

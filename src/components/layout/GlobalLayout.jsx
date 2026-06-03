@@ -1,6 +1,15 @@
-import { useState, useEffect } from "react";
+// src/components/layout/GlobalLayout.jsx
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Link, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { CinematicFooter } from "../ui/motion-footer";
+import { ScrollerContext } from "@/context/ScrollerContext";
+
+if (typeof window !== "undefined") {
+  gsap.registerPlugin(ScrollTrigger);
+}
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
 import { Globe } from "lucide-react";
@@ -79,31 +88,31 @@ const DEFAULT_FOOTER_CONFIG = {
   builtText: "Built for the Lala, by Nakli Public",
 };
 
-const PLATFORM_ICONS = {
-  github: Github,
-  linkedin: Linkedin,
-  instagram: Instagram,
-  twitter: Twitter,
-  discord: ({ size }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-      <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
-    </svg>
-  ),
-  reddit: ({ size }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-      <path d="M12 2C6.477 2 2 6.477 2 12c0 5.523 4.477 10 10 10s10-4.477 10-10c0-5.523-4.477-10-10-10zm4.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm-9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm9 4.5c-.75 1.25-2.5 1.5-4.5 1.5s-3.75-.25-4.5-1.5c-.15-.25 0-.5.25-.65.25-.15.5 0 .65.25.5.75 1.75 1 3.6 1 1.85 0 3.1-.25 3.6-1 .15-.25.4-.3.65-.2.25.15.35.4.15.65z" />
-    </svg>
-  )
-};
-
 /* ─── Layout Content ──────────────────────────────────────────── */
 export function GlobalLayout() {
   const { isMobile, isOpen, isPinned, toggleSidebar, handleEdgeHover, handleSidebarLeave } = useSidebar();
   const { user, profile } = useAuthStore();
   const navigate = useNavigate();
   const location = useLocation();
+  const mainScrollRef = useRef(null);
+
+  // Expose the live DOM node through state so consumers re-render once it's ready.
+  // Using state (not just the ref) ensures the context value updates after mount.
+  const [scrollerEl, setScrollerEl] = useState(null);
+
+  // Called when the <main> node mounts or changes
+  const setMainRef = useCallback((node) => {
+    mainScrollRef.current = node;
+    setScrollerEl(node);
+  }, []);
 
   const [searchOpen, setSearchOpen] = useState(false);
+
+  // Sync GSAP ScrollTrigger defaults with the window viewport
+  useEffect(() => {
+    ScrollTrigger.defaults({ scroller: window });
+  }, []);
+
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTitle, setAuthModalTitle] = useState("Sign in to use Dashboard");
 
@@ -161,259 +170,106 @@ export function GlobalLayout() {
   }, [isMobile, isOpen, authModalOpen, searchOpen]);
 
   return (
-    <div className="h-screen bg-background text-foreground flex overflow-hidden">
+    // Provide the window element to the entire subtree
+    <ScrollerContext.Provider value={window}>
+      <div className="min-h-screen bg-background text-foreground flex">
 
-      {/* Edge hover strip (desktop only, unpinned) */}
-      {!isMobile && !isPinned && (
-        <div
-          className="fixed inset-y-0 left-0 w-2 z-40"
-          onMouseEnter={handleEdgeHover}
-          onMouseLeave={handleSidebarLeave}
-        />
-      )}
-
-      {/* Mobile backdrop ── z-[55] sits between sidebar(60) and content(40) */}
-      <AnimatePresence>
-        {isMobile && isOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={toggleSidebar}
-            onWheel={e => e.stopPropagation()}
-            onTouchMove={e => e.stopPropagation()}
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm touch-none"
-            style={{ zIndex: 55 }}
+        {/* Edge hover strip (desktop only, unpinned) */}
+        {!isMobile && !isPinned && (
+          <div
+            className="fixed inset-y-0 left-0 w-2 z-40"
+            onMouseEnter={handleEdgeHover}
+            onMouseLeave={handleSidebarLeave}
           />
         )}
-      </AnimatePresence>
 
-      {/* Sidebar ── z-[60], renders over the navbar strip on the left edge */}
-      <DashboardSidebar onSearchOpen={() => setSearchOpen(true)} onAuthRequired={(title) => {
-        if (title) setAuthModalTitle(title);
-        setAuthModalOpen(true);
-      }} />
+        {/* Mobile backdrop */}
+        <AnimatePresence>
+          {isMobile && isOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={toggleSidebar}
+              onWheel={e => e.stopPropagation()}
+              onTouchMove={e => e.stopPropagation()}
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm touch-none"
+              style={{ zIndex: 55 }}
+            />
+          )}
+        </AnimatePresence>
 
-      {/* Main column */}
-      <motion.div
-        initial={false}
-        animate={{ x: sidebarWidth }}
-        transition={{ type: "spring", stiffness: 320, damping: 32 }}
-        className="flex flex-col h-screen overflow-hidden relative"
-        style={{
-          willChange: "transform",
-          width: isMobile ? "100%" : `calc(100% - ${sidebarWidth}px)`,
-          flexGrow: 0,
-          flexShrink: 0,
-          flexBasis: "auto"
-        }}
-      >
-        <GlobalNavbar hideLogo={!isMobile} />
+        {/* Sidebar */}
+        <DashboardSidebar onSearchOpen={() => setSearchOpen(true)} onAuthRequired={(title) => {
+          if (title) setAuthModalTitle(title);
+          setAuthModalOpen(true);
+        }} />
 
-        {/* Scrollable page content */}
-        <main className="flex-1 overflow-y-auto no-scrollbar flex flex-col justify-between">
-          {location.pathname === "/" ? (
-            <div className="flex-1 w-full">
-              <Outlet />
-            </div>
-          ) : (
-            <div className="p-5 md:p-8 flex-1 w-full">
-              <div className="max-w-5xl mx-auto">
+        {/* Main column */}
+        <motion.div
+          initial={false}
+          animate={{ x: sidebarWidth }}
+          transition={{ type: "spring", stiffness: 320, damping: 32 }}
+          className="flex flex-col min-h-screen relative"
+          style={{
+            willChange: "transform",
+            width: isMobile ? "100%" : `calc(100% - ${sidebarWidth}px)`,
+            flexGrow: 0,
+            flexShrink: 0,
+            flexBasis: "auto"
+          }}
+        >
+          <GlobalNavbar hideLogo={!isMobile} />
+
+          {/* Scrollable page content */}
+          <main ref={setMainRef} className="flex-1 flex flex-col justify-between">
+            {location.pathname === "/" ? (
+              <div className="flex-1 w-full">
                 <Outlet />
               </div>
-            </div>
-          )}
-
-          {/* Unified Dynamic Footer */}
-          <footer style={{
-            position: "relative",
-            marginTop: "auto",
-            borderTop: "1px solid rgba(255, 255, 255, 0.05)",
-            background: "#0e0e10",
-            padding: "48px 24px calc(24px + env(safe-area-inset-bottom, 0px))"
-          }}>
-            <div style={{
-              display: "grid",
-              gap: "40px",
-              maxWidth: "1100px",
-              margin: "0 auto",
-              gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))"
-            }}>
-
-              {/* Brand Column */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                <Link to="/" style={{ display: "inline-flex", alignItems: "center", gap: "10px", textDecoration: "none" }}>
-                  <div style={{ width: "30px", height: "30px", borderRadius: "50%", overflow: "hidden", border: "1px solid rgba(255,255,255,0.1)" }}>
-                    <img src="/logo.png" alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                  </div>
-                  <span style={{ fontFamily: "'Inter', sans-serif", fontWeight: 700, fontSize: "20px", color: "#fff" }}>
-                    <span style={{ color: "#E11D48" }}>H</span>ail<span style={{ color: "#E11D48" }}>B</span>antai
-                  </span>
-                </Link>
-                <p style={{ margin: 0, fontSize: "13px", color: "rgba(255,255,255,0.45)", lineHeight: "1.6", maxWidth: "340px", fontFamily: "'Inter', sans-serif" }}>
-                  {cfg.brandDesc}
-                </p>
-                {cfg.privacyEnabled !== false && (
-                  <div>
-                    <Link
-                      to={cfg.privacyHref}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        borderRadius: "20px",
-                        border: "1px solid rgba(255,255,255,0.08)",
-                        background: "rgba(255,255,255,0.03)",
-                        padding: "5px 14px",
-                        fontSize: "12px",
-                        color: "rgba(255,255,255,0.7)",
-                        textDecoration: "none",
-                        transition: "all 0.15s ease",
-                      }}
-                      onMouseEnter={e => {
-                        e.currentTarget.style.borderColor = "rgba(225,29,72,0.3)";
-                        e.currentTarget.style.color = "#E11D48";
-                        e.currentTarget.style.background = "rgba(225,29,72,0.04)";
-                      }}
-                      onMouseLeave={e => {
-                        e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)";
-                        e.currentTarget.style.color = "rgba(255,255,255,0.7)";
-                        e.currentTarget.style.background = "rgba(255,255,255,0.03)";
-                      }}
-                    >
-                      {cfg.privacyLabel}
-                    </Link>
-                  </div>
-                )}
-              </div>
-
-              {/* Navigation Column */}
-              <nav style={{ display: "flex", flexDirection: "column", gap: "16px" }} aria-label="Footer navigation">
-                <h4 style={{ margin: 0, fontSize: "11px", fontFamily: "'DM Mono', monospace", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.15em", color: "rgba(255,255,255,0.3)" }}>
-                  Navigation
-                </h4>
-                <ul style={{ display: "flex", flexDirection: "column", gap: "10px", padding: 0, margin: 0, listStyle: "none" }}>
-                  {cfg.navigation?.filter(link => link.enabled !== false).map((link, idx) => (
-                    <li key={idx}>
-                      <Link
-                        to={link.to}
-                        style={{
-                          fontSize: "13px",
-                          color: "rgba(255,255,255,0.5)",
-                          textDecoration: "none",
-                          transition: "color 0.15s ease",
-                          fontFamily: "'Inter', sans-serif"
-                        }}
-                        onMouseEnter={e => e.currentTarget.style.color = "#E11D48"}
-                        onMouseLeave={e => e.currentTarget.style.color = "rgba(255,255,255,0.5)"}
-                      >
-                        {link.label}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-
-              {/* Connect Column */}
-              <section style={{ display: "flex", flexDirection: "column", gap: "16px" }} aria-label="Team social links">
-                <h4 style={{ margin: 0, fontSize: "11px", fontFamily: "'DM Mono', monospace", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.15em", color: "rgba(255,255,255,0.3)" }}>
-                  Connect
-                </h4>
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                  {cfg.team?.map((member, mIdx) => {
-                    const activeLinks = member.links?.filter(l => l.enabled !== false) || [];
-                    if (activeLinks.length === 0) return null;
-
-                    return (
-                      <div key={mIdx} style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                        <span style={{ minWidth: "80px", fontSize: "12px", color: "rgba(255,255,255,0.45)", textTransform: "capitalize", fontFamily: "'Inter', sans-serif", fontWeight: 500, marginRight: "8px" }}>
-                          {member.name}
-                        </span>
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                          {activeLinks.map((link, lIdx) => {
-                            const PlatformIcon = PLATFORM_ICONS[link.platform] || Globe;
-                            return (
-                              <a
-                                key={lIdx}
-                                href={link.href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title={`${member.name} on ${link.platform}`}
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  width: "28px",
-                                  height: "28px",
-                                  borderRadius: "8px",
-                                  color: "rgba(255,255,255,0.4)",
-                                  background: "rgba(255,255,255,0.02)",
-                                  border: "1px solid rgba(255,255,255,0.06)",
-                                  transition: "all 0.15s ease",
-                                }}
-                                onMouseEnter={e => {
-                                  e.currentTarget.style.color = "#E11D48";
-                                  e.currentTarget.style.background = "rgba(225,29,72,0.05)";
-                                  e.currentTarget.style.borderColor = "rgba(225,29,72,0.25)";
-                                }}
-                                onMouseLeave={e => {
-                                  e.currentTarget.style.color = "rgba(255,255,255,0.4)";
-                                  e.currentTarget.style.background = "rgba(255,255,255,0.02)";
-                                  e.currentTarget.style.borderColor = "rgba(255,255,255,0.06)";
-                                }}
-                              >
-                                <PlatformIcon size={13} />
-                              </a>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
+            ) : (
+              <div className="p-5 md:p-8 flex-1 w-full">
+                <div className="max-w-5xl mx-auto">
+                  <Outlet />
                 </div>
-              </section>
+              </div>
+            )}
 
-            </div>
+            <CinematicFooter
+              config={cfg}
+              onDownloadApk={() => {
+                if (location.pathname !== "/") {
+                  navigate("/");
+                  setTimeout(() => {
+                    window.dispatchEvent(new CustomEvent("scroll-to-download"));
+                  }, 100);
+                } else {
+                  window.dispatchEvent(new CustomEvent("scroll-to-download"));
+                }
+              }}
+              latestApkVersion={null}
+              scroller={window}
+            />
+          </main>
+        </motion.div>
 
-            {/* Bottom Row */}
-            <div style={{
-              marginTop: "40px",
-              paddingTop: "20px",
-              borderTop: "1px solid rgba(255,255,255,0.05)",
-              display: "flex",
-              flexDirection: "column",
-              smFlexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "12px",
-              fontFamily: "'Inter', sans-serif"
-            }}>
-              <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.35)" }}>
-                {cfg.copyright?.replace("{year}", new Date().getFullYear().toString())}
-              </p>
-              <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.35)" }}>
-                {cfg.builtText}
-              </p>
-            </div>
-          </footer>
-        </main>
-      </motion.div>
+        <UserSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
 
-      <UserSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+        <AnimatePresence>
+          {authModalOpen && (
+            <GuestAuthModal key="guest-auth-modal" isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} title={authModalTitle} />
+          )}
+        </AnimatePresence>
 
-      <AnimatePresence>
-        {authModalOpen && (
-          <GuestAuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} title={authModalTitle} />
+        {streakToast && (
+          <StreakToast
+            days={streakToast.days}
+            xp={streakToast.xp}
+            rankUp={streakToast.rankUp}
+            onDismiss={hideStreakToast}
+          />
         )}
-      </AnimatePresence>
-
-      {streakToast && (
-        <StreakToast
-          days={streakToast.days}
-          xp={streakToast.xp}
-          rankUp={streakToast.rankUp}
-          onDismiss={hideStreakToast}
-        />
-      )}
-    </div>
+      </div>
+    </ScrollerContext.Provider>
   );
 }

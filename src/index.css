@@ -66,6 +66,10 @@
     @apply border-border;
   }
 
+  html {
+    scroll-behavior: smooth;
+  }
+
   html,
   body {
     max-width: 100%;
@@ -74,6 +78,13 @@
 
   body {
     @apply bg-background text-foreground font-body antialiased transition-colors duration-300;
+  }
+
+  /* Support smooth kinetic momentum scrolling for all scroll containers */
+  .overflow-y-auto,
+  .overflow-x-auto,
+  main {
+    -webkit-overflow-scrolling: touch;
   }
 
   h1,

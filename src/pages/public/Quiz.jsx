@@ -12,6 +12,7 @@ import {
 import { awardXP } from "@/lib/xp";
 import { isQuizActive, getScheduleLabel, getHumanScheduleDescription } from "@/lib/scheduleUtils";
 import { useToast } from "@/context/ToastContext";
+import { RatingInteraction } from "@/components/ui/RatingInteraction";
 
 const DATABASE_ID = "nakli_bkp_db";
 const QUIZ_COLL = "quizzes";
@@ -1038,6 +1039,15 @@ export function Quiz() {
                   )}
                 </div>
               ) : null}
+            </div>
+
+            {/* Rating Interaction */}
+            <div style={{ display: "flex", justifyContent: "center", marginTop: 24, marginBottom: 24 }}>
+              <RatingInteraction
+                onChange={(rating) => {
+                  showSuccess(`Thanks for rating this quiz as "${["Terrible", "Poor", "Okay", "Good", "Amazing"][rating - 1]}"!`);
+                }}
+              />
             </div>
 
             {/* Actions */}

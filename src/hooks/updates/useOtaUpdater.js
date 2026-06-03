@@ -142,7 +142,7 @@ export function useOtaUpdater() {
     try {
       console.log(`[OTA] Setting next bundle: ${updateAvailable.version}`);
       await LiveUpdate.setNextBundle({ bundleId: updateAvailable.version });
-      
+
       console.log("[OTA] Reloading webview...");
       await LiveUpdate.reload();
     } catch (err) {

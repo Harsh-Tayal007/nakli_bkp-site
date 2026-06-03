@@ -26,6 +26,16 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/context/SidebarContext";
+import {
+    DropdownMenu,
+    DropdownMenuTrigger,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuPage,
+    DropdownMenuPageTrigger,
+} from "@/components/ui/material-ui-dropdown-menu";
 
 /* ─── inject fire pulse once ──────────────────────────────────── */
 if (typeof document !== "undefined" && !document.getElementById("__navbar-styles__")) {
@@ -249,17 +259,7 @@ function StreakPill({ days, username }) {
 
 /* ─── Profile dropdown ───────────────────────────────────────── */
 function ProfileDropdown({ user, profile, isAdmin, onLogout }) {
-    const [open, setOpen] = useState(false);
-    const ref = useRef(null);
-
-    useEffect(() => {
-        if (!open) return;
-        const fn = (e) => {
-            if (ref.current && !ref.current.contains(e.target)) setOpen(false);
-        };
-        document.addEventListener("mousedown", fn);
-        return () => document.removeEventListener("mousedown", fn);
-    }, [open]);
+    const navigate = useNavigate();
 
     const menuItems = [
         { label: "View Profile", path: `/profile/${profile?.username}`, icon: User },
@@ -269,19 +269,8 @@ function ProfileDropdown({ user, profile, isAdmin, onLogout }) {
     ];
 
     return (
-        <div style={{ position: "relative" }} ref={ref}>
-            <button
-                onClick={() => setOpen((v) => !v)}
-                className="ps-dropdown-btn"
-                onMouseEnter={e => {
-                    e.currentTarget.style.background = "rgba(255,255,255,0.08)";
-                    e.currentTarget.style.borderColor = "rgba(255,255,255,0.16)";
-                }}
-                onMouseLeave={e => {
-                    e.currentTarget.style.background = "rgba(255,255,255,0.04)";
-                    e.currentTarget.style.borderColor = "rgba(255,255,255,0.09)";
-                }}
-            >
+        <DropdownMenu>
+            <DropdownMenuTrigger className="ps-dropdown-btn">
                 <div style={{
                     width: "30px", height: "30px", borderRadius: "50%", overflow: "hidden",
                     flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
@@ -297,92 +286,51 @@ function ProfileDropdown({ user, profile, isAdmin, onLogout }) {
                     {profile?.username || user?.name}
                 </span>
                 <ChevronDown
-                    className="hidden md:block"
-                    style={{ width: "13px", height: "13px", color: "rgba(255,255,255,0.35)", transition: "transform 0.2s", transform: open ? "rotate(180deg)" : "rotate(0deg)", flexShrink: 0 }}
+                    className="hidden md:block opacity-40 group-data-[state=open]:rotate-180 transition-transform duration-200"
+                    style={{ width: "13px", height: "13px", flexShrink: 0 }}
                 />
-            </button>
+            </DropdownMenuTrigger>
 
-            <AnimatePresence>
-                {open && (
-                    <motion.div
-                        initial={{ opacity: 0, y: 8, scale: 0.97 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 8, scale: 0.97 }}
-                        transition={{ duration: 0.15, ease: [0.34, 1.1, 0.64, 1] }}
-                        style={{
-                            position: "absolute", right: 0, top: "calc(100% + 10px)",
-                            width: "220px", zIndex: 99999,
-                            background: "#141418",
-                            border: "1px solid rgba(255,255,255,0.1)",
-                            borderRadius: "18px", padding: "6px",
-                            boxShadow: "0 24px 64px rgba(0,0,0,0.55)",
-                            transformOrigin: "top right",
-                        }}
-                    >
-                        <div style={{ padding: "10px 12px 10px", borderBottom: "1px solid rgba(255,255,255,0.07)", marginBottom: "4px" }}>
-                            <p style={{ margin: 0, fontSize: "13px", fontWeight: 700, color: "rgba(255,255,255,0.9)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                {profile?.username || user?.name}
-                            </p>
-                            <p style={{ margin: "2px 0 0", fontSize: "11px", color: "rgba(255,255,255,0.38)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                {user?.email}
-                            </p>
-                        </div>
+            <DropdownMenuContent className="min-w-[220px] w-auto bg-[#141418] border-zinc-800 text-white" side="bottom" align="end">
+                <DropdownMenuPage id="main">
+                    <div style={{ padding: "10px 16px 10px", borderBottom: "1px solid rgba(255,255,255,0.07)", marginBottom: "4px" }}>
+                        <p style={{ margin: 0, fontSize: "13px", fontWeight: 700, color: "rgba(255,255,255,0.9)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {profile?.username || user?.name}
+                        </p>
+                        <p style={{ margin: "2px 0 0", fontSize: "11px", color: "rgba(255,255,255,0.38)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {user?.email}
+                        </p>
+                    </div>
 
-                        {menuItems.map(({ label, path, icon: Icon, external, accent }) => (
-                            <Link
-                                key={path}
-                                to={path}
-                                target={external ? "_blank" : undefined}
-                                rel={external ? "noopener noreferrer" : undefined}
-                                onClick={() => setOpen(false)}
-                                style={{
-                                    display: "flex", alignItems: "center", gap: "10px",
-                                    padding: "9px 12px", borderRadius: "11px",
-                                    fontSize: "13px", fontWeight: accent ? 600 : 400,
-                                    color: accent ? "#f59e0b" : "rgba(255,255,255,0.6)",
-                                    textDecoration: "none", transition: "all 0.15s",
-                                }}
-                                onMouseEnter={e => {
-                                    e.currentTarget.style.background = accent ? "rgba(245,158,11,0.08)" : "rgba(255,255,255,0.07)";
-                                    e.currentTarget.style.color = accent ? "#f59e0b" : "rgba(255,255,255,0.95)";
-                                }}
-                                onMouseLeave={e => {
-                                    e.currentTarget.style.background = "transparent";
-                                    e.currentTarget.style.color = accent ? "#f59e0b" : "rgba(255,255,255,0.6)";
-                                }}
-                            >
-                                <Icon style={{ width: "14px", height: "14px", flexShrink: 0, opacity: 0.65 }} />
-                                {label}
-                            </Link>
-                        ))}
-
-                        <div style={{ height: "1px", background: "rgba(255,255,255,0.06)", margin: "4px 0" }} />
-
-                        <button
-                            onClick={() => { setOpen(false); onLogout(); }}
-                            style={{
-                                display: "flex", alignItems: "center", gap: "10px", width: "100%",
-                                padding: "9px 12px", borderRadius: "11px",
-                                fontSize: "13px", fontWeight: 500,
-                                color: "rgba(239,68,68,0.75)", background: "none", border: "none",
-                                cursor: "pointer", textAlign: "left", transition: "all 0.15s",
+                    {menuItems.map(({ label, path, icon: Icon, external, accent }) => (
+                        <DropdownMenuItem
+                            key={path}
+                            onSelect={() => {
+                                if (external) {
+                                    window.open(path, "_blank", "noopener,noreferrer");
+                                } else {
+                                    navigate(path);
+                                }
                             }}
-                            onMouseEnter={e => {
-                                e.currentTarget.style.background = "rgba(239,68,68,0.08)";
-                                e.currentTarget.style.color = "#f87171";
-                            }}
-                            onMouseLeave={e => {
-                                e.currentTarget.style.background = "transparent";
-                                e.currentTarget.style.color = "rgba(239,68,68,0.75)";
-                            }}
+                            className={accent ? "text-amber-500 hover:text-amber-400 focus:bg-amber-500/10 focus:text-amber-400" : "text-white/80 hover:text-white focus:bg-white/5 focus:text-white"}
                         >
-                            <LogOut style={{ width: "14px", height: "14px", flexShrink: 0 }} />
-                            Logout
-                        </button>
-                    </motion.div>
-                )}
-            </AnimatePresence>
-        </div>
+                            <Icon className="w-4 h-4 opacity-70" />
+                            <span>{label}</span>
+                        </DropdownMenuItem>
+                    ))}
+
+                    <DropdownMenuSeparator />
+
+                    <DropdownMenuItem
+                        onSelect={onLogout}
+                        className="text-red-500 hover:text-red-400 focus:bg-red-500/10 focus:text-red-400"
+                    >
+                        <LogOut className="w-4 h-4" />
+                        <span>Logout</span>
+                    </DropdownMenuItem>
+                </DropdownMenuPage>
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
 

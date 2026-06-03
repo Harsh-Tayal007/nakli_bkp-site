@@ -1,7 +1,17 @@
 import { useState, useEffect, useRef } from "react";
 import { Loader2, X, Move } from "lucide-react";
 
-export function CoverCropModal({ isOpen, imageSrc, fileType = "image/jpeg", onClose, onConfirm }) {
+export function CoverCropModal({
+  isOpen,
+  imageSrc,
+  fileType = "image/jpeg",
+  onClose,
+  onConfirm,
+  viewportWidth = 300,
+  viewportHeight = 100,
+  outputWidth = 1200,
+  outputHeight = 400
+}) {
   const [zoom, setZoom] = useState(1);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -10,7 +20,7 @@ export function CoverCropModal({ isOpen, imageSrc, fileType = "image/jpeg", onCl
 
   const [touchStartDist, setTouchStartDist] = useState(0);
   const [touchStartZoom, setTouchStartZoom] = useState(1);
-  const [imgDims, setImgDims] = useState({ width: 300, height: 100 });
+  const [imgDims, setImgDims] = useState({ width: viewportWidth, height: viewportHeight });
 
   const viewportRef = useRef(null);
 
@@ -40,9 +50,9 @@ export function CoverCropModal({ isOpen, imageSrc, fileType = "image/jpeg", onCl
 
   const handleImageLoad = (e) => {
     const { naturalWidth: nw, naturalHeight: nh } = e.target;
-    // The viewport is 300px width by 100px height (3:1 aspect ratio)
-    const vw = 300;
-    const vh = 100;
+    // The viewport is dynamic based on props
+    const vw = viewportWidth;
+    const vh = viewportHeight;
     
     // Scale image so it covers the viewport perfectly
     const scaleWidth = vw / nw;
@@ -126,8 +136,8 @@ export function CoverCropModal({ isOpen, imageSrc, fileType = "image/jpeg", onCl
       const { naturalWidth: nw, naturalHeight: nh } = img;
       
       // Calculate min scale as during render
-      const vw = 300;
-      const vh = 100;
+      const vw = viewportWidth;
+      const vh = viewportHeight;
       const scaleWidth = vw / nw;
       const scaleHeight = vh / nh;
       const minScale = Math.max(scaleWidth, scaleHeight);
@@ -135,9 +145,9 @@ export function CoverCropModal({ isOpen, imageSrc, fileType = "image/jpeg", onCl
       const dispW = nw * minScale;
       const dispH = nh * minScale;
 
-      // 3:1 Canvas aspect ratio (1200x400 output)
-      const canvasWidth = 1200;
-      const canvasHeight = 400;
+      // Canvas aspect ratio from props
+      const canvasWidth = outputWidth;
+      const canvasHeight = outputHeight;
       
       const canvas = document.createElement("canvas");
       canvas.width = canvasWidth;
@@ -151,8 +161,8 @@ export function CoverCropModal({ isOpen, imageSrc, fileType = "image/jpeg", onCl
       // Move to center of canvas
       ctx.translate(canvasWidth / 2, canvasHeight / 2);
       
-      // Translate crop scale factor (from 300px preview viewport to 1200px output canvas)
-      const sf = canvasWidth / vw; // 1200 / 300 = 4
+      // Translate crop scale factor (from preview viewport to output canvas)
+      const sf = canvasWidth / vw;
       
       ctx.translate(position.x * sf, position.y * sf);
       ctx.scale(zoom * sf, zoom * sf);
@@ -220,7 +230,8 @@ export function CoverCropModal({ isOpen, imageSrc, fileType = "image/jpeg", onCl
           {/* Viewport container */}
           <div
             ref={viewportRef}
-            className="relative w-[300px] h-[100px] bg-[#0c0c0c] border-2 border-[#272727] rounded-md overflow-hidden cursor-move flex items-center justify-center shadow-inner"
+            className="relative bg-[#0c0c0c] border-2 border-[#272727] rounded-md overflow-hidden cursor-move flex items-center justify-center shadow-inner"
+            style={{ width: `${viewportWidth}px`, height: `${viewportHeight}px` }}
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}

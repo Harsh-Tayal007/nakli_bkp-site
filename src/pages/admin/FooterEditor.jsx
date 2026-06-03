@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { databases } from "@/lib/appwrite";
 import { useQuery } from "@/hooks/useQuery";
 import { cacheKey, clearCache, setCache } from "@/lib/queryCache";
@@ -8,6 +8,7 @@ import {
   Link2, Trash2, Plus, Loader2, Save, ShieldAlert,
   MessageSquare, Shield, Layers, ArrowLeft, RefreshCw
 } from "lucide-react";
+import { CoverCropModal } from "@/components/profile/CoverCropModal";
 
 const DB = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const COLL = "homepage_config";
@@ -15,7 +16,9 @@ const DOC_ID = "footer";
 
 const DEFAULT_FOOTER_CONFIG = {
   brandName: "HailBantai",
-  brandDesc: "The definitive organic fan archive celebrating Emiway Bantai.",
+  brandDesc: "A fan platform created by Bantai ki Public (BKP), rapper Emiway Bantai's fanbase for various purposes.",
+  contactHref: "https://www.instagram.com/hailbantai.in/",
+  landscapeBgUrl: "",
   privacyLabel: "Privacy Policy",
   privacyHref: "/privacy",
   privacyEnabled: true,
@@ -26,24 +29,16 @@ const DEFAULT_FOOTER_CONFIG = {
   ],
   team: [
     {
-      name: "Harsh",
+      name: "HailBantai",
       links: [
-        { platform: "github", href: "https://github.com/Harsh-Tayal007", enabled: true },
-        { platform: "linkedin", href: "https://www.linkedin.com/in/harsh-tayal-619521247", enabled: true },
-        { platform: "instagram", href: "https://www.instagram.com/harshisweeb/", enabled: true },
+        { platform: "instagram", href: "https://www.instagram.com/hailbantai.in/", enabled: true },
         { platform: "discord", href: "https://discord.gg/eZcF8eMu", enabled: true },
-      ]
-    },
-    {
-      name: "Kuldeep",
-      links: [
-        { platform: "github", href: "https://github.com/kuldeepvashisth", enabled: true },
-        { platform: "linkedin", href: "https://www.linkedin.com/in/kuldeep-vashisth-974630380", enabled: true },
+        { platform: "reddit", href: "https://www.reddit.com/r/EmiwayBantai/", enabled: true }
       ]
     }
   ],
   copyright: "© {year} HailBantai. All rights reserved.",
-  builtText: "Built for the culture, by the fans.",
+  builtText: "Built for the Lala, by Nakli Public",
 };
 
 const labelStyle = {
@@ -70,6 +65,35 @@ const inputStyle = (focused) => ({
   boxSizing: "border-box",
   transition: "border-color 0.15s ease"
 });
+
+const getPublicIdFromUrl = (url) => {
+  if (!url || !url.includes("cloudinary.com")) return null;
+  try {
+    const parts = url.split("/");
+    const idx = parts.indexOf("upload");
+    if (idx === -1) return null;
+    return parts.slice(idx + 2).join("/").replace(/\.[^/.]+$/, "");
+  } catch { return null; }
+};
+
+const deleteFromCloudinary = async (publicId) => {
+  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+  const apiKey = import.meta.env.VITE_CLOUDINARY_API_KEY;
+  const apiSecret = import.meta.env.VITE_CLOUDINARY_API_SECRET;
+  if (!cloudName || !apiKey || !apiSecret) return;
+  const timestamp = Math.round(Date.now() / 1000);
+  try {
+    const msgBuffer = new TextEncoder().encode(`public_id=${publicId}&timestamp=${timestamp}${apiSecret}`);
+    const hashBuffer = await window.crypto.subtle.digest("SHA-1", msgBuffer);
+    const signature = Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, "0")).join("");
+    const fd = new FormData();
+    fd.append("public_id", publicId); fd.append("api_key", apiKey);
+    fd.append("timestamp", String(timestamp)); fd.append("signature", signature);
+    await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`, { method: "POST", body: fd });
+  } catch (err) {
+    console.error("Cloudinary destroy error:", err);
+  }
+};
 
 export function FooterEditor() {
   const { showSuccess, showError } = useToast();
@@ -103,8 +127,40 @@ export function FooterEditor() {
     }
   }, [dbData]);
 
+  const handleRemoveLandscape = () => {
+    const currentUrl = config.landscapeBgUrl;
+    const savedUrl = dbData?.landscapeBgUrl;
+    
+    // If it's a newly uploaded unsaved image, delete it from Cloudinary immediately
+    if (currentUrl && currentUrl !== savedUrl && currentUrl.includes("cloudinary.com")) {
+      const pid = getPublicIdFromUrl(currentUrl);
+      if (pid) {
+        deleteFromCloudinary(pid).catch(e => console.error("Cloudinary delete error:", e));
+      }
+    }
+    updateBrand("landscapeBgUrl", "");
+  };
+
+  const handleUploadComplete = (newUrl) => {
+    const currentUrl = config.landscapeBgUrl;
+    const savedUrl = dbData?.landscapeBgUrl;
+    
+    // If there was a newly uploaded but unsaved image here, delete it from Cloudinary
+    if (currentUrl && currentUrl !== savedUrl && currentUrl.includes("cloudinary.com")) {
+      const pid = getPublicIdFromUrl(currentUrl);
+      if (pid) {
+        deleteFromCloudinary(pid).catch(e => console.error("Cloudinary delete error:", e));
+      }
+    }
+    
+    updateBrand("landscapeBgUrl", newUrl);
+  };
+
   const handleSave = async () => {
     setIsSaving(true);
+    const originalUrl = dbData?.landscapeBgUrl;
+    const newUrl = config.landscapeBgUrl;
+
     try {
       // 1. Double check / Self-heal create
       try {
@@ -123,6 +179,15 @@ export function FooterEditor() {
       }
       
       showSuccess("Footer configuration saved successfully!");
+
+      // If save succeeded, clean up the old Cloudinary image if it was replaced/removed
+      if (originalUrl && originalUrl !== newUrl && originalUrl.includes("cloudinary.com")) {
+        const pid = getPublicIdFromUrl(originalUrl);
+        if (pid) {
+          deleteFromCloudinary(pid).catch(e => console.error("Cloudinary delete error:", e));
+        }
+      }
+
       setCache(cacheKey("admin", "footer_config"), config, 30 * 1000);
       clearCache("footer"); // clear global public cache
       refetch();
@@ -291,6 +356,44 @@ export function FooterEditor() {
       {/* Grid Settings Layout */}
       <div style={{ display: "grid", gap: "24px", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))" }}>
         
+        {/* Landscape Background Image Panel */}
+        <div style={{
+          gridColumn: "1 / -1",
+          padding: "24px",
+          borderRadius: "10px",
+          border: "1px solid rgba(255, 255, 255, 0.07)",
+          borderLeft: "3px solid #E11D48",
+          background: "rgba(255, 255, 255, 0.025)",
+          display: "flex",
+          flexDirection: "column",
+          gap: "16px"
+        }}>
+          <h3 style={{ margin: 0, fontFamily: "'Instrument Serif', serif", fontStyle: "italic", fontSize: "22px", color: "#fff" }}>
+            Footer Landscape Background
+          </h3>
+          <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.4)", lineHeight: 1.5 }}>
+            Upload a wide landscape image (recommended 2400×900px, 16:6 ratio). This displays as the parallax background in the cinematic footer with a gradient mask applied automatically.
+          </p>
+
+          {config.landscapeBgUrl && (
+            <div style={{ position: "relative", borderRadius: "8px", overflow: "hidden", height: "120px" }}>
+              <img src={config.landscapeBgUrl} alt="Landscape preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to right, rgba(9,9,11,0.6), transparent, rgba(9,9,11,0.6))" }} />
+              <button
+                onClick={handleRemoveLandscape}
+                style={{ position: "absolute", top: "8px", right: "8px", background: "rgba(239,68,68,0.8)", border: "none", borderRadius: "6px", color: "#fff", padding: "4px 8px", cursor: "pointer", fontSize: "11px" }}
+              >
+                Remove
+              </button>
+            </div>
+          )}
+
+          <LandscapeUploader
+            currentUrl={config.landscapeBgUrl}
+            onUploadComplete={handleUploadComplete}
+          />
+        </div>
+
         {/* Column 1: Brand & Details */}
         <div style={{
           display: "flex",
@@ -326,6 +429,21 @@ export function FooterEditor() {
               onBlur={() => setFocusedField(null)}
               style={{ ...inputStyle(focusedField === "brandDesc"), minHeight: "80px", resize: "vertical" }}
             />
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <label style={labelStyle}>Contact / Social URL</label>
+            <input
+              value={config.contactHref || ""}
+              onChange={e => updateBrand("contactHref", e.target.value)}
+              onFocus={() => setFocusedField("contactHref")}
+              onBlur={() => setFocusedField(null)}
+              placeholder="https://..."
+              style={inputStyle(focusedField === "contactHref")}
+            />
+            <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.3)", marginTop: "4px" }}>
+              Opens when users click the contact badge in the footer
+            </span>
           </div>
 
           <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: "16px" }}>
@@ -676,5 +794,82 @@ export function FooterEditor() {
       </div>
 
     </div>
+  );
+}
+
+function LandscapeUploader({ currentUrl, onUploadComplete }) {
+  const [uploading, setUploading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const { showError } = useToast();
+  const inputRef = useRef();
+
+  // Crop modal state
+  const [showCropModal, setShowCropModal] = useState(false);
+  const [cropImageSrc, setCropImageSrc] = useState("");
+  const [cropFileType, setCropFileType] = useState("image/jpeg");
+
+  const handleFile = async (file) => {
+    if (!file || !file.type.startsWith("image/")) {
+      showError("Please upload a valid image file.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showError("Image must be under 5MB.");
+      return;
+    }
+
+    setCropFileType(file.type || "image/jpeg");
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCropImageSrc(reader.result);
+      setShowCropModal(true);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCropConfirm = (url) => {
+    onUploadComplete(url);
+    setShowCropModal(false);
+  };
+
+  return (
+    <>
+      <div
+        onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={e => { e.preventDefault(); setDragOver(false); handleFile(e.dataTransfer.files[0]); }}
+        onClick={() => !uploading && inputRef.current?.click()}
+        style={{
+          border: `1px dashed ${dragOver ? "#E11D48" : "rgba(255,255,255,0.12)"}`,
+          borderRadius: "8px",
+          padding: "20px",
+          textAlign: "center",
+          cursor: uploading ? "not-allowed" : "pointer",
+          background: dragOver ? "rgba(225,29,72,0.04)" : "rgba(255,255,255,0.01)",
+          transition: "all 0.15s ease"
+        }}
+      >
+        <input ref={inputRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => handleFile(e.target.files[0])} />
+        {uploading ? (
+          <Loader2 style={{ margin: "0 auto 8px", height: "20px", width: "20px", color: "#E11D48", animation: "spin 1s linear infinite" }} />
+        ) : (
+          <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.4)" }}>
+            Drag & drop or click to upload landscape image (max 5MB, recommend 2400×900px)
+          </p>
+        )}
+      </div>
+
+      <CoverCropModal
+        isOpen={showCropModal}
+        imageSrc={cropImageSrc}
+        fileType={cropFileType}
+        onClose={() => setShowCropModal(false)}
+        onConfirm={handleCropConfirm}
+        viewportWidth={320}
+        viewportHeight={120}
+        outputWidth={2400}
+        outputHeight={900}
+      />
+    </>
   );
 }

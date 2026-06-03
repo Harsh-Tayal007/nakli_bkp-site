@@ -53,22 +53,9 @@ const DEFAULT_ABOUT_CONFIG = {
       title: "Platform Core Team",
       members: [
         {
-          name: "Harsh",
+          name: "HailBantai Dev",
           role: "Platform Lead & Full Stack Architect",
-          links: [
-            { platform: "github", href: "https://github.com/Harsh-Tayal007", enabled: true },
-            { platform: "linkedin", href: "https://www.linkedin.com/in/harsh-tayal-619521247", enabled: true },
-            { platform: "instagram", href: "https://www.instagram.com/harshisweeb/", enabled: true },
-            { platform: "discord", href: "https://discord.gg/eZcF8eMu", enabled: true }
-          ]
-        },
-        {
-          name: "Kuldeep",
-          role: "Core Developer & Systems Integrator",
-          links: [
-            { platform: "github", href: "https://github.com/kuldeepvashisth", enabled: true },
-            { platform: "linkedin", href: "https://www.linkedin.com/in/kuldeep-vashisth-974630380", enabled: true }
-          ]
+          links: []
         }
       ],
       enabled: true

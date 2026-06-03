@@ -47,20 +47,18 @@ function NavItem({ item, active, expanded, onClick, locked = false, onLockClick 
   const content = (
     <>
       <item.icon
-        className={`h-4 w-4 shrink-0 transition-colors ${
-          locked
+        className={`h-4 w-4 shrink-0 transition-colors ${locked
             ? "text-muted-foreground/35 group-hover:text-muted-foreground/60"
             : active
               ? "text-primary-foreground"
               : "text-muted-foreground group-hover:text-foreground"
-        }`}
+          }`}
       />
       <motion.span
         animate={{ opacity: expanded ? 1 : 0, maxWidth: expanded ? 200 : 0 }}
         transition={{ duration: 0.15 }}
-        className={`truncate overflow-hidden whitespace-nowrap flex-1 text-left ${
-          locked ? "text-muted-foreground/45" : ""
-        }`}
+        className={`truncate overflow-hidden whitespace-nowrap flex-1 text-left ${locked ? "text-muted-foreground/45" : ""
+          }`}
       >
         {item.name}
       </motion.span>
@@ -460,25 +458,27 @@ export function GuestAuthModal({ isOpen, onClose, title = "Sign in to use Dashbo
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <motion.div
+      key="guest-auth-container"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 pointer-events-none"
+    >
       {/* Backdrop */}
-      <motion.div
-        key="guest-auth-backdrop"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
+      <div
         onClick={onClose}
-        className="fixed inset-0 bg-black/85 backdrop-blur-md"
+        className="fixed inset-0 bg-black/85 backdrop-blur-md pointer-events-auto"
       />
 
       {/* Modal Box */}
       <motion.div
         key="guest-auth-panel"
-        initial={{ opacity: 0, scale: 0.95, y: 15 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 10 }}
+        initial={{ scale: 0.95, y: 15 }}
+        animate={{ scale: 1, y: 0 }}
+        exit={{ scale: 0.95, y: 10 }}
         transition={{ type: "spring", stiffness: 350, damping: 30 }}
-        className="relative w-full max-w-md bg-[#111113] border border-zinc-800/80 rounded-3xl p-6 md:p-8 shadow-2xl overflow-hidden z-10 text-center space-y-6 font-sans"
+        className="relative w-full max-w-md bg-[#111113] border border-zinc-800/80 rounded-3xl p-6 md:p-8 shadow-2xl overflow-hidden z-10 text-center space-y-6 font-sans pointer-events-auto"
       >
         {/* Top ambient radial glow */}
         <div
@@ -541,7 +541,7 @@ export function GuestAuthModal({ isOpen, onClose, title = "Sign in to use Dashbo
           </div>
         </div>
       </motion.div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -659,7 +659,7 @@ export function DashboardLayout() {
         <GlobalNavbar hideLogo={!isMobile || isDashboardRoute} />
 
         {/* Scrollable page content */}
-        <main 
+        <main
           className="flex-1 overflow-y-auto no-scrollbar px-5 pt-0 md:px-8 md:pt-0"
           style={{
             paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 20px)"
@@ -675,7 +675,7 @@ export function DashboardLayout() {
 
       <AnimatePresence>
         {authModalOpen && (
-          <GuestAuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} title={authModalTitle} />
+          <GuestAuthModal key="guest-auth-modal" isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} title={authModalTitle} />
         )}
       </AnimatePresence>
 

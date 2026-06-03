@@ -35,6 +35,7 @@ import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { SidebarProvider } from "@/context/SidebarContext";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { AdminLayout } from "@/components/admin/AdminLayout";
+import { N8nWorkflowBlock } from "@/components/admin/N8nWorkflowBlock";
 
 
 /* ─── Critical public pages (loaded immediately for LCP) ─── */
@@ -351,6 +352,11 @@ function AdminDashboardHome() {
           </button>
         </div>
       </div>
+
+      <div style={{ maxWidth: "800px", width: "100%" }}>
+        <N8nWorkflowBlock />
+      </div>
+
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </div>
   );
@@ -423,8 +429,10 @@ function XpDrawer({ open, onClose, userId }) {
   return (
     <AnimatePresence>
       {open && (
-        <>
-          {/* Backdrop */}
+        <motion.div
+          key="xp-drawer-container"
+          className="fixed inset-0 z-[70] pointer-events-none"
+        >
           <motion.div
             key="xp-backdrop"
             initial={{ opacity: 0 }}
@@ -432,10 +440,9 @@ function XpDrawer({ open, onClose, userId }) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={onClose}
-            className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm pointer-events-auto"
           />
 
-          {/* Panel — full-screen on mobile, right drawer on desktop */}
           <motion.div
             key="xp-panel"
             initial={{ x: "100%" }}
@@ -447,7 +454,7 @@ function XpDrawer({ open, onClose, userId }) {
               w-full sm:w-[420px]
               flex flex-col
               bg-[#111113] border-l border-white/8
-              shadow-2xl
+              shadow-2xl pointer-events-auto
             "
           >
             {/* Header */}
@@ -538,7 +545,7 @@ function XpDrawer({ open, onClose, userId }) {
               )}
             </div>
           </motion.div>
-        </>
+        </motion.div>
       )}
     </AnimatePresence>
   );

@@ -867,51 +867,62 @@ export function PageBackground({ children }) {
     );
 }
 
+import { createPortal } from "react-dom";
+
 /* ════════════════════════════════════════════════════
    ANDROID APP ALERT — Floating sticky banner
    Pass downloadRef pointing to your APK section div
    ════════════════════════════════════════════════════ */
 export function AndroidAppAlert({ downloadRef }) {
-    const [visible, setVisible] = useState(false);
+    const isNative = Capacitor.isNativePlatform();
+    const [visible, setVisible] = useState(!isNative);
     const [dismissed, setDismissed] = useState(false);
     const dismissedRef = useRef(false);
-
-    const isNative = Capacitor.isNativePlatform();
 
     // Track dismissed state via ref to avoid stale closure in useEffect
     useEffect(() => {
         dismissedRef.current = dismissed;
     }, [dismissed]);
 
-    // Show banner after 2s if not dismissed
+    // Scroll and resize listener to hide the banner once the download section is in view
     useEffect(() => {
         if (isNative) return;
-        const timer = setTimeout(() => {
-            if (!dismissedRef.current) {
+
+        const checkVisibility = () => {
+            if (dismissedRef.current) {
+                setVisible(false);
+                return;
+            }
+
+            const target = downloadRef?.current;
+            if (!target) {
+                setVisible(true);
+                return;
+            }
+
+            const rect = target.getBoundingClientRect();
+            const isInView = rect.top < window.innerHeight * 0.9 && rect.bottom > 0;
+            const isNearTop = window.scrollY < 300;
+
+            if (isInView && !isNearTop) {
+                setVisible(false);
+            } else {
                 setVisible(true);
             }
-        }, 2000);
-        return () => clearTimeout(timer);
-    }, [isNative]);
+        };
 
-    // IntersectionObserver to hide the banner once the download section is visible
-    useEffect(() => {
-        if (isNative || !downloadRef?.current) return;
+        // Run initially after layout settles
+        const timer = setTimeout(checkVisibility, 200);
 
-        const observer = new IntersectionObserver(
-            ([entry]) => {
-                if (entry.isIntersecting) {
-                    setVisible(false);
-                } else if (!dismissedRef.current) {
-                    setVisible(true);
-                }
-            },
-            { threshold: 0.1 }
-        );
+        window.addEventListener("scroll", checkVisibility, { passive: true });
+        window.addEventListener("resize", checkVisibility, { passive: true });
 
-        observer.observe(downloadRef.current);
-        return () => observer.disconnect();
-    }, [downloadRef]);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener("scroll", checkVisibility);
+            window.removeEventListener("resize", checkVisibility);
+        };
+    }, [downloadRef, isNative]);
 
     const handleDismiss = (e) => {
         e.stopPropagation();
@@ -927,14 +938,16 @@ export function AndroidAppAlert({ downloadRef }) {
         }
     };
 
-    return (
+    if (typeof document === "undefined") return null;
+
+    return createPortal(
         <AnimatePresence>
             {visible && !dismissed && (
                 <motion.div
                     initial={{ y: 50, opacity: 0 }}
                     animate={{ y: 0, opacity: 1 }}
                     exit={{ y: 50, opacity: 0 }}
-                    className="fixed bottom-6 left-6 right-6 sm:left-auto sm:right-6 sm:w-96 z-50 pointer-events-auto"
+                    className="fixed bottom-6 left-6 right-6 sm:left-auto sm:right-6 sm:w-96 z-[9999] pointer-events-auto"
                 >
                     <div
                         onClick={handleScrollToDownload}
@@ -946,26 +959,30 @@ export function AndroidAppAlert({ downloadRef }) {
                         role="button"
                         tabIndex={0}
                         aria-label="View android app download section"
-                        className="p-4 rounded-2xl border border-white/10 bg-black/90 backdrop-blur-xl shadow-2xl shadow-black/50 flex gap-3.5 items-center cursor-pointer hover:border-[#E8B84B]/30 hover:shadow-[#E8B84B]/5 transition-all duration-300 text-left outline-none focus-visible:border-[#E8B84B]/50"
+                        className="group relative p-4 rounded-2xl border border-white/10 bg-zinc-950/45 backdrop-blur-xl shadow-[0_8px_32px_0_rgba(0,0,0,0.5)] flex gap-3.5 items-center cursor-pointer hover:border-[#E8B84B]/40 hover:-translate-y-1.5 hover:shadow-[0_12px_40px_rgba(232,184,75,0.12)] hover:bg-zinc-900/60 transition-all duration-300 text-left outline-none focus-visible:border-[#E8B84B]/50 overflow-hidden"
                     >
-                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#E8B84B]/20 to-rose-500/10 border border-white/10 flex items-center justify-center shrink-0">
+                        {/* Subtle background glow sweep on hover */}
+                        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-[#E8B84B]/5 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-out" />
+
+                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#E8B84B]/20 to-rose-500/10 border border-white/10 flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-6">
                             <Smartphone className="h-5 w-5 text-[#E8B84B]" />
                         </div>
                         <div className="flex-1 min-w-0">
-                            <p className="text-xs font-bold text-white/90 leading-tight mb-0.5">HailBantai Android App</p>
-                            <p className="text-[10px] text-white/45 leading-snug">Download the official app for verified lyrics, live forum feeds & instant push notifications.</p>
+                            <p className="text-xs font-bold text-white/90 leading-tight mb-0.5 transition-colors group-hover:text-[#E8B84B]">HailBantai Android App</p>
+                            <p className="text-[10px] text-white/50 leading-snug">Download the official app for verified lyrics, live forum feeds & instant push notifications.</p>
                         </div>
                         <button
                             type="button"
                             onClick={handleDismiss}
                             aria-label="Dismiss alert"
-                            className="w-6 h-6 rounded-full flex items-center justify-center bg-white/5 border border-white/10 hover:bg-white/10 text-white/50 hover:text-white transition-colors shrink-0 outline-none"
+                            className="w-6 h-6 rounded-full flex items-center justify-center bg-white/5 border border-white/10 hover:bg-rose-500/20 hover:border-rose-500/30 text-white/50 hover:text-rose-400 hover:rotate-90 transition-all duration-300 shrink-0 outline-none relative z-10"
                         >
                             <X className="h-3 w-3" />
                         </button>
                     </div>
                 </motion.div>
             )}
-        </AnimatePresence>
+        </AnimatePresence>,
+        document.body
     );
 }

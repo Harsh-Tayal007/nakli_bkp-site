@@ -36,6 +36,12 @@ export default {
         heading: ["Space Grotesk", "sans-serif"],
         body: ["Plus Jakarta Sans", "sans-serif"],
       },
+      boxShadow: {
+        '3xl': '0 35px 60px -15px rgba(0, 0, 0, 0.5)',
+      },
+      screens: {
+        'xs': '375px',
+      },
     },
   },
   plugins: [],

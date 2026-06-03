@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { mockupService } from "@/services/updates/mockupService";
 import { ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
+import { gsap } from "gsap";
 
 /* ═════════════════════════════════════════════════════════════════════════════
    VIEWPORT & SCALE CONSTANTS
@@ -20,6 +21,54 @@ const SCREEN_H = 546;
 const SITE_VW = 390;
 const SCALE = SCREEN_W / SITE_VW;            // ≈ 0.6513
 const IFRAME_H = Math.ceil(SCREEN_H / SCALE);   // ≈ 838px
+
+const MOCKUP_STYLES = `
+  .screen-glare {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0) 45%);
+      pointer-events: none;
+      z-index: 40;
+  }
+
+  .card-sheen {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      z-index: 45;
+      background: radial-gradient(400px circle at var(--mouse-x, 50%) var(--mouse-y, 50%), rgba(255,255,255,0.08) 0%, transparent 50%);
+      mix-blend-mode: screen;
+      transition: opacity 0.3s ease;
+  }
+
+  .iphone-bezel {
+      background-color: #0c0c0e;
+      box-shadow: 
+          inset 0 0 0 2px #52525B, 
+          inset 0 0 0 9px #000000, 
+          0 32px 64px rgba(0,0,0,0.65),
+          0 12px 24px rgba(0,0,0,0.4);
+      transform-style: preserve-3d;
+      transition: box-shadow 0.3s ease;
+  }
+
+  .hardware-btn-left {
+      background: linear-gradient(90deg, #52525b 0%, #18181b 100%);
+      box-shadow: 
+          -2px 0 5px rgba(0,0,0,0.8),
+          inset -1px 0 1px rgba(255,255,255,0.15),
+          inset 1px 0 2px rgba(0,0,0,0.8);
+  }
+
+  .hardware-btn-right {
+      background: linear-gradient(270deg, #52525b 0%, #18181b 100%);
+      box-shadow: 
+          2px 0 5px rgba(0,0,0,0.8),
+          inset 1px 0 1px rgba(255,255,255,0.15),
+          inset -1px 0 2px rgba(0,0,0,0.8);
+  }
+`;
 
 /* ═════════════════════════════════════════════════════════════════════════════
    NAVIGATION INTERCEPTOR — injected into the iframe after load
@@ -185,6 +234,111 @@ export function SmartphoneMockup({
   overlayEnabled = true,
   mode = "public",
 }) {
+  const containerRef = useRef(null);
+  const mockupRef = useRef(null);
+  const requestRef = useRef(0);
+
+  const hasSlides = slides?.length > 0;
+  const screenMode = mode === "admin" ? "admin" : hasSlides ? "slideshow" : "live";
+
+  /* ── 3D Tilt and Mouse Move Sheen Handler ── */
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const handleMouseMove = (e) => {
+      cancelAnimationFrame(requestRef.current);
+      requestRef.current = requestAnimationFrame(() => {
+        if (el && mockupRef.current) {
+          const rect = el.getBoundingClientRect();
+          const mouseX = e.clientX - rect.left;
+          const mouseY = e.clientY - rect.top;
+          
+          el.style.setProperty("--mouse-x", `${mouseX}px`);
+          el.style.setProperty("--mouse-y", `${mouseY}px`);
+
+          const xVal = (mouseX / rect.width - 0.5) * 2;
+          const yVal = (mouseY / rect.height - 0.5) * 2;
+
+          gsap.to(mockupRef.current, {
+            rotationY: xVal * 12,
+            rotationX: -yVal * 12,
+            ease: "power3.out",
+            duration: 1.2,
+          });
+        }
+      });
+    };
+
+    const handleMouseLeave = () => {
+      cancelAnimationFrame(requestRef.current);
+      if (mockupRef.current) {
+        gsap.to(mockupRef.current, {
+          rotationY: 0,
+          rotationX: 0,
+          ease: "power3.out",
+          duration: 1.5,
+        });
+      }
+    };
+
+    el.addEventListener("mousemove", handleMouseMove);
+    el.addEventListener("mouseleave", handleMouseLeave);
+    
+    return () => {
+      el.removeEventListener("mousemove", handleMouseMove);
+      el.removeEventListener("mouseleave", handleMouseLeave);
+      cancelAnimationFrame(requestRef.current);
+    };
+  }, []);
+
+  /* ── Scroll Wheel Event Forwarding to Iframe ── */
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const handleWheel = (e) => {
+      if (screenMode === "live" && iframeRef.current) {
+        try {
+          const iframeWin = iframeRef.current.contentWindow;
+          const iframeDoc = iframeRef.current.contentDocument || iframeWin?.document;
+          if (iframeWin && iframeDoc) {
+            const scrollEl = iframeDoc.scrollingElement || iframeDoc.documentElement || iframeDoc.body;
+            if (scrollEl) {
+              const scrollTop = scrollEl.scrollTop;
+              const scrollHeight = scrollEl.scrollHeight;
+              const clientHeight = scrollEl.clientHeight;
+
+              // If scrolling up and already at the top, let the parent page scroll
+              if (e.deltaY < 0 && scrollTop <= 0) {
+                return;
+              }
+
+              // If scrolling down and already at the bottom, let the parent page scroll
+              if (e.deltaY > 0 && scrollTop + clientHeight >= scrollHeight - 1) {
+                return;
+              }
+
+              // Otherwise, forward scroll to the mockup iframe and prevent parent page scrolling
+              iframeWin.scrollBy({
+                top: e.deltaY,
+                behavior: "auto",
+              });
+              e.preventDefault();
+            }
+          }
+        } catch (err) {
+          // Ignore cross-origin warnings or read errors and do not block parent scrolling
+        }
+      }
+    };
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", handleWheel);
+    };
+  }, [screenMode]);
+
   /* ── Slideshow ── */
   const [currentIdx, setCurrentIdx] = useState(activeSlideIndex);
 
@@ -294,15 +448,18 @@ export function SmartphoneMockup({
     transition: "all 0.25s cubic-bezier(0.4,0,0.2,1)",
   });
 
-  const hasSlides = slides?.length > 0;
   const activeSlide = slides?.[currentIdx] ?? null;
-  const screenMode = mode === "admin" ? "admin" : hasSlides ? "slideshow" : "live";
 
   /* ═══════════════════════════════════════════════════════════════════════════
      RENDER
   ═════════════════════════════════════════════════════════════════════════════ */
-  return (
-    <div className="relative flex flex-col items-center select-none group isolate">
+    return (
+    <div
+      ref={containerRef}
+      className="relative flex flex-col items-center select-none group isolate"
+      style={{ perspective: "1500px" }}
+    >
+      <style dangerouslySetInnerHTML={{ __html: MOCKUP_STYLES }} />
 
       {/* Ambient glow */}
       <div
@@ -312,32 +469,29 @@ export function SmartphoneMockup({
 
       {/* ── BEZEL ── */}
       <div
-        className="relative z-10 flex flex-col rounded-[3rem] bg-[#0c0c0e]"
+        ref={mockupRef}
+        className="relative z-10 flex flex-col rounded-[3rem] iphone-bezel will-change-transform transform-style-3d"
         style={{
           width: `${SCREEN_W + 18}px`,
           height: `${SCREEN_H + 18}px`,
-          boxShadow:
-            "0 0 0 9px #18181b, " +
-            "0 0 0 10px #2a2a2e, " +
-            "0 32px 64px rgba(0,0,0,0.65)",
         }}
       >
         {/* Side buttons */}
-        <div className="absolute -left-[11px] top-[88px]  w-[4px] h-[30px] rounded-l-full bg-[#27272a]" />
-        <div className="absolute -left-[11px] top-[128px] w-[4px] h-[30px] rounded-l-full bg-[#27272a]" />
-        <div className="absolute -right-[11px] top-[108px] w-[4px] h-[46px] rounded-r-full bg-[#27272a]" />
+        <div className="absolute -left-[11px] top-[88px] w-[4px] h-[30px] rounded-l-full hardware-btn-left" />
+        <div className="absolute -left-[11px] top-[128px] w-[4px] h-[30px] rounded-l-full hardware-btn-left" />
+        <div className="absolute -right-[11px] top-[108px] w-[4px] h-[46px] rounded-r-full hardware-btn-right" />
 
         {/* Dynamic Island */}
-        <div className="absolute top-[13px] left-1/2 -translate-x-1/2 w-[86px] h-[19px] bg-black rounded-full z-40 flex items-center justify-between px-[10px]">
+        <div className="absolute top-[13px] left-1/2 -translate-x-1/2 w-[86px] h-[19px] bg-black rounded-full z-50 flex items-center justify-between px-[10px] shadow-[inset_0_-1px_2px_rgba(255,255,255,0.15)]">
           <div className="w-[5px] h-[5px] rounded-full bg-zinc-800" />
-          <div className="w-[9px]  h-[7px] rounded-full bg-zinc-900/80" />
+          <div className="w-[9px] h-[7px] rounded-full bg-[#0a0a0f] border border-zinc-800 flex items-center justify-center">
+            <div className="w-1 h-1 rounded-full bg-blue-900/60 animate-pulse" />
+          </div>
         </div>
 
         {/* Glossy sheen */}
-        <div
-          className="absolute inset-0 rounded-[3rem] pointer-events-none z-40"
-          style={{ background: "linear-gradient(135deg, rgba(255,255,255,0.042) 0%, transparent 48%)" }}
-        />
+        <div className="absolute inset-0 rounded-[3rem] pointer-events-none z-40 screen-glare" />
+        <div className="absolute inset-0 rounded-[3rem] pointer-events-none z-40 card-sheen" />
 
         {/* ── SCREEN (margin:9px = visual border width) ── */}
         <div
