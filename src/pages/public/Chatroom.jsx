@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, memo, useMemo } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate, Link } from "react-router-dom";
 import { client, databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
@@ -1201,23 +1202,23 @@ export function Chatroom() {
 
       const olderMessages = [...res.documents].reverse();
 
-      setMessages(prev => {
-        const existingIds = new Set(prev.map(m => m.$id));
-        const filteredOlder = olderMessages.filter(m => !existingIds.has(m.$id));
-        return [...filteredOlder, ...prev];
+      flushSync(() => {
+        setMessages(prev => {
+          const existingIds = new Set(prev.map(m => m.$id));
+          const filteredOlder = olderMessages.filter(m => !existingIds.has(m.$id));
+          return [...filteredOlder, ...prev];
+        });
       });
 
       if (res.documents.length < limit) {
         setHasMore(false);
       }
 
-      setTimeout(() => {
-        if (scrollContainerRef.current) {
-          const newScrollHeight = scrollContainerRef.current.scrollHeight;
-          const diff = newScrollHeight - oldScrollHeight;
-          scrollContainerRef.current.scrollTop = oldScrollTop + diff;
-        }
-      }, 50);
+      if (scrollContainerRef.current) {
+        const newScrollHeight = scrollContainerRef.current.scrollHeight;
+        const diff = newScrollHeight - oldScrollHeight;
+        scrollContainerRef.current.scrollTop = oldScrollTop + diff;
+      }
 
     } catch (e) {
       console.error("Failed to load older messages:", e);
@@ -1269,6 +1270,14 @@ export function Chatroom() {
     const onViewportChange = () => {
       if (!rootEl) return;
       
+      // Determine if the user was near the bottom before the height change
+      let wasNearBottom = false;
+      if (scrollContainerRef.current) {
+        const el = scrollContainerRef.current;
+        const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+        wasNearBottom = distanceToBottom < 150;
+      }
+      
       const height = vv.height;
       const offsetTop = vv.offsetTop;
       
@@ -1276,12 +1285,14 @@ export function Chatroom() {
       rootEl.style.setProperty("height", `${height}px`, "important");
       rootEl.style.setProperty("top", `${offsetTop}px`, "important");
       
-      // Force scroll to bottom when keyboard opens to keep conversation history in view
-      requestAnimationFrame(() => {
-        if (scrollContainerRef.current) {
-          scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
-        }
-      });
+      // Force scroll to bottom when keyboard opens to keep conversation history in view only if the user was already near the bottom
+      if (wasNearBottom) {
+        requestAnimationFrame(() => {
+          if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+          }
+        });
+      }
     };
 
     // Listen to both resize and scroll on visualViewport to ensure instantaneous feedback
@@ -2102,6 +2113,19 @@ export function Chatroom() {
             color: rgba(255, 255, 255, 0.85) !important;
           }
         }
+
+        /* GPU hardware acceleration and render-layer optimizations */
+        .chatroom-root .chat-messages {
+          will-change: scroll-position;
+          transform: translate3d(0, 0, 0);
+          -webkit-transform: translate3d(0, 0, 0);
+        }
+
+        .chatroom-root [id^="msg-"] {
+          will-change: transform, opacity;
+          backface-visibility: hidden;
+          -webkit-backface-visibility: hidden;
+        }
       `}</style>
 
       {/* Lightbox */}
@@ -2145,11 +2169,6 @@ export function Chatroom() {
           ref={scrollContainerRef}
           onScroll={handleScroll}
           className="chat-messages no-scrollbar px-4 py-3 bg-[#0d0d0e]"
-          style={{
-            /* Blur the whole messages area when drag mode is active (the lifted bubble
-               re-escapes via z-index + its own non-blurred parent element) */
-            transition: "filter 0.25s ease",
-          }}
         >
           {hasMore && (
             <div className="flex justify-center py-2 shrink-0">

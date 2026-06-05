@@ -500,14 +500,21 @@ const DropdownMenuPage = React.forwardRef(({ id, children, className, ...props }
   const [pageNode, setPageNode] = React.useState(null);
 
   React.useEffect(() => {
-    if (isActive && pageNode) {
+    if (isActive && pageNode && history.length > 1) {
       const observer = new ResizeObserver((entries) => {
-        setMenuHeight(entries[0].borderBoxSize?.[0]?.blockSize ?? entries[0].contentRect.height);
+        if (!entries || entries.length === 0) return;
+        const entry = entries[0];
+        const measuredHeight = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+        requestAnimationFrame(() => {
+          setMenuHeight(measuredHeight);
+        });
       });
       observer.observe(pageNode);
       return () => observer.disconnect();
+    } else if (isActive && history.length <= 1) {
+      setMenuHeight(null);
     }
-  }, [isActive, pageNode, setMenuHeight]);
+  }, [isActive, pageNode, history.length, setMenuHeight]);
 
   const staggeredChildren = React.Children.map(children, (child, index) => {
     if (React.isValidElement(child)) return React.cloneElement(child, { style: { ...child.props.style, "--m3-stagger": id === "main" ? index : index + 1 } });

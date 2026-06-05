@@ -235,7 +235,7 @@ export function DashboardSidebar({ onSearchOpen, onAuthRequired }) {
     <motion.aside
       initial={false}
       animate={{
-        x: isMobile ? (isOpen ? 0 : -(EXPANDED_W + 8)) : 0,
+        x: expanded ? 0 : -(EXPANDED_W + 8),
       }}
       transition={{ type: "spring", stiffness: 380, damping: 36 }}
       onMouseEnter={() => { if (!isMobile && !isPinned) setIsOpen(true); }}
@@ -245,9 +245,8 @@ export function DashboardSidebar({ onSearchOpen, onAuthRequired }) {
       // strip on the left edge, giving a seamless full-height panel look.
       style={{
         zIndex: 60,
-        width: expanded ? EXPANDED_W : COLLAPSED_W,
+        width: EXPANDED_W,
         willChange: "transform",
-        transition: "width 0.18s ease",
         paddingBottom: "env(safe-area-inset-bottom, 0px)"
       }}
     >
@@ -561,7 +560,7 @@ export function DashboardLayout() {
   const [authModalTitle, setAuthModalTitle] = useState("Sign in to use Dashboard");
 
   // When pinned the sidebar occupies real space; when collapsed it floats over content
-  const sidebarWidth = isMobile ? 0 : (isPinned ? EXPANDED_W : COLLAPSED_W);
+  const sidebarWidth = isMobile ? 0 : (isPinned ? EXPANDED_W : 0);
 
   const { toast: streakToast, hideStreakToast } = useStreakToastStore();
 
@@ -638,11 +637,10 @@ export function DashboardLayout() {
       */}
       <motion.div
         initial={false}
-        animate={{ x: sidebarWidth }}
+        animate={{ marginLeft: sidebarWidth }}
         transition={{ type: "spring", stiffness: 320, damping: 32 }}
         className="flex flex-col h-screen overflow-hidden relative"
         style={{
-          willChange: "transform",
           width: isMobile ? "100%" : `calc(100% - ${sidebarWidth}px)`,
           flexGrow: 0,
           flexShrink: 0,

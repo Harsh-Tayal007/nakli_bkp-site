@@ -116,7 +116,7 @@ export function GlobalLayout() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTitle, setAuthModalTitle] = useState("Sign in to use Dashboard");
 
-  const sidebarWidth = isMobile ? 0 : (isPinned ? EXPANDED_W : COLLAPSED_W);
+  const sidebarWidth = isMobile ? 0 : (isPinned ? EXPANDED_W : 0);
 
   const { toast: streakToast, hideStreakToast } = useStreakToastStore();
 
@@ -206,20 +206,18 @@ export function GlobalLayout() {
         }} />
 
         {/* Main column */}
-        <motion.div
-          initial={false}
-          animate={{ x: sidebarWidth }}
-          transition={{ type: "spring", stiffness: 320, damping: 32 }}
+        <div
           className="flex flex-col min-h-screen relative"
           style={{
-            willChange: "transform",
+            marginLeft: sidebarWidth,
             width: isMobile ? "100%" : `calc(100% - ${sidebarWidth}px)`,
             flexGrow: 0,
             flexShrink: 0,
-            flexBasis: "auto"
+            flexBasis: "auto",
+            transition: "margin-left 0.3s cubic-bezier(0.22, 1, 0.36, 1), width 0.3s cubic-bezier(0.22, 1, 0.36, 1)"
           }}
         >
-          <GlobalNavbar hideLogo={!isMobile} />
+          <GlobalNavbar hideLogo />
 
           {/* Scrollable page content */}
           <main ref={setMainRef} className="flex-1 flex flex-col justify-between">
@@ -251,7 +249,7 @@ export function GlobalLayout() {
               scroller={window}
             />
           </main>
-        </motion.div>
+        </div>
 
         <UserSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
 

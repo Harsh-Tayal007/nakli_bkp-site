@@ -210,8 +210,8 @@ export function CinematicFooter({ config = {}, onDownloadApk, latestApkVersion, 
                 <div className="w-10 h-10 rounded-full overflow-hidden border border-white/10 group-hover:border-[#E11D48]/40 transition-colors shadow-lg">
                   <img src="/logo.png" alt="" className="w-full h-full object-cover" />
                 </div>
-                <span className="font-extrabold text-2xl tracking-tighter text-white">
-                  <span className="text-[#E11D48]">H</span>ail<span className="text-[#E11D48]">B</span>antai
+                <span className="font-extrabold text-2xl tracking-tighter">
+                  <span className="text-[#E11D48]">HAIL</span><span className="text-white">BANTAI</span>
                 </span>
               </Link>
               <p className="text-zinc-300 text-sm max-w-md font-light leading-relaxed">

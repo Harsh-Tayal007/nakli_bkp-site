@@ -70,13 +70,9 @@
     scroll-behavior: smooth;
   }
 
-  html,
   body {
     max-width: 100%;
-    overflow-x: hidden;
-  }
-
-  body {
+    overflow-x: clip;
     @apply bg-background text-foreground font-body antialiased transition-colors duration-300;
   }
 

@@ -32,7 +32,6 @@ function StreakTracker() {
 /* ─── Layouts & Guards (always loaded immediately) ─── */
 import { GlobalLayout } from "@/components/layout/GlobalLayout";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
-import { SidebarProvider } from "@/context/SidebarContext";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { N8nWorkflowBlock } from "@/components/admin/N8nWorkflowBlock";
@@ -1074,7 +1073,7 @@ export function AppRoutes() {
           </Route>
 
           {/* Site Layout (Collapsible Sidebar, Top Header with avatar & page title) */}
-          <Route element={<SidebarProvider><DashboardLayout /></SidebarProvider>}>
+          <Route element={<DashboardLayout />}>
             {/* Public Pages with Sidebar */}
             <Route path="/archive" element={<Archive />} />
             <Route path="/archive/:id" element={<ProofDetail />} />
@@ -1098,7 +1097,7 @@ export function AppRoutes() {
           </Route>
 
           {/* Admin Dashboard Layout (Dedicated Admin Sidebar, No Global Navbar) */}
-          <Route path="/admin" element={<AdminRoute><SidebarProvider><AdminLayout /></SidebarProvider></AdminRoute>}>
+          <Route path="/admin" element={<AdminRoute><AdminLayout /></AdminRoute>}>
             <Route index element={<AdminDashboardHome />} />
             <Route path="milestones" element={<Proofs />} />
             <Route path="artist" element={<ArtistHubEditor />} />
