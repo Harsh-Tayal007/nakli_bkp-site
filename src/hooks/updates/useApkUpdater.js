@@ -12,11 +12,7 @@ export function useApkUpdater() {
   const [isWhatsNewApkOpen, setIsWhatsNewApkOpen] = useState(false);
 
   const getSiteUrl = useCallback(() => {
-    const origin = window.location.origin;
-    if (origin.includes("localhost") || origin.includes("127.0.0.1") || origin.includes("192.168.")) {
-      return "http://localhost:5173";
-    }
-    return "https://hailbantai.in"; // Production domain fallback
+    return "https://hailbantai.vercel.app";
   }, []);
 
   const checkForApkUpdates = useCallback(async () => {
@@ -102,7 +98,9 @@ export function useApkUpdater() {
   }, []);
 
   const applyApkUpdate = useCallback(async () => {
-    setIsApkAlertOpen(false);
+    if (!apkUpdateAvailable?.isMandatory) {
+      setIsApkAlertOpen(false);
+    }
     const downloadUrl = `${getSiteUrl()}/#download`;
     try {
       console.log(`[APK Updater] Launching external browser for URL: ${downloadUrl}`);
@@ -111,7 +109,7 @@ export function useApkUpdater() {
       console.error("[APK Updater] Browser.open failed, falling back to window.open:", err);
       window.open(downloadUrl, "_blank");
     }
-  }, [getSiteUrl]);
+  }, [getSiteUrl, apkUpdateAvailable]);
 
   const postponeApkUpdate = useCallback(() => {
     setIsApkAlertOpen(false);

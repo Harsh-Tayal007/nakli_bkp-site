@@ -1,5 +1,6 @@
 // src/pages/public/Home.jsx
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@/hooks/useQuery";
 import { cacheKey } from "@/lib/queryCache";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -77,19 +78,28 @@ function StepCard({ number, title, children, isExpanded, onToggle }) {
 
 /* ─── Past Releases Drawer ─── */
 function PastReleasesDrawer({ open, onClose, releases, onDownload, downloadingFileId, onDownloadApk }) {
-  return (
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    return () => setMounted(false);
+  }, []);
+
+  if (!mounted) return null;
+
+  return createPortal(
     <>
       <AnimatePresence>
         {open && (
           <motion.div key="bd" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            onClick={onClose} className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm" />
+            onClick={onClose} className="fixed inset-0 z-[99999] bg-black/70 backdrop-blur-sm" />
         )}
       </AnimatePresence>
       <AnimatePresence>
         {open && (
           <motion.div key="pn" initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 350, damping: 35 }}
-            className="fixed inset-y-0 right-0 z-[110] w-full sm:w-[380px] bg-[#0e0e10] border-l border-white/5 shadow-2xl flex flex-col"
+            className="fixed inset-y-0 right-0 z-[99999] w-full sm:w-[380px] bg-[#0e0e10] border-l border-white/5 shadow-2xl flex flex-col"
             style={{ paddingTop: "calc(1rem + env(safe-area-inset-top,0px))", paddingBottom: "calc(1rem + env(safe-area-inset-bottom,0px))" }}
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-white/5">
@@ -99,7 +109,7 @@ function PastReleasesDrawer({ open, onClose, releases, onDownload, downloadingFi
               </div>
               <button onClick={onClose} className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"><X className="h-5 w-5" /></button>
             </div>
-            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+            <div className="flex-1 overflow-y-auto p-6 pb-20 space-y-4">
               {releases.map((rel) => (
                 <div key={rel.$id} className="p-4 rounded-xl bg-white/[0.02] border border-white/5 hover:border-primary/10 transition-all">
                   <div className="flex items-center justify-between mb-2">
@@ -109,7 +119,9 @@ function PastReleasesDrawer({ open, onClose, releases, onDownload, downloadingFi
                     </span>
                   </div>
                   {rel.releaseNotes && (
-                    <p className="text-xs text-zinc-400 leading-relaxed mb-3">{rel.releaseNotes.replace(/^[\s\-•*]+/, "").trim()}</p>
+                    <p className="text-xs text-zinc-400 leading-relaxed mb-3 whitespace-pre-line">
+                      {rel.releaseNotes.replace(/^\[MANDATORY\]\s*/i, "").trim()}
+                    </p>
                   )}
                   <div className="flex items-center justify-between border-t border-white/5 pt-3">
                     <span className="text-[9px] text-zinc-500 font-mono">Size: {rel.fileSize || "14MB"}</span>
@@ -133,7 +145,8 @@ function PastReleasesDrawer({ open, onClose, releases, onDownload, downloadingFi
           </motion.div>
         )}
       </AnimatePresence>
-    </>
+    </>,
+    document.body
   );
 }
 
