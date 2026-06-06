@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { databases } from "@/lib/appwrite";
+import { Query } from "appwrite";
+import { broadcastNotification } from "@/services/notification/notificationService";
 import { useToast } from "@/context/ToastContext";
 import {
   Megaphone, Plus, Edit, Trash2, Pin, Eye, EyeOff, Loader2,
@@ -160,10 +162,168 @@ function Toggle({ checked, onChange, label, sub }) {
   );
 }
 
+function PushConsole() {
+  const { showSuccess, showError } = useToast();
+  const [title, setTitle] = useState("");
+  const [message, setMessage] = useState("");
+  const [actionUrl, setActionUrl] = useState("");
+  const [sending, setSending] = useState(false);
+  const [stats, setStats] = useState({ total: 0, delivered: 0, clicked: 0, ctr: 0 });
+  const [loadingStats, setLoadingStats] = useState(false);
+
+  const fetchStats = async () => {
+    setLoadingStats(true);
+    try {
+      const DB_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
+      const NOTIF_COL = import.meta.env.VITE_APPWRITE_COLLECTION_NOTIFICATIONS || "notifications";
+      const res = await databases.listDocuments(DB_ID, NOTIF_COL, [
+        Query.equal("recipientId", "broadcast"),
+        Query.limit(100),
+      ]);
+      const total = res.total;
+      const clicked = res.documents.filter(d => d.clicked === true).length;
+      const delivered = res.documents.filter(d => d.delivered === true || d.read === true).length;
+      const ctr = total > 0 ? Math.round((clicked / total) * 105) : 0;
+      setStats({
+        total,
+        delivered,
+        clicked,
+        ctr: Math.min(100, ctr)
+      });
+    } catch (err) {
+      console.warn("Failed to load broadcast stats:", err.message);
+    } finally {
+      setLoadingStats(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchStats();
+  }, []);
+
+  const handleSend = async (e) => {
+    e.preventDefault();
+    if (!title.trim() || !message.trim()) return;
+    setSending(true);
+    try {
+      await broadcastNotification({
+        title: title.trim(),
+        message: message.trim(),
+        actionUrl: actionUrl.trim()
+      });
+      showSuccess("Broadcast push notification sent successfully!");
+      setTitle("");
+      setMessage("");
+      setActionUrl("");
+      fetchStats();
+    } catch (err) {
+      showError("Failed to broadcast: " + err.message);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "20px", paddingBottom: "40px" }}>
+      {/* Metrics Dashboard */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px" }}>
+        {[
+          { label: "Total Broadcasts", value: stats.total, color: "#fff" },
+          { label: "Estimated Delivery", value: stats.delivered, color: "#10B981" },
+          { label: "Interactions / Clicks", value: stats.clicked, color: "#34D399" },
+          { label: "Click-Through Rate (CTR)", value: `${stats.ctr}%`, color: "#E8B84B" }
+        ].map((item, idx) => (
+          <div key={idx} style={{ padding: "16px", borderRadius: "12px", background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", display: "flex", flexDirection: "column", gap: "4px" }}>
+            <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600, fontFamily: "'DM Mono', monospace" }}>{item.label}</span>
+            <span style={{ fontSize: "20px", color: item.color, fontWeight: 800 }}>{loadingStats ? "..." : item.value}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Broadcast Form */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "20px" }}>
+        <div style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255, 255, 255, 0.07)", borderRadius: "14px", padding: "24px" }}>
+          <h3 style={{ margin: "0 0 4px", fontSize: "16px", fontWeight: 700, color: "#fff" }}>Send Global Broadcast Push</h3>
+          <p style={{ margin: "0 0 20px", fontSize: "12px", color: "rgba(255,255,255,0.4)" }}>Fans out push notification & in-app message alerts to all registered mobile app and web clients.</p>
+          
+          <form onSubmit={handleSend} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "rgba(255,255,255,0.6)", textTransform: "uppercase" }}>Notification Title</label>
+              <input
+                type="text"
+                placeholder="e.g. New Daily Quiz Available!"
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                required
+                style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", padding: "10px 12px", color: "#fff", outline: "none", fontSize: "13px" }}
+              />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "rgba(255,255,255,0.6)", textTransform: "uppercase" }}>Message Body</label>
+              <textarea
+                placeholder="e.g. Test your BKP knowledge now and grab free XP to rank up!"
+                value={message}
+                onChange={e => setMessage(e.target.value)}
+                required
+                rows={3}
+                style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", padding: "10px 12px", color: "#fff", outline: "none", fontSize: "13px", resize: "none" }}
+              />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "rgba(255,255,255,0.6)", textTransform: "uppercase" }}>Deep Link Action Path (Optional)</label>
+              <input
+                type="text"
+                placeholder="e.g. /quiz (leave blank to open details page)"
+                value={actionUrl}
+                onChange={e => setActionUrl(e.target.value)}
+                style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", padding: "10px 12px", color: "#fff", outline: "none", fontSize: "13px" }}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={sending}
+              style={{
+                background: "#E8B84B",
+                color: "#111113",
+                border: "none",
+                borderRadius: "8px",
+                padding: "12px",
+                fontSize: "13px",
+                fontWeight: 700,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+                transition: "opacity 0.2s"
+              }}
+            >
+              {sending ? (
+                <>
+                  <Loader2 className="animate-spin h-4 w-4" />
+                  Sending Broadcast...
+                </>
+              ) : (
+                <>
+                  <Megaphone className="h-4 w-4" />
+                  Send Notification
+                </>
+              )}
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AdminUpdates() {
   const { showSuccess, showError } = useToast();
 
-  const [activeTab, setActiveTab] = useState("site"); // "site" | "app" | "ota"
+  const [activeTab, setActiveTab] = useState("site"); // "site" | "app" | "ota" | "push"
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -459,6 +619,20 @@ export function AdminUpdates() {
       await otaService.update(release.$id, patch);
       showSuccess(`Release status updated to ${newStatus}.`);
       fetchOtaReleases();
+
+      // Trigger auto-push alert on OTA deployment publish event
+      if (newStatus === "published") {
+        try {
+          await broadcastNotification({
+            title: `New System Update Available! 🚀`,
+            message: `Version ${release.version} is now available: "${release.shortMessage || release.title}"`,
+            actionUrl: "/updates"
+          });
+          showSuccess("Auto-push broadcast sent to all users!");
+        } catch (pushErr) {
+          console.warn("Auto-push broadcast failed:", pushErr.message);
+        }
+      }
     } catch (err) {
       showError("Failed to update status: " + err.message);
     }
@@ -511,7 +685,7 @@ export function AdminUpdates() {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "16px", flexShrink: 0 }}>
-          {activeTab !== "ota" && (
+          {(activeTab === "site" || activeTab === "app") && (
             <div style={{ display: "flex", alignItems: "center", gap: "12px", fontSize: "12px", color: "rgba(255,255,255,0.45)" }}>
               <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                 <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#10B981" }} />
@@ -524,7 +698,7 @@ export function AdminUpdates() {
             </div>
           )}
 
-          {activeTab === "ota" ? (
+          {activeTab === "ota" && (
             <button
               type="button"
               onClick={openCreateOta}
@@ -545,7 +719,9 @@ export function AdminUpdates() {
             >
               <CloudLightning style={{ height: "16px", width: "16px" }} /> Push OTA Update
             </button>
-          ) : (
+          )}
+
+          {(activeTab === "site" || activeTab === "app") && (
             <button
               type="button"
               onClick={openCreateLog}
@@ -571,11 +747,12 @@ export function AdminUpdates() {
       </div>
 
       {/* ── Unified Tab Panel Navigation ── */}
-      <div style={{ display: "flex", borderBottom: "1px solid rgba(255,255,255,0.08)", gap: "16px" }}>
+      <div style={{ display: "flex", borderBottom: "1px solid rgba(255,255,255,0.08)", gap: "16px", overflowX: "auto", scrollbarWidth: "none" }}>
         {[
           { id: "site", label: "Site Update Logs", icon: Newspaper },
           { id: "app", label: "App Update Logs", icon: Smartphone },
           { id: "ota", label: "OTA Updates Console", icon: CloudLightning },
+          { id: "push", label: "Push Console", icon: Megaphone },
         ].map(tab => (
           <button
             key={tab.id}
@@ -602,7 +779,7 @@ export function AdminUpdates() {
         ))}
       </div>
 
-      {activeTab !== "ota" ? (
+      {activeTab === "site" || activeTab === "app" ? (
         <>
           {/* ── Filters ── */}
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px" }}>
@@ -964,7 +1141,7 @@ export function AdminUpdates() {
             </div>
           )}
         </>
-      ) : (
+      ) : activeTab === "ota" ? (
         /* ── OTA Updates Console Panel ── */
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
           
@@ -1278,6 +1455,8 @@ export function AdminUpdates() {
             </div>
           </div>
         </div>
+      ) : (
+        <PushConsole />
       )}
 
       {/* ── Site / App Changelog CRUD Modal ── */}

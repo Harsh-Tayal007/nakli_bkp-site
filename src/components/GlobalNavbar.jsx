@@ -26,6 +26,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/context/SidebarContext";
+import NotificationBell from "@/components/common/navigation/NotificationBell";
 // Custom dropdown elements implemented inline to fix scroll freezing and shifts
 
 /* ─── inject fire pulse once ──────────────────────────────────── */
@@ -33,6 +34,9 @@ if (typeof document !== "undefined" && !document.getElementById("__navbar-styles
     const s = document.createElement("style");
     s.id = "__navbar-styles__";
     s.textContent = `
+    :root {
+      --navbar-height: 68px;
+    }
     @keyframes pulse-fire {
       0%, 100% { transform: scale(1); }
       50%       { transform: scale(1.22) rotate(-5deg); }
@@ -79,7 +83,7 @@ function PortalTip({ anchorRef, visible, children }) {
 
     if (!visible) return null;
 
-    const NAVBAR_H = 72;
+    const NAVBAR_H = 68;
     const TIP_TOP = NAVBAR_H + 8;
     const centreLeft = coords.left + coords.width / 2;
 
@@ -139,8 +143,8 @@ function IconTip({ children, title, sub }) {
             <PortalTip anchorRef={anchorRef} visible={visible}>
                 <div
                     style={{
-                        background: "#1c1c22",
-                        backdropFilter: "blur(16px)",
+                        background: "var(--tip-bg, #1c1c22)",
+                        backdropFilter: "var(--tip-backdrop-filter, blur(16px))",
                         border: "1px solid rgba(255,255,255,0.1)",
                         borderRadius: "10px",
                         padding: "9px 14px",
@@ -210,8 +214,8 @@ function StreakPill({ days, username }) {
             <PortalTip anchorRef={anchorRef} visible={visible}>
                 <div
                     style={{
-                        background: "#1c1c22",
-                        backdropFilter: "blur(20px)",
+                        background: "var(--streak-tip-bg, #1c1c22)",
+                        backdropFilter: "var(--streak-tip-backdrop-filter, blur(20px))",
                         border: "1px solid rgba(249,115,22,0.25)",
                         borderRadius: "16px",
                         padding: "16px 18px",
@@ -469,7 +473,7 @@ export function GlobalNavbar({ hideLogo = false }) {
     return (
         <header
             style={{
-                height: "calc(72px + env(safe-area-inset-top, 0px))",
+                height: "calc(var(--navbar-height, 72px) + env(safe-area-inset-top, 0px))",
                 paddingTop: "env(safe-area-inset-top, 0px)",
                 flexShrink: 0,
                 position: "sticky",
@@ -480,9 +484,9 @@ export function GlobalNavbar({ hideLogo = false }) {
                 justifyContent: "space-between",
                 paddingLeft: "24px",
                 paddingRight: "24px",
-                background: "rgba(12,12,14,0.88)",
-                backdropFilter: "blur(20px) saturate(140%)",
-                WebkitBackdropFilter: "blur(20px) saturate(140%)",
+                background: "var(--nav-bg, rgba(12,12,14,0.88))",
+                backdropFilter: "var(--nav-backdrop-filter, blur(20px) saturate(140%))",
+                WebkitBackdropFilter: "var(--nav-backdrop-filter, blur(20px) saturate(140%))",
                 borderBottom: "1px solid rgba(255,255,255,0.07)",
                 overflow: "visible",
             }}
@@ -543,67 +547,6 @@ export function GlobalNavbar({ hideLogo = false }) {
                         <span style={{ color: "#ffffff" }}>Bantai</span>
                     </Link>
                 </div>
-
-                {/* Mobile Logo/Brand: Rendered on mobile when hideLogo is false */}
-                <div className="lg:hidden">
-                    {!hideLogo && (
-                        <Link
-                            to="/"
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "10px",
-                                textDecoration: "none",
-                            }}
-                            onMouseEnter={e => {
-                                const ring = e.currentTarget.querySelector(".logo-ring");
-                                if (ring) {
-                                    ring.style.borderColor = "rgba(225,29,72,0.45)";
-                                    ring.style.boxShadow = "0 0 0 4px rgba(225,29,72,0.1)";
-                                }
-                            }}
-                            onMouseLeave={e => {
-                                const ring = e.currentTarget.querySelector(".logo-ring");
-                                if (ring) {
-                                    ring.style.borderColor = "rgba(255,255,255,0.12)";
-                                    ring.style.boxShadow = "none";
-                                }
-                            }}
-                        >
-                            <div
-                                className="logo-ring"
-                                style={{
-                                    width: "36px",
-                                    height: "36px",
-                                    borderRadius: "50%",
-                                    overflow: "hidden",
-                                    border: "1px solid rgba(255,255,255,0.12)",
-                                    background: "rgba(255,255,255,0.04)",
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    flexShrink: 0,
-                                    transition: "border-color 0.2s, box-shadow 0.2s",
-                                }}
-                            >
-                                <img
-                                    src="/logo.png"
-                                    alt="HailBantai"
-                                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                                    onError={(e) => {
-                                        e.currentTarget.style.display = "none";
-                                        e.currentTarget.parentElement.innerHTML =
-                                            `<span style="font-size:11px;font-weight:900;color:#E11D48">HB</span>`;
-                                    }}
-                                />
-                            </div>
-                            <span style={{ fontSize: "20px", fontWeight: 900, letterSpacing: "-0.5px", lineHeight: 1 }}>
-                                <span style={{ color: "#E11D48" }}>HAIL</span>
-                                <span style={{ color: "#ffffff" }}>Bantai</span>
-                            </span>
-                        </Link>
-                    )}
-                </div>
             </div>
 
             {/* ── Right cluster ── */}
@@ -650,12 +593,15 @@ export function GlobalNavbar({ hideLogo = false }) {
 
                 {/* Auth */}
                 {user ? (
-                    <ProfileDropdown
-                        user={user}
-                        profile={profile}
-                        isAdmin={isAdmin}
-                        onLogout={handleLogout}
-                    />
+                    <>
+                        <NotificationBell />
+                        <ProfileDropdown
+                            user={user}
+                            profile={profile}
+                            isAdmin={isAdmin}
+                            onLogout={handleLogout}
+                        />
+                    </>
                 ) : (
                     <Button
                         asChild

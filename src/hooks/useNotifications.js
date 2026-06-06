@@ -1,0 +1,245 @@
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useAuthStore } from "@/store/useAuthStore";
+import { client } from "@/lib/appwrite";
+import {
+  getNotifications,
+  getUnreadCount,
+  markAsRead,
+  markAllAsRead,
+  deleteNotification,
+  markAsDelivered,
+} from "@/services/notification/notificationService";
+import { usePush } from "@/context/PushNotificationContext";
+import { drainNotificationQueue } from "@/utils/notificationQueue";
+
+const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
+const NOTIF_COL   = import.meta.env.VITE_APPWRITE_COLLECTION_NOTIFICATIONS || "notifications";
+
+const TYPE_VERB = {
+  reply: "replied to your post",
+  mention: "mentioned you",
+  follow: "started following you",
+  broadcast: "announces",
+  streak: "streak reminder",
+  system: "system alert",
+};
+
+export default function useNotifications() {
+  const { user, profile } = useAuthStore();
+  const { sendLocal } = usePush();
+
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const userId = user?.$id;
+  const registrationDate = user?.registration || profile?.join_date || profile?.$createdAt;
+  const realtimeUnsubRef = useRef(null);
+
+  // ── Fetch notifications & unread count ───────────────────────────────────
+  const fetchAll = useCallback(async (showSpinner = false) => {
+    if (!userId) return;
+    if (showSpinner) setIsLoading(true);
+    try {
+      // 1. Fetch from Appwrite
+      const docs = await getNotifications(userId, { limit: 40, userRegistrationDate: registrationDate });
+      const count = await getUnreadCount(userId, registrationDate);
+
+      // Trigger background delivery telemetry for undelivered notifications
+      const undeliveredIds = docs.filter(d => !d.delivered).map(d => d.$id);
+      if (undeliveredIds.length > 0) {
+        markAsDelivered(undeliveredIds).catch(() => {});
+      }
+
+      // 2. Drain IndexedDB offline queue
+      const offlineDocs = await drainNotificationQueue();
+
+      // Merge offline items with online database items (avoid duplicates)
+      const existingIds = new Set(docs.map(d => d.$id));
+      const filteredOffline = offlineDocs.filter(d => !existingIds.has(d.$id));
+
+      const merged = [...filteredOffline, ...docs].sort(
+        (a, b) => new Date(b.$createdAt).getTime() - new Date(a.$createdAt).getTime()
+      );
+
+      // Local storage read broadcasts mapper
+      const key = `hb_read_broadcasts_${userId}`;
+      const readBroadcasts = JSON.parse(localStorage.getItem(key) || "[]");
+
+      const notificationsWithReadState = merged.map(doc => {
+        if (doc.recipientId === "broadcast") {
+          return { ...doc, read: readBroadcasts.includes(doc.$id) };
+        }
+        return doc;
+      });
+
+      setNotifications(notificationsWithReadState);
+      setUnreadCount(count);
+    } catch (err) {
+      console.warn("[useNotifications] Fetch notifications failed:", err.message);
+    } finally {
+      if (showSpinner) setIsLoading(false);
+    }
+  }, [userId, registrationDate]);
+
+  // ── Initial load & Visibility change listener ────────────────────────────
+  useEffect(() => {
+    if (!userId) return;
+    fetchAll(true);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        fetchAll(false); // quietly sync when tab gains focus
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [userId, fetchAll]);
+
+  // ── Realtime listener ─────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!userId) return;
+
+    const channel = `databases.${DATABASE_ID}.collections.${NOTIF_COL}.documents`;
+
+    realtimeUnsubRef.current = client.subscribe(channel, async (response) => {
+      const { events, payload } = response;
+      if (payload?.recipientId !== userId && payload?.recipientId !== "broadcast") return;
+
+      const isCreate = events.some((e) => e.includes(".create"));
+      const isUpdate = events.some((e) => e.includes(".update"));
+      const isDelete = events.some((e) => e.includes(".delete"));
+
+      if (isCreate) {
+        // Apply read broadcasts mapping if broadcast notif
+        const key = `hb_read_broadcasts_${userId}`;
+        const readBroadcasts = JSON.parse(localStorage.getItem(key) || "[]");
+        const payloadRead = payload.recipientId === "broadcast"
+          ? readBroadcasts.includes(payload.$id)
+          : payload.read;
+
+        const updatedPayload = { ...payload, read: payloadRead };
+
+        // Debounce update to state
+        setNotifications((prev) => {
+          if (prev.some(d => d.$id === payload.$id)) return prev;
+          return [updatedPayload, ...prev].sort(
+            (a, b) => new Date(b.$createdAt).getTime() - new Date(a.$createdAt).getTime()
+          );
+        });
+
+        if (!payloadRead) {
+          setUnreadCount((c) => c + 1);
+
+          // Dispatch push alert (via Worker or local API)
+          const verb = TYPE_VERB[payload.type] ?? "sent you an alert";
+          const title = payload.type === "broadcast" || payload.type === "streak" || payload.type === "system"
+            ? payload.title || "Bantai Alert"
+            : `${payload.actorName || "Someone"} ${verb}`;
+
+          const body = payload.body || payload.replyContent
+            ? (payload.body || payload.replyContent)
+                .replace(/<[^>]+>/g, " ")
+                .replace(/\s+/g, " ")
+                .trim()
+                .slice(0, 120)
+            : "";
+
+          const url = payload.actionUrl || "/dashboard";
+          const tag = `hb-notif-${payload.$id}`;
+
+          sendLocal({ title, body, url, tag });
+        }
+      }
+
+      if (isUpdate) {
+        const key = `hb_read_broadcasts_${userId}`;
+        const readBroadcasts = JSON.parse(localStorage.getItem(key) || "[]");
+
+        setNotifications((prev) =>
+          prev.map((n) => {
+            if (n.$id === payload.$id) {
+              const payloadRead = payload.recipientId === "broadcast"
+                ? readBroadcasts.includes(payload.$id)
+                : payload.read;
+              return { ...payload, read: payloadRead };
+            }
+            return n;
+          })
+        );
+        // Recalculate unread count
+        const count = await getUnreadCount(userId);
+        setUnreadCount(count);
+      }
+
+      if (isDelete) {
+        setNotifications((prev) => prev.filter((n) => n.$id !== payload.$id));
+        const count = await getUnreadCount(userId);
+        setUnreadCount(count);
+      }
+    });
+
+    return () => {
+      realtimeUnsubRef.current?.();
+    };
+  }, [userId, sendLocal]);
+
+  // ── Operations ────────────────────────────────────────────────────────────
+  const markRead = useCallback(async (notifId) => {
+    if (!userId) return;
+    // Optimistic UI update
+    setNotifications((prev) =>
+      prev.map((n) => (n.$id === notifId ? { ...n, read: true } : n))
+    );
+    setUnreadCount((c) => Math.max(0, c - 1));
+
+    try {
+      await markAsRead(notifId, userId);
+    } catch (err) {
+      // Rollback on failure
+      fetchAll(false);
+    }
+  }, [userId, fetchAll]);
+
+  const markAllRead = useCallback(async () => {
+    if (!userId) return;
+    // Optimistic UI update
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setUnreadCount(0);
+
+    try {
+      await markAllAsRead(userId);
+    } catch (err) {
+      fetchAll(false);
+    }
+  }, [userId, fetchAll]);
+
+  const remove = useCallback(async (notifId) => {
+    if (!userId) return;
+    const deletedNotif = notifications.find((n) => n.$id === notifId);
+
+    // Optimistic UI update
+    setNotifications((prev) => prev.filter((n) => n.$id !== notifId));
+    if (deletedNotif && !deletedNotif.read) {
+      setUnreadCount((c) => Math.max(0, c - 1));
+    }
+
+    try {
+      await deleteNotification(notifId);
+    } catch (err) {
+      fetchAll(false);
+    }
+  }, [userId, notifications, fetchAll]);
+
+  return {
+    notifications,
+    unreadCount,
+    isLoading,
+    markRead,
+    markAllRead,
+    remove,
+    refresh: () => fetchAll(false),
+  };
+}

@@ -7,9 +7,11 @@ import { AppRoutes } from "@/routes/AppRoutes";
 import { OfflineScreen, useOnlineStatus } from "@/components/OfflineScreen";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { SplashScreen } from "@capacitor/splash-screen";
+import { PushNotificationProvider } from "@/context/PushNotificationContext";
 
 // OTA Update Imports
 import { useOtaUpdater } from "@/hooks/updates/useOtaUpdater";
+import { useApkUpdater } from "@/hooks/updates/useApkUpdater";
 import { UpdateAlertModal } from "@/components/updates/UpdateAlertModal";
 import { WhatsNewModal } from "@/components/updates/WhatsNewModal";
 
@@ -27,6 +29,17 @@ function App() {
     postponeUpdate,
     dismissWhatsNew,
   } = useOtaUpdater();
+
+  // Invoke global APK check and management hook
+  const {
+    apkUpdateAvailable,
+    whatsNewApkRelease,
+    isApkAlertOpen,
+    isWhatsNewApkOpen,
+    applyApkUpdate,
+    postponeApkUpdate,
+    dismissWhatsNewApk,
+  } = useApkUpdater();
 
   // Fade out the app startup loader once mounted
   useEffect(() => {
@@ -82,7 +95,9 @@ function App() {
       <ToastProvider>
         <SidebarProvider>
           <ErrorBoundary>
-            <AppRoutes />
+            <PushNotificationProvider>
+              <AppRoutes />
+            </PushNotificationProvider>
           </ErrorBoundary>
 
           {/* Over-The-Air Update Alerts */}
@@ -102,6 +117,25 @@ function App() {
             title={whatsNewRelease?.title}
             changelogHtml={whatsNewRelease?.changelog}
             onDismiss={dismissWhatsNew}
+          />
+
+          {/* APK Native Update Alerts */}
+          <UpdateAlertModal
+            isOpen={isApkAlertOpen}
+            version={apkUpdateAvailable?.version}
+            title="New Version Available"
+            message={apkUpdateAvailable?.cleanReleaseNotes || `A new version of HAILBANTAI is available (v${apkUpdateAvailable?.version}). Please update to the latest version to continue.`}
+            mandatory={apkUpdateAvailable?.isMandatory || false}
+            onUpdate={applyApkUpdate}
+            onCancel={postponeApkUpdate}
+          />
+
+          <WhatsNewModal
+            isOpen={isWhatsNewApkOpen}
+            version={whatsNewApkRelease?.version}
+            title={whatsNewApkRelease?.title || "What's Changed"}
+            changelogHtml={whatsNewApkRelease?.body}
+            onDismiss={dismissWhatsNewApk}
           />
 
           {/* Offline overlay — sits above everything including modals */}

@@ -5,6 +5,7 @@ import { client, databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
+import { createNotification, getUserIdByUsername } from "@/services/notification/notificationService";
 import { motion, AnimatePresence, useMotionValue, useTransform, animate, useDragControls } from "framer-motion";
 import {
   Loader2, Send, Sparkles, AlertCircle, ImageIcon,
@@ -1783,7 +1784,7 @@ export function Chatroom() {
         body = trimmed ? `${trimmed}\n${tag}` : tag;
       }
 
-      await databases.createDocument(DB, CHAT, ID.unique(), {
+      const chatDoc = await databases.createDocument(DB, CHAT, ID.unique(), {
         user_id: user.$id,
         username: profile?.username || user.name,
         avatar_url: profile?.avatar_url || "",
@@ -1795,6 +1796,70 @@ export function Chatroom() {
           reply_to_msg: stripHtml(replyingTo.text),
         }),
       });
+
+      // Post-create background notification trigger
+      (async () => {
+        try {
+          const notifiedUserIds = new Set();
+          notifiedUserIds.add(user.$id);
+
+          // 1. Reply notification
+          if (replyingTo && replyingTo.username) {
+            try {
+              const resolved = await getUserIdByUsername(replyingTo.username.toLowerCase());
+              if (resolved && !notifiedUserIds.has(resolved.userId)) {
+                notifiedUserIds.add(resolved.userId);
+                await createNotification({
+                  recipientId: resolved.userId,
+                  type: "reply",
+                  actorId: user.$id,
+                  actorName: profile?.username || user.name,
+                  actorAvatar: profile?.avatar_url || null,
+                  actorUsername: profile?.username || null,
+                  message: `replied to your message in the chatroom`,
+                  replyContent: body,
+                  threadId: "chat",
+                });
+              }
+            } catch (rErr) {
+              console.warn("[Chatroom] Reply notification failed:", rErr.message);
+            }
+          }
+
+          // 2. Mention notifications
+          const mentionRegex = /@([a-zA-Z0-9_]{3,15})/g;
+          const matches = [...trimmed.matchAll(mentionRegex)];
+          const mentionedUsernames = [...new Set(matches.map(m => m[1].toLowerCase()))];
+
+          if (mentionedUsernames.length > 0) {
+            await Promise.all(
+              mentionedUsernames.map(async (uname) => {
+                try {
+                  const resolved = await getUserIdByUsername(uname);
+                  if (resolved && !notifiedUserIds.has(resolved.userId)) {
+                    notifiedUserIds.add(resolved.userId);
+                    await createNotification({
+                      recipientId: resolved.userId,
+                      type: "mention",
+                      actorId: user.$id,
+                      actorName: profile?.username || user.name,
+                      actorAvatar: profile?.avatar_url || null,
+                      actorUsername: profile?.username || null,
+                      message: `mentioned you in the chatroom`,
+                      replyContent: body,
+                      threadId: "chat",
+                    });
+                  }
+                } catch (mErr) {
+                  console.warn(`[Chatroom] Mention fail for @${uname}:`, mErr.message);
+                }
+              })
+            );
+          }
+        } catch (notifErr) {
+          console.warn("[Chatroom] Background notifications failed:", notifErr.message);
+        }
+      })();
 
       if (pendingImageUrl?.startsWith("blob:")) URL.revokeObjectURL(pendingImageUrl);
       setPendingImageFile(null);
@@ -1834,7 +1899,7 @@ export function Chatroom() {
     }
 
     try {
-      await databases.createDocument(DB, CHAT, ID.unique(), {
+      const chatDoc = await databases.createDocument(DB, CHAT, ID.unique(), {
         user_id: user.$id, username: profile?.username || user.name,
         avatar_url: profile?.avatar_url || "",
         message: `<p><img src="${gifUrl}" alt="gif" /></p>`,
@@ -1844,6 +1909,38 @@ export function Chatroom() {
           reply_to_msg: stripHtml(replyingTo.text),
         }),
       });
+
+      // Post-create background notification trigger for GIF reply
+      (async () => {
+        try {
+          const notifiedUserIds = new Set();
+          notifiedUserIds.add(user.$id);
+
+          if (replyingTo && replyingTo.username) {
+            try {
+              const resolved = await getUserIdByUsername(replyingTo.username.toLowerCase());
+              if (resolved && !notifiedUserIds.has(resolved.userId)) {
+                notifiedUserIds.add(resolved.userId);
+                await createNotification({
+                  recipientId: resolved.userId,
+                  type: "reply",
+                  actorId: user.$id,
+                  actorName: profile?.username || user.name,
+                  actorAvatar: profile?.avatar_url || null,
+                  actorUsername: profile?.username || null,
+                  message: `replied to your message in the chatroom with a GIF`,
+                  replyContent: "GIF message",
+                  threadId: "chat",
+                });
+              }
+            } catch (rErr) {
+              console.warn("[Chatroom] Reply GIF notification failed:", rErr.message);
+            }
+          }
+        } catch (notifErr) {
+          console.warn("[Chatroom] Background GIF notifications failed:", notifErr.message);
+        }
+      })();
 
       setShowGiphy(false); setReplyingTo(null);
     } catch (err) { showError("Could not send GIF: " + err.message); }

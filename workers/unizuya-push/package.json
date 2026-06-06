@@ -1,0 +1,9 @@
+{
+  "name": "unizuya-push",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "src/index.js",
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, useEffect, useCallback } from "react";
-import { BrowserRouter, Routes, Route, Navigate, Link, Outlet, useNavigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Link, Outlet, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { PageSpinner } from "@/components/ui/PageSpinner";
+import { markAsRead } from "@/services/notification/notificationService";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -35,6 +36,7 @@ import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { N8nWorkflowBlock } from "@/components/admin/N8nWorkflowBlock";
+import { StreakCountdownWidget } from "@/components/dashboard/StreakCountdownWidget";
 
 
 /* ─── Critical public pages (loaded immediately for LCP) ─── */
@@ -85,6 +87,8 @@ const AdminUpdates = lazy(() => import("@/pages/admin/AdminUpdates").then(m => (
 const FooterEditor = lazy(() => import("@/pages/admin/FooterEditor").then(m => ({ default: m.FooterEditor })));
 const AboutEditor = lazy(() => import("@/pages/admin/AboutEditor").then(m => ({ default: m.AboutEditor })));
 const AdminForum = lazy(() => import("@/pages/admin/AdminForum").then(m => ({ default: m.AdminForum })));
+const NotificationsPage = lazy(() => import("@/pages/admin/NotificationsPage").then(m => ({ default: m.NotificationsPage })));
+const NotificationDetail = lazy(() => import("@/pages/public/NotificationDetail").then(m => ({ default: m.NotificationDetail })));
 
 /* Admin Dashboard Home (Only for Admins) */
 function AdminDashboardHome() {
@@ -733,6 +737,9 @@ export function UserDashboardHome() {
           </div>
         </div>
 
+        {/* Streak Countdown Warning/Widget */}
+        <StreakCountdownWidget />
+
         {/* ══ 2. DAILY FEATURED EVENT ═════════════════════════════ */}
         {loadingDash ? (
           <div className="rounded-2xl border border-white/8 bg-white/[0.015] p-8 flex justify-center">
@@ -967,9 +974,10 @@ function CapacitorBackButtonHandler() {
     try {
       activeListenerPromise = App.addListener('backButton', (data) => {
         if (
-          location.pathname === "/" ||
-          location.pathname === "/dashboard" ||
-          location.pathname === "/login"
+          (location.pathname === "/" ||
+           location.pathname === "/dashboard" ||
+           location.pathname === "/login") &&
+          !location.hash
         ) {
           App.minimizeApp();
         } else {
@@ -1044,6 +1052,26 @@ function CapacitorDeepLinkHandler() {
   return null;
 }
 
+function UrlNotificationMarkReadHandler() {
+  const { user } = useAuthStore();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const readNotifId = searchParams.get("readNotif");
+
+  useEffect(() => {
+    if (readNotifId && user?.$id) {
+      markAsRead(readNotifId, user.$id)
+        .then(() => {
+          const nextParams = new URLSearchParams(searchParams);
+          nextParams.delete("readNotif");
+          setSearchParams(nextParams, { replace: true });
+        })
+        .catch(err => console.warn("Failed to mark URL notification as read:", err.message));
+    }
+  }, [readNotifId, user?.$id, searchParams, setSearchParams]);
+
+  return null;
+}
+
 function ScrollToTop() {
   const { pathname } = useLocation();
 
@@ -1064,6 +1092,7 @@ export function AppRoutes() {
       <Suspense fallback={<PageSpinner />}>
         <CapacitorBackButtonHandler />
         <CapacitorDeepLinkHandler />
+        <UrlNotificationMarkReadHandler />
         <StreakTracker />
         <Routes>
           {/* Public Pages Layout (No Sidebar, Top Navbar) */}
@@ -1088,11 +1117,13 @@ export function AppRoutes() {
             <Route path="/forum/:threadId" element={<ThreadDetail />} />
             <Route path="/chat" element={<Chatroom />} />
             <Route path="/quiz" element={<Quiz />} />
+            <Route path="/notification/:id" element={<NotificationDetail />} />
 
             {/* Restricted pages requiring authentication inside the Sidebar Layout */}
             <Route element={<ProtectedRoute><Outlet /></ProtectedRoute>}>
               <Route path="/dashboard" element={<UserDashboardHome />} />
               <Route path="/dashboard/settings" element={<ProfileSettings />} />
+              <Route path="/dashboard/notifications" element={<NotificationsPage />} />
             </Route>
           </Route>
 

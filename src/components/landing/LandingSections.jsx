@@ -838,25 +838,23 @@ export function LandingSections({ config }) {
    ════════════════════════════════════════════════════ */
 export function PageBackground({ children }) {
     return (
-        <div className="min-h-screen bg-[#09090B] text-white relative overflow-x-hidden selection:bg-[#E11D48]/30 selection:text-white">
+        <div className="min-h-screen bg-[#09090B] text-white relative overflow-x-clip selection:bg-[#E11D48]/30 selection:text-white">
             {/* Ambient visual overlay grids/glows */}
             <div
                 aria-hidden="true"
-                className="absolute inset-0 pointer-events-none z-0"
+                className="inset-0 pointer-events-none z-0"
                 style={{
-                    background: `
-                        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(225,29,72,0.12) 0%, transparent 60%),
-                        radial-gradient(ellipse 50% 50% at 90% 80%, rgba(225,29,72,0.06) 0%, transparent 50%),
-                        radial-gradient(ellipse 40% 40% at 10% 40%, rgba(225,29,72,0.04) 0%, transparent 40%)
-                    `
+                    position: "var(--page-bg-position, absolute)",
+                    background: "var(--page-bg-glows)"
                 }}
             />
             {/* Ambient noise layer */}
             <div
                 aria-hidden="true"
-                className="absolute inset-0 opacity-[0.02] pointer-events-none z-0"
+                className="inset-0 opacity-[0.02] pointer-events-none z-0"
                 style={{
-                    backgroundImage: "radial-gradient(rgba(255,255,255,.4) 1px, transparent 1px)",
+                    position: "var(--page-bg-position, absolute)",
+                    backgroundImage: "var(--page-bg-noise)",
                     backgroundSize: "20px 20px"
                 }}
             />

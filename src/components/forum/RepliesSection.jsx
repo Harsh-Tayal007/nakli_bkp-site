@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { useRepliesContext } from "./RepliesProvider";
 import CreateReplyBox from "./CreateReplyBox";
 import BannedBanner from "./BannedBanner";
@@ -121,6 +121,7 @@ export function RepliesSection({ threadAuthor, focusReplyId = null, currentUser 
   const { replies, isLoading } = useRepliesContext();
   const navigate = useNavigate();
   const { threadId } = useParams();
+  const { hash } = useLocation();
 
   const [sortBy, setSortBy] = useState("best");
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -134,6 +135,9 @@ export function RepliesSection({ threadAuthor, focusReplyId = null, currentUser 
   // In full-discussion mode, children beyond maxDepth are hidden and can't be navigated to.
   const isFocusMode = !!focusReplyId;
   const currentSort = SORT_OPTIONS.find(o => o.key === sortBy);
+
+  const hashReplyId = hash.startsWith("#reply-") ? hash.replace("#reply-", "") : null;
+  const targetScrollId = focusReplyId || hashReplyId;
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -151,17 +155,23 @@ export function RepliesSection({ threadAuthor, focusReplyId = null, currentUser 
     if (searchActive) setTimeout(() => searchRef.current?.focus(), 60);
   }, [searchActive]);
 
-  // Scroll to focused comment — re-run whenever focusReplyId changes (handles
-  // same-page navigation via "Continue this thread" which only updates the URL param)
+  // Scroll to focused comment — re-run whenever targetScrollId changes (handles
+  // hash navigation from push notifications and same-page navigation via "Continue this thread")
   useEffect(() => {
-    if (!focusReplyId || isLoading) return;
-    const doScroll = () => {
-      const el = document.getElementById(`reply-${focusReplyId}`);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
-    };
-    const t = setTimeout(doScroll, 150);
-    return () => clearTimeout(t);
-  }, [focusReplyId, isLoading]);
+    if (!targetScrollId || isLoading) return;
+    let attempts = 0;
+    const interval = setInterval(() => {
+      const el = document.getElementById(`reply-${targetScrollId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        clearInterval(interval);
+      }
+      attempts++;
+      if (attempts >= 10) clearInterval(interval); // stop after 2 seconds
+    }, 200);
+
+    return () => clearInterval(interval);
+  }, [targetScrollId, isLoading]);
 
   const handleCancelSearch = () => { setSearch(""); setSearchActive(false); };
 

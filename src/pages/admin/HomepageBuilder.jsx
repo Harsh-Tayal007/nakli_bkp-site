@@ -13,6 +13,7 @@ import { databases } from "@/lib/appwrite";
 import { apkService } from "@/services/updates/apkService";
 import { mockupService } from "@/services/updates/mockupService";
 import { SmartphoneMockup } from "@/components/landing/SmartphoneMockup";
+import { updateLogsService } from "@/services/updates/updateLogsService";
 
 /* ─── Defaults ────────────────────────────────────────────── */
 const DEFAULT_CONFIG = {
@@ -451,12 +452,15 @@ export function HomepageBuilder() {
     name: "HailBantai Android App",
     version: "",
     releaseNotes: "",
-    isActive: false
+    changelogBody: "",
+    isActive: false,
+    isMandatory: false
   });
   const [apkFile, setApkFile] = useState(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
   const [editingApkId, setEditingApkId] = useState(null);
   const [editNotes, setEditNotes] = useState("");
+  const [editIsMandatory, setEditIsMandatory] = useState(false);
 
   const [mockupConfig, setMockupConfig] = useState({
     slides: [],
@@ -781,23 +785,46 @@ export function HomepageBuilder() {
     setApkUploadProgress(0);
 
     try {
+      const prependedReleaseNotes = apkForm.isMandatory 
+        ? `[MANDATORY] ${apkForm.releaseNotes.trim()}` 
+        : apkForm.releaseNotes.trim();
+
       const doc = await apkService.create({
         name: apkForm.name.trim(),
         version: apkForm.version.trim(),
         file: apkFile,
-        releaseNotes: apkForm.releaseNotes.trim(),
+        releaseNotes: prependedReleaseNotes,
         isActive: apkForm.isActive,
         onProgress: (p) => {
           setApkUploadProgress(Math.round(p.progress));
         }
       });
 
+      // Automatically post a system updates log for this release if changelogBody is provided
+      if (apkForm.changelogBody.trim()) {
+        try {
+          await updateLogsService.create({
+            title: `App Update: v${apkForm.version.trim()}`,
+            body: apkForm.changelogBody.trim(),
+            version: `v${apkForm.version.trim()}`,
+            tags: ["App", "Release"],
+            isPublished: true,
+            type: "app",
+            shortSummary: apkForm.releaseNotes.trim(),
+          });
+        } catch (logErr) {
+          console.warn("Failed to automatically create updates log for APK release:", logErr);
+        }
+      }
+
       showSuccess("APK uploaded successfully!");
       setApkForm({
         name: "HailBantai Android App",
         version: "",
         releaseNotes: "",
-        isActive: false
+        changelogBody: "",
+        isActive: false,
+        isMandatory: false
       });
       setApkFile(null);
       setApkUploadProgress(null);
@@ -844,8 +871,9 @@ export function HomepageBuilder() {
   const handleSaveEditNotes = async (releaseId) => {
     try {
       const isCurrentActive = activeReleaseId === releaseId;
-      await apkService.update(releaseId, { releaseNotes: editNotes.trim() }, isCurrentActive);
-      setApkReleases(prev => prev.map(r => r.$id === releaseId ? { ...r, releaseNotes: editNotes.trim() } : r));
+      const prepended = editIsMandatory ? `[MANDATORY] ${editNotes.trim()}` : editNotes.trim();
+      await apkService.update(releaseId, { releaseNotes: prepended }, isCurrentActive);
+      setApkReleases(prev => prev.map(r => r.$id === releaseId ? { ...r, releaseNotes: prepended } : r));
       setEditingApkId(null);
       showSuccess("Notes updated.");
     } catch (err) {
@@ -1919,7 +1947,7 @@ export function HomepageBuilder() {
                       </FieldGroup>
                     </div>
 
-                    <FieldGroup label="Release Notes">
+                    <FieldGroup label="Startup Alert Message (Short prompt shown to old app users)">
                       <textarea
                         value={apkForm.releaseNotes}
                         onChange={e => setApkForm(prev => ({ ...prev, releaseNotes: e.target.value }))}
@@ -1927,7 +1955,19 @@ export function HomepageBuilder() {
                         onFocus={() => setFocusedField("apk-notes")}
                         onBlur={() => setFocusedField(null)}
                         style={{ width: "100%", boxSizing: "border-box", borderRadius: "8px", border: focusedField === "apk-notes" ? "1px solid #E8B84B" : "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.05)", padding: "8px 12px", fontSize: "13px", color: "#fff", outline: "none", resize: "none", fontFamily: "inherit" }}
-                        placeholder="What's new in this release..."
+                        placeholder="e.g. A new version of HAILBANTAI is available (version). Please update to continue."
+                      />
+                    </FieldGroup>
+
+                    <FieldGroup label="Detailed Changelog (Markdown/HTML, auto-posted to Updates Log page)">
+                      <textarea
+                        value={apkForm.changelogBody}
+                        onChange={e => setApkForm(prev => ({ ...prev, changelogBody: e.target.value }))}
+                        rows={4}
+                        onFocus={() => setFocusedField("apk-changelog")}
+                        onBlur={() => setFocusedField(null)}
+                        style={{ width: "100%", boxSizing: "border-box", borderRadius: "8px", border: focusedField === "apk-changelog" ? "1px solid #E8B84B" : "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.05)", padding: "8px 12px", fontSize: "13px", color: "#fff", outline: "none", resize: "vertical", fontFamily: "inherit", lineHeight: "1.5" }}
+                        placeholder="Detail the list of changes, bug fixes, features..."
                       />
                     </FieldGroup>
 
@@ -1968,24 +2008,32 @@ export function HomepageBuilder() {
                       </div>
                     )}
 
-                    <div style={{ display: "flex", alignItems: "center", justifyBetween: "space-between", paddingTop: "4px", display: "flex", justifyContent: "space-between" }}>
-                      <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "12px", color: "#fff", marginRight: "auto" }}>
-                        <input type="checkbox" checked={apkForm.isActive} onChange={e => setApkForm(prev => ({ ...prev, isActive: e.target.checked }))} style={{ accentColor: "#E8B84B" }} />
-                        Set as Active Release (Primary Download)
-                      </label>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "12px", paddingTop: "4px" }}>
+                      <div style={{ display: "flex", gap: "16px", flexWrap: "wrap" }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "12px", color: "#fff" }}>
+                          <input type="checkbox" checked={apkForm.isActive} onChange={e => setApkForm(prev => ({ ...prev, isActive: e.target.checked }))} style={{ accentColor: "#E8B84B" }} />
+                          Set as Active Release (Primary Download)
+                        </label>
+                        <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "12px", color: "#fff" }}>
+                          <input type="checkbox" checked={apkForm.isMandatory} onChange={e => setApkForm(prev => ({ ...prev, isMandatory: e.target.checked }))} style={{ accentColor: "#E8B84B" }} />
+                          Mandatory Update (Strict prompt, disables 'Later')
+                        </label>
+                      </div>
 
-                      <button
-                        type="submit"
-                        disabled={apkUploading}
-                        style={{
-                          display: "flex", alignItems: "center", gap: "6px", padding: "8px 20px", borderRadius: "8px",
-                          background: "#E8B84B", color: "#111113", border: "none", fontSize: "12px", fontWeight: 600,
-                          cursor: apkUploading ? "not-allowed" : "pointer", transition: "all 0.15s ease", opacity: apkUploading ? 0.6 : 1
-                        }}
-                      >
-                        {apkUploading ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <Plus style={{ height: "14px", width: "14px" }} />}
-                        Upload APK
-                      </button>
+                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                        <button
+                          type="submit"
+                          disabled={apkUploading}
+                          style={{
+                            display: "flex", alignItems: "center", gap: "6px", padding: "8px 20px", borderRadius: "8px",
+                            background: "#E8B84B", color: "#111113", border: "none", fontSize: "12px", fontWeight: 600,
+                            cursor: apkUploading ? "not-allowed" : "pointer", transition: "all 0.15s ease", opacity: apkUploading ? 0.6 : 1
+                          }}
+                        >
+                          {apkUploading ? <Loader2 style={{ height: "14px", width: "14px", animation: "spin 1s linear infinite" }} /> : <Plus style={{ height: "14px", width: "14px" }} />}
+                          Upload APK
+                        </button>
+                      </div>
                     </div>
                   </form>
 
@@ -2015,9 +2063,13 @@ export function HomepageBuilder() {
                                         rows={3}
                                         style={{ width: "100%", padding: "6px 8px", borderRadius: "6px", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(232, 184, 75, 0.4)", color: "#fff", fontSize: "11px", resize: "vertical", fontFamily: "sans-serif", lineHeight: "1.4" }}
                                       />
+                                      <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "11px", color: "#fff" }}>
+                                        <input type="checkbox" checked={editIsMandatory} onChange={e => setEditIsMandatory(e.target.checked)} style={{ accentColor: "#E8B84B" }} />
+                                        Mandatory Update
+                                      </label>
                                       <div style={{ display: "flex", gap: "6px" }}>
                                         <button type="button" onClick={() => handleSaveEditNotes(rel.$id)} style={{ padding: "4px 8px", borderRadius: "4px", background: "#E8B84B", color: "#000", border: "none", fontWeight: "bold", fontSize: "10px", cursor: "pointer" }}>Save</button>
-                                        <button type="button" onClick={() => setEditingApkId(null)} style={{ padding: "4px 8px", borderRadius: "4px", background: "rgba(255,255,255,0.08)", color: "#fff", border: "none", fontSize: "10px", cursor: "pointer" }}>Cancel</button>
+                                        <button type="button" onClick={() => setEditingApkId(null)} style={{ padding: "4px 8px", borderRadius: "4px", background: "rgba(255, 255, 255, 0.08)", color: "#fff", border: "none", fontSize: "10px", cursor: "pointer" }}>Cancel</button>
                                       </div>
                                     </div>
                                   ) : (
@@ -2044,7 +2096,17 @@ export function HomepageBuilder() {
                                   <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end", position: "relative", alignItems: "center" }}>
                                     <button
                                       type="button"
-                                      onClick={() => { setEditingApkId(rel.$id); setEditNotes(rel.releaseNotes || ""); }}
+                                      onClick={() => {
+                                        setEditingApkId(rel.$id);
+                                        const note = rel.releaseNotes || "";
+                                        if (note.startsWith("[MANDATORY]")) {
+                                          setEditNotes(note.substring("[MANDATORY]".length).trim());
+                                          setEditIsMandatory(true);
+                                        } else {
+                                          setEditNotes(note);
+                                          setEditIsMandatory(false);
+                                        }
+                                      }}
                                       style={{ border: "1px solid rgba(232, 184, 75, 0.15)", background: "transparent", color: "rgba(232, 184, 75, 0.6)", padding: "6px", borderRadius: "6px", cursor: "pointer", display: "flex", alignItems: "center" }}
                                       title="Edit description"
                                     >

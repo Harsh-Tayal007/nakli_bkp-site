@@ -16,6 +16,7 @@
     "@capacitor/cli": "^8.3.4",
     "@capacitor/core": "^8.3.4",
     "@capacitor/network": "^8.0.1",
+    "@capacitor/push-notifications": "^8.1.1",
     "@capacitor/splash-screen": "^8.0.1",
     "@capawesome/capacitor-live-update": "^8.2.3",
     "@cloudinary/react": "^1.14.4",

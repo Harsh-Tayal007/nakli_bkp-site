@@ -1,4 +1,4 @@
-// src/lib/analytics.js
+// src/lib/appEvents.js
 export const analytics = {
   track: (eventName, properties = {}) => {
     // Extensible analytics hook: logs to console in dev mode, and silently no-ops when no production provider is active

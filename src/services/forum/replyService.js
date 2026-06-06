@@ -1,5 +1,6 @@
 import { databases, ID } from "@/lib/appwrite";
 import { Query, Permission, Role } from "appwrite";
+import { createNotification, getUserIdByUsername } from "@/services/notification/notificationService";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const REPLIES_COL = import.meta.env.VITE_APPWRITE_COLLECTION_FORUM_REPLIES || "forum_replies";
@@ -190,6 +191,77 @@ export async function createReply({
       repliesCount: (thread.repliesCount ?? 0) + 1,
       lastActivityAt: new Date().toISOString(),
     });
+
+    // 3. Post-create background notification trigger
+    (async () => {
+      try {
+        const authorProfile = await databases.getDocument(DATABASE_ID, USERS_COL, authorId);
+        const notifiedUserIds = new Set();
+        notifiedUserIds.add(authorId);
+
+        let replyRecipientId = null;
+        if (parentReplyId) {
+          try {
+            const parentReply = await databases.getDocument(DATABASE_ID, REPLIES_COL, parentReplyId);
+            replyRecipientId = parentReply.authorId;
+          } catch (pErr) {
+            console.warn("[ReplyService] Parent reply load failed:", pErr.message);
+          }
+        } else {
+          replyRecipientId = thread.authorId;
+        }
+
+        if (replyRecipientId && !notifiedUserIds.has(replyRecipientId)) {
+          notifiedUserIds.add(replyRecipientId);
+          await createNotification({
+            recipientId: replyRecipientId,
+            type: "reply",
+            actorId: authorId,
+            actorName: authorProfile.username || authorProfile.name || "Someone",
+            actorAvatar: authorProfile.avatar_url || null,
+            actorUsername: authorProfile.username || null,
+            threadId,
+            replyId,
+            replyContent: content,
+            message: `replied to your post on "${thread.title}"`,
+          });
+        }
+
+        // Parse mentions e.g. @username
+        const mentionRegex = /@([a-zA-Z0-9_]{3,15})/g;
+        const matches = [...content.matchAll(mentionRegex)];
+        const mentionedUsernames = [...new Set(matches.map(m => m[1].toLowerCase()))];
+
+        if (mentionedUsernames.length > 0) {
+          await Promise.all(
+            mentionedUsernames.map(async (uname) => {
+              try {
+                const resolved = await getUserIdByUsername(uname);
+                if (resolved && !notifiedUserIds.has(resolved.userId)) {
+                  notifiedUserIds.add(resolved.userId);
+                  await createNotification({
+                    recipientId: resolved.userId,
+                    type: "mention",
+                    actorId: authorId,
+                    actorName: authorProfile.username || authorProfile.name || "Someone",
+                    actorAvatar: authorProfile.avatar_url || null,
+                    actorUsername: authorProfile.username || null,
+                    threadId,
+                    replyId,
+                    replyContent: content,
+                    message: `mentioned you in a post on "${thread.title}"`,
+                  });
+                }
+              } catch (mErr) {
+                console.warn(`[ReplyService] Mention fail for @${uname}:`, mErr.message);
+              }
+            })
+          );
+        }
+      } catch (notifErr) {
+        console.warn("[ReplyService] Background notification setup failed:", notifErr.message);
+      }
+    })();
 
     return replyDoc;
   } catch (err) {

@@ -1,14 +1,15 @@
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useAuthStore } from "@/store/useAuthStore";
-import { databases, ID } from "@/lib/appwrite";
+import { account, databases, ID } from "@/lib/appwrite";
 import {
   Loader2, Camera, Share2, Check, AlertTriangle,
   Upload, Award, Clock, X, User, FileText,
-  Settings, ArrowLeft,
+  Settings, ArrowLeft, Bell, BellRing, Smartphone,
 } from "lucide-react";
 import { Permission, Role, Query } from "appwrite";
 import { CoverCropModal } from "@/components/profile/CoverCropModal";
+import { usePush } from "@/context/PushNotificationContext";
 
 /* ─────────────────────────────────────────────────────────────────
    Fonts + global styles  (same token set as UserProfile)
@@ -575,6 +576,7 @@ const SECTIONS = [
   { id: "appearance", label: "Appearance" },
   { id: "social", label: "Socials" },
   { id: "badges", label: "Badges" },
+  { id: "notifications", label: "Notifications" },
 ];
 
 function MobileNav({ active, onChange }) {
@@ -600,6 +602,7 @@ function MobileNav({ active, onChange }) {
 ───────────────────────────────────────────────────────────────── */
 export function ProfileSettings() {
   const { user, setProfile: setGlobalProfile } = useAuthStore();
+  const push = usePush();
 
   /* ── Custom confirm modal state ── */
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: "", message: "", onConfirm: null });
@@ -618,6 +621,18 @@ export function ProfileSettings() {
   const [twitter, setTwitter] = useState("");
   const [discord, setDiscord] = useState("");
   const [reddit, setReddit] = useState("");
+
+  // Notification Preferences State
+  const [notifyReply, setNotifyReply] = useState(true);
+  const [notifyMention, setNotifyMention] = useState(true);
+  const [notifyFollow, setNotifyFollow] = useState(true);
+  const [notifyStreak, setNotifyStreak] = useState(true);
+  const [notifySystem, setNotifySystem] = useState(true);
+  const [notifyBroadcast, setNotifyBroadcast] = useState(true);
+  const [quietHoursEnabled, setQuietHoursEnabled] = useState(false);
+  const [quietHoursStart, setQuietHoursStart] = useState("22:00");
+  const [quietHoursEnd, setQuietHoursEnd] = useState("08:00");
+  const [quietHoursTimezone, setQuietHoursTimezone] = useState("UTC");
 
   /* ── UI state ── */
   const [loading, setLoading] = useState(true);
@@ -688,6 +703,23 @@ export function ProfileSettings() {
         setTwitter(doc.twitter_link || "");
         setDiscord(doc.discord_link || "");
         setReddit(doc.reddit_link || "");
+
+        // Fetch preferences
+        try {
+          const prefs = await account.getPrefs();
+          setNotifyReply(prefs.notify_reply ?? true);
+          setNotifyMention(prefs.notify_mention ?? true);
+          setNotifyFollow(prefs.notify_follow ?? true);
+          setNotifyStreak(prefs.notify_streak ?? true);
+          setNotifySystem(prefs.notify_system ?? true);
+          setNotifyBroadcast(prefs.notify_broadcast ?? true);
+          setQuietHoursEnabled(prefs.quiet_hours_enabled ?? false);
+          setQuietHoursStart(prefs.quiet_hours_start ?? "22:00");
+          setQuietHoursEnd(prefs.quiet_hours_end ?? "08:00");
+          setQuietHoursTimezone(prefs.quiet_hours_timezone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"));
+        } catch (prefErr) {
+          console.warn("Failed to load notification preferences:", prefErr.message);
+        }
       } catch (error) {
         if (error.code === 404) {
           const defaultUsername = user.name.toLowerCase().replace(/[^a-z0-9]/g, "") + Math.floor(Math.random() * 1000);
@@ -948,6 +980,26 @@ export function ProfileSettings() {
         discord_link: updatedDoc.discord_link, reddit_link: updatedDoc.reddit_link,
       });
 
+      // Save notification preferences in Account Preferences
+      try {
+        const currentPrefs = await account.getPrefs();
+        await account.updatePrefs({
+          ...currentPrefs,
+          notify_reply: Boolean(notifyReply),
+          notify_mention: Boolean(notifyMention),
+          notify_follow: Boolean(notifyFollow),
+          notify_streak: Boolean(notifyStreak),
+          notify_system: Boolean(notifySystem),
+          notify_broadcast: Boolean(notifyBroadcast),
+          quiet_hours_enabled: Boolean(quietHoursEnabled),
+          quiet_hours_start: quietHoursStart,
+          quiet_hours_end: quietHoursEnd,
+          quiet_hours_timezone: quietHoursTimezone,
+        });
+      } catch (prefErr) {
+        console.warn("Failed to save notification preferences:", prefErr.message);
+      }
+
       /* Propagate username change to related collections */
       if (clean !== oldUsername) {
         const propagate = async (collId) => {
@@ -1199,13 +1251,21 @@ export function ProfileSettings() {
                 <div className="ps-proof-pair">
 
                   {/* Submit form */}
-                  <form onSubmit={handleSaveProofSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                     <Field label="Concert / Show Name *">
                       <input
                         className="ps-input"
                         value={showName}
                         onChange={e => setShowName(e.target.value)}
                         placeholder="e.g. Bantai Live Mumbai 2025"
+                        onKeyDown={e => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            if (!savingProof && !uploadingProof && proofUrl && showName.trim()) {
+                              handleSaveProofSubmit(e);
+                            }
+                          }
+                        }}
                         required
                       />
                     </Field>
@@ -1248,7 +1308,8 @@ export function ProfileSettings() {
                     </Field>
 
                     <button
-                      type="submit"
+                      type="button"
+                      onClick={handleSaveProofSubmit}
                       className="ps-btn ps-btn-primary ps-btn-full"
                       disabled={savingProof || uploadingProof || !proofUrl || !showName.trim()}
                     >
@@ -1256,7 +1317,7 @@ export function ProfileSettings() {
                         ? <><Loader2 size={14} style={{ animation: "ps-spin .9s linear infinite" }} /> Submitting…</>
                         : "Submit Concert Memory"}
                     </button>
-                  </form>
+                  </div>
 
                   {/* History */}
                   <div>
@@ -1288,6 +1349,187 @@ export function ProfileSettings() {
                             </span>
                           </div>
                         ))}
+                      </div>
+                    )}
+                  </div>
+
+                </div>
+              </SectionCard>
+            </div>
+
+            {/* ── NOTIFICATIONS ── */}
+            <div
+              className={`ps-section${activeSection === "notifications" ? " ps-active" : ""}`}
+              id="ps-sec-notifications"
+            >
+              <SectionCard icon={Bell} title="Notification Preferences" subtitle="Configure in-app and push notification alerts">
+                <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+                  
+                  {/* Device Push Notifications Toggle */}
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                      <Smartphone size={16} style={{ color: "var(--ps-red)" }} />
+                      <h3 className="ps-card-title" style={{ fontSize: 13, margin: 0, color: "var(--ps-text)", opacity: 0.9 }}>
+                        Push Notifications
+                      </h3>
+                    </div>
+                    
+                    {!push.supported ? (
+                      <p style={{ margin: 0, fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.08)", padding: "8px 12px", borderRadius: "var(--ps-rs)" }}>
+                        Push notifications are not supported on this device/browser combination. (Requires HTTPS or Native App).
+                      </p>
+                    ) : (
+                      <div style={{ background: "var(--ps-surface2)", border: "1px solid var(--ps-border)", borderRadius: "var(--ps-rs)", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                          <div style={{ minWidth: 0, paddingRight: 12 }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, color: push.subscribed ? "#10b981" : "var(--ps-muted)" }}>
+                              {push.subscribed ? "Subscribed to Push Alerts" : "Push Alerts Disabled"}
+                            </span>
+                            <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--ps-muted)", lineHeight: 1.3 }}>
+                              Receive native/web push notifications directly on this device.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (push.subscribed) {
+                                await push.unsubscribe();
+                              } else {
+                                const res = await push.subscribe();
+                                if (!res.ok) {
+                                  if (res.reason === "denied") {
+                                    alert("Notification permissions denied. Please enable them in your device settings.");
+                                  } else {
+                                    alert(`Push registration failed: ${res.reason || "unknown error"}`);
+                                  }
+                                }
+                              }
+                            }}
+                            className="ps-btn ps-btn-sm"
+                            style={{
+                              background: push.subscribed ? "rgba(239,68,68,0.12)" : "var(--ps-red)",
+                              color: push.subscribed ? "#ef4444" : "#fff",
+                              border: push.subscribed ? "1px solid rgba(239,68,68,0.2)" : "none",
+                              padding: "6px 14px",
+                              flexShrink: 0,
+                            }}
+                            disabled={push.loading}
+                          >
+                            {push.loading ? (
+                              <Loader2 size={13} style={{ animation: "ps-spin .9s linear infinite" }} />
+                            ) : push.subscribed ? (
+                              "Disable"
+                            ) : (
+                              "Enable"
+                            )}
+                          </button>
+                        </div>
+                        {push.permission === "denied" && (
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#f59e0b", fontSize: 11, background: "rgba(245,158,11,0.06)", padding: "6px 10px", borderRadius: 4 }}>
+                            <AlertTriangle size={12} />
+                            <span>Notifications blocked. Please grant permissions in app settings manually.</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <hr style={{ border: "none", borderTop: "1px solid var(--ps-border)", margin: 0 }} />
+
+                  {/* Granular Preferences Toggles */}
+                  <div>
+                    <h3 className="ps-card-title" style={{ fontSize: 13, marginBottom: 10, color: "var(--ps-text)", opacity: 0.8 }}>Granular Toggles</h3>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                      {[
+                        { state: notifyReply, set: setNotifyReply, label: "Replies", sub: "Replies to your forum posts and chat messages" },
+                        { state: notifyMention, set: setNotifyMention, label: "Mentions & Tags", sub: "When someone @mentions you in forum or chat" },
+                        { state: notifyFollow, set: setNotifyFollow, label: "New Follows", sub: "When another BKP member follows your updates" },
+                        { state: notifyStreak, set: setNotifyStreak, label: "Streak Reminders", sub: "Duolingo-style alerts before your streak resets" },
+                        { state: notifySystem, set: setNotifySystem, label: "System Alerts", sub: "Security updates and database changes" },
+                        { state: notifyBroadcast, set: setNotifyBroadcast, label: "Broadcast Announcements", sub: "Platform broadcasts and quiz releases" },
+                      ].map((item, idx) => (
+                        <label key={idx} style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={item.state}
+                            onChange={(e) => {
+                              item.set(e.target.checked);
+                              setDirty(true);
+                            }}
+                            style={{ marginTop: 3, accentColor: "var(--ps-red)" }}
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "var(--ps-text)" }}>{item.label}</p>
+                            <p style={{ margin: 0, fontSize: 11, color: "var(--ps-muted)" }}>{item.sub}</p>
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <hr style={{ border: "none", borderTop: "1px solid var(--ps-border)", margin: 0 }} />
+
+                  {/* Quiet Hours Timezone Scheduling */}
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+                      <h3 className="ps-card-title" style={{ fontSize: 13, margin: 0, color: "var(--ps-text)", opacity: 0.8 }}>Quiet Hours</h3>
+                      <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={quietHoursEnabled}
+                          onChange={(e) => {
+                            setQuietHoursEnabled(e.target.checked);
+                            setDirty(true);
+                          }}
+                          style={{ accentColor: "var(--ps-red)" }}
+                        />
+                        <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ps-muted)" }}>Enable</span>
+                      </label>
+                    </div>
+
+                    {quietHoursEnabled && (
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                        <Field label="Start Time (Quiet)">
+                          <input
+                            type="time"
+                            className="ps-input"
+                            value={quietHoursStart}
+                            onChange={(e) => {
+                              setQuietHoursStart(e.target.value);
+                              setDirty(true);
+                            }}
+                            required
+                          />
+                        </Field>
+                        <Field label="End Time (Active)">
+                          <input
+                            type="time"
+                            className="ps-input"
+                            value={quietHoursEnd}
+                            onChange={(e) => {
+                              setQuietHoursEnd(e.target.value);
+                              setDirty(true);
+                            }}
+                            required
+                          />
+                        </Field>
+                        <div style={{ gridColumn: "span 2" }}>
+                          <Field label="Timezone">
+                            <select
+                              className="ps-input"
+                              value={quietHoursTimezone}
+                              onChange={(e) => {
+                                setQuietHoursTimezone(e.target.value);
+                                setDirty(true);
+                              }}
+                              style={{ background: "var(--ps-surface2)", color: "var(--ps-text)", border: "1px solid var(--ps-border)", padding: "8px 10px", borderRadius: "var(--ps-rs)", width: "100%", outline: "none" }}
+                            >
+                              {["UTC", "America/New_York", "Europe/London", "Asia/Kolkata", "Asia/Tokyo", "Australia/Sydney"].map((tz) => (
+                                <option key={tz} value={tz}>{tz}</option>
+                              ))}
+                            </select>
+                          </Field>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1339,6 +1581,7 @@ export function ProfileSettings() {
                 { id: "appearance", icon: Camera, label: "Appearance" },
                 { id: "social", icon: Share2, label: "Social Links" },
                 { id: "badges", icon: Award, label: "Badges" },
+                { id: "notifications", icon: Bell, label: "Notifications" },
               ].map(({ id, icon: Icon, label }) => (
                 <button
                   key={id}

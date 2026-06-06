@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "155760218763",
+    "project_id": "hailbantai-6e31a",
+    "storage_bucket": "hailbantai-6e31a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:155760218763:android:71d8c03108793a1250ba8e",
+        "android_client_info": {
+          "package_name": "com.harshtayal.hailbantai"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAyqCsNmH6pHYGWIGjWM-ekxjCZljeoGjk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

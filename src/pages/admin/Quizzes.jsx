@@ -3,6 +3,7 @@ import { client, databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { motion, AnimatePresence } from "framer-motion";
 import { getScheduleLabel, getHumanScheduleDescription } from "@/lib/scheduleUtils";
+import { broadcastNotification } from "@/services/notification/notificationService";
 
 const DATABASE_ID = "nakli_bkp_db";
 const QUIZ_COLL = "quizzes";
@@ -1197,6 +1198,18 @@ function DailyQuestionsPanel() {
       const updated = await databases.updateDocument(DATABASE_ID, DAILY_Q_COLL, dq.$id, { is_active: !original });
       setDailyQs(prev => prev.map(q => q.$id === dq.$id ? updated : q));
       if (selectedDQ?.$id === dq.$id) setSelectedDQ(updated);
+      
+      if (!original) {
+        try {
+          await broadcastNotification({
+            title: "New Daily Question Live! ⚡",
+            message: `Attempt today's question: "${dq.question_text || 'Daily Quiz'}". Attempt now to maintain your daily streak!`,
+            actionUrl: "/quiz"
+          });
+        } catch (pushErr) {
+          console.warn("Auto daily Q push failed:", pushErr.message);
+        }
+      }
     } catch {
       setDailyQs(prev => prev.map(q => q.$id === dq.$id ? { ...q, is_active: original } : q));
       if (selectedDQ?.$id === dq.$id) setSelectedDQ(prev => ({ ...prev, is_active: original }));
@@ -1481,6 +1494,18 @@ export function Quizzes() {
       const updated = await databases.updateDocument(DATABASE_ID, QUIZ_COLL, quiz.$id, { is_active: !original });
       setQuizzes(prev => prev.map(q => q.$id === quiz.$id ? updated : q));
       if (selectedQuiz?.$id === quiz.$id) setSelectedQuiz(updated);
+      
+      if (!original) {
+        try {
+          await broadcastNotification({
+            title: "New Quiz Released! 🏆",
+            message: `New quiz added: "${quiz.title}". Attempt now and grab free XP!`,
+            actionUrl: "/quiz"
+          });
+        } catch (pushErr) {
+          console.warn("Auto quiz push failed:", pushErr.message);
+        }
+      }
     } catch {
       setQuizzes(prev => prev.map(q => q.$id === quiz.$id ? { ...q, is_active: original } : q));
       if (selectedQuiz?.$id === quiz.$id) setSelectedQuiz(prev => ({ ...prev, is_active: original }));

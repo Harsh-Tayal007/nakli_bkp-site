@@ -9,6 +9,7 @@
 
 import { databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
+import { createNotification } from "@/services/notification/notificationService";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const USERS_COL   = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
@@ -44,6 +45,15 @@ export async function followUser({ followerId, followingId }) {
         follower_count: (followingDoc.follower_count ?? 0) + 1,
         // No karma delta — Reddit-style (votes only)
       }),
+      createNotification({
+        recipientId: followingId,
+        type: "follow",
+        actorId: followerId,
+        actorName: followerDoc.username || followerDoc.name || "Someone",
+        actorAvatar: followerDoc.avatar_url || null,
+        actorUsername: followerDoc.username || null,
+        message: "started following you",
+      }).catch(e => console.warn("[followService] Push notification fail:", e.message))
     ]);
   } catch (err) {
     // Counter update is best-effort; the follow relationship is already stored

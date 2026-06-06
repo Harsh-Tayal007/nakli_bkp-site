@@ -34,9 +34,9 @@ export function WhatsNewModal({
             style={{
               position: "absolute",
               inset: 0,
-              background: "rgba(0, 0, 0, 0.85)",
-              backdropFilter: "blur(10px)",
-              WebkitBackdropFilter: "blur(10px)",
+              background: "var(--modal-backdrop-bg, rgba(0, 0, 0, 0.85))",
+              backdropFilter: "var(--modal-backdrop-filter, blur(10px))",
+              WebkitBackdropFilter: "var(--modal-backdrop-filter, blur(10px))",
             }}
           />
 
