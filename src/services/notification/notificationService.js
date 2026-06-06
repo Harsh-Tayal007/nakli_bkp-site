@@ -1,4 +1,4 @@
-import { databases, ID } from "@/lib/appwrite";
+import { databases, account, ID } from "@/lib/appwrite";
 import { Query, Permission, Role } from "appwrite";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
@@ -129,23 +129,42 @@ export async function createNotification({
     ];
   }
 
-  const doc = await databases.createDocument(DATABASE_ID, NOTIF_COL, notifId, {
-    recipientId,
-    type,
-    actorId,
-    actorName,
-    actorAvatar,
-    actorUsername,
-    threadId,
-    replyId,
-    replyContent,
-    message,
-    actionUrl: computedActionUrl,
-    read: false,
-    delivered: false,
-    clicked: false,
-    expiresAt,
-  }, permissions);
+  // Create the notification document. If Appwrite returns 401 (expired session)
+  // we silently skip rather than crash — the background IIFE in callers already
+  // swallows errors, but this makes the intent explicit and avoids console spam.
+  let doc;
+  try {
+    doc = await databases.createDocument(DATABASE_ID, NOTIF_COL, notifId, {
+      recipientId,
+      type,
+      actorId,
+      actorName,
+      actorAvatar,
+      actorUsername,
+      threadId,
+      replyId,
+      replyContent,
+      message,
+      actionUrl: computedActionUrl,
+      read: false,
+      delivered: false,
+      clicked: false,
+      expiresAt,
+    }, permissions);
+  } catch (err) {
+    if (err?.code === 401 || err?.status === 401 || err?.message?.includes("401")) {
+      // Session expired — verify and surface a clear warning instead of a cryptic 401
+      try {
+        await account.get(); // If this succeeds the session is valid → real permission issue
+        console.error("[NotificationService] 401 on createDocument but session is valid — check collection permissions:", err.message);
+      } catch {
+        // Session genuinely expired — silently skip, user needs to re-auth
+        console.warn("[NotificationService] Skipped notification: user session expired (401).");
+      }
+      return null;
+    }
+    throw err; // Re-throw any non-401 error so callers know something real went wrong
+  }
 
   // Dispatch push to recipient immediately (fire-and-forget).
   // This ensures push works even when the recipient has the app closed.
