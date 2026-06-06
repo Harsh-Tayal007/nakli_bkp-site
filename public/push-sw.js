@@ -9,7 +9,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 // Retrieve Worker URL passed dynamically on registration query params
 const getWorkerUrl = () => {
   const urlParams = new URL(self.location).searchParams;
-  return urlParams.get("workerUrl") || "https://unizuya-push.harshtayal710.workers.dev";
+  return urlParams.get("workerUrl") || "https://unizuya-push.srking-9211.workers.dev";
 };
 
 // ── Push received ─────────────────────────────────────────────────────────────

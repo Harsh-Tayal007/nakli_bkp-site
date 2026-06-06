@@ -30,7 +30,10 @@ export default {
         return await handleBroadcast(request, env);
       }
 
-      return new Response("Not Found", { status: 404 });
+      return new Response(JSON.stringify({ error: "Not Found", path: urlObj.pathname }), {
+        status: 404,
+        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+      });
     } catch (err) {
       console.error("Worker Global Error:", err.stack || err.message);
       return new Response(JSON.stringify({ error: err.message }), {

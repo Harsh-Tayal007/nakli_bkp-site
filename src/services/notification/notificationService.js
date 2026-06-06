@@ -1,19 +1,19 @@
 import { databases, ID } from "@/lib/appwrite";
 import { Query, Permission, Role } from "appwrite";
 
-const DATABASE_ID    = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
-const NOTIF_COL      = import.meta.env.VITE_APPWRITE_COLLECTION_NOTIFICATIONS || "notifications";
-const USERS_COL      = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
-const PUSH_WORKER_URL = import.meta.env.VITE_PUSH_WORKER_URL || "https://unizuya-push.harshtayal710.workers.dev";
+const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
+const NOTIF_COL = import.meta.env.VITE_APPWRITE_COLLECTION_NOTIFICATIONS || "notifications";
+const USERS_COL = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
+const PUSH_WORKER_URL = (import.meta.env.VITE_PUSH_WORKER_URL || "https://unizuya-push.srking-9211.workers.dev").replace(/\/+$/, "");
 
 const RATE_LIMIT_HOUR = parseInt(import.meta.env.VITE_NOTIFICATION_RATE_LIMIT || "20", 10);
 
 const PUSH_VERBS = {
-  reply:   "replied to your post",
+  reply: "replied to your post",
   mention: "mentioned you",
-  follow:  "started following you",
-  streak:  "streak reminder",
-  system:  "system alert",
+  follow: "started following you",
+  streak: "streak reminder",
+  system: "system alert",
 };
 
 /**
@@ -36,12 +36,12 @@ async function dispatchPushToUser({ recipientId, type, actorName, message, reply
     let sub;
     try { sub = JSON.parse(userDoc.pushSubscription); } catch { return; }
 
-    const verb  = PUSH_VERBS[type] ?? "sent you a notification";
+    const verb = PUSH_VERBS[type] ?? "sent you a notification";
     const title = `${actorName || "Someone"} ${verb}`;
     const rawBody = replyContent || message || "";
-    const body  = rawBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
-    const url   = actionUrl || "/dashboard/notifications";
-    const tag   = `hb-notif-${notificationId}`;
+    const body = rawBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+    const url = actionUrl || "/dashboard/notifications";
+    const tag = `hb-notif-${notificationId}`;
 
     // Non-blocking: don't hold up the notification creation
     fetch(`${PUSH_WORKER_URL}/send`, {
@@ -63,13 +63,13 @@ export async function createNotification({
   type,
   actorId,
   actorName,
-  actorAvatar   = null,
+  actorAvatar = null,
   actorUsername = null,
-  threadId      = null,
-  replyId       = null,
-  replyContent  = null,
+  threadId = null,
+  replyId = null,
+  replyContent = null,
   message,
-  actionUrl     = null,
+  actionUrl = null,
 }) {
   if (recipientId === actorId && recipientId !== "broadcast") return null;
 
@@ -245,7 +245,7 @@ export async function markAsRead(notifId, recipientId) {
         readBroadcasts.push(notifId);
         localStorage.setItem(key, JSON.stringify(readBroadcasts));
       }
-      
+
       // Update database document for CTR stats telemetry
       try {
         await databases.updateDocument(DATABASE_ID, NOTIF_COL, notifId, {
@@ -255,7 +255,7 @@ export async function markAsRead(notifId, recipientId) {
       } catch (e) {
         console.warn("[NotificationService] Failed to update broadcast telemetry:", e.message);
       }
-      
+
       return { ...doc, read: true, clicked: true, delivered: true };
     } else {
       return await databases.updateDocument(DATABASE_ID, NOTIF_COL, notifId, {
@@ -385,7 +385,7 @@ export async function broadcastNotification({ title, message, actionUrl }) {
   }
 
   // 3. Dispatch to worker
-  const workerUrl = import.meta.env.VITE_PUSH_WORKER_URL || "https://unizuya-push.harshtayal710.workers.dev";
+  const workerUrl = (import.meta.env.VITE_PUSH_WORKER_URL || "https://unizuya-push.srking-9211.workers.dev").replace(/\/+$/, "");
   if (usersWithSubs.length > 0 && workerUrl) {
     const subs = usersWithSubs.map(u => {
       try { return JSON.parse(u.pushSubscription); } catch { return null; }

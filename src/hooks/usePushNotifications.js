@@ -5,32 +5,32 @@ import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { fetchCloudflareWorker, isWorkerUnavailableError } from "@/services/shared/cloudflareWorkerClient";
 
-const VAPID_KEY       = import.meta.env.VITE_VAPID_PUBLIC_KEY || "BKdzJmnvkF0PQkXEYtbWOVw12UIIXHKPcoaihTFR7lU2Ibc6Z870I1TdmIQ1KAoA5z8UGwPcfXeM2EFhl61e5JE";
-const PUSH_WORKER_URL = import.meta.env.VITE_PUSH_WORKER_URL || "https://unizuya-push.harshtayal710.workers.dev";
-const DB_ID           = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
-const USERS_COL       = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
+const VAPID_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY || "BMeWkE0M5N4bwyfhIVYLuF5zJ8Es2ThMk0rQEy54MDHb-qCAyINKmrDBVY47N33SSadEnXfE4YM-x4SAb-1Avkk";
+const PUSH_WORKER_URL = (import.meta.env.VITE_PUSH_WORKER_URL || "https://unizuya-push.srking-9211.workers.dev").replace(/\/+$/, "");
+const DB_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
+const USERS_COL = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
 
-const LS_SUB_KEY      = "hb_push_sub";
+const LS_SUB_KEY = "hb_push_sub";
 const LS_OPTED_IN_KEY = "hb_push_opted_in";
 
 function urlBase64ToUint8Array(base64String) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
-  const base64  = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const raw     = atob(base64);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
   return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
 }
 
 export function usePushNotifications() {
   const { user } = useAuthStore();
   const isLocalhost = location.hostname === "localhost" || location.hostname === "127.0.0.1";
-  const isSecure    = location.protocol === "https:" || isLocalhost;
+  const isSecure = location.protocol === "https:" || isLocalhost;
 
   const supported =
     Capacitor.isNativePlatform() ||
     ("serviceWorker" in navigator &&
-     "PushManager"   in window    &&
-     "Notification"  in window    &&
-     isSecure);
+      "PushManager" in window &&
+      "Notification" in window &&
+      isSecure);
 
   const [subscribed, setSubscribed] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -270,7 +270,7 @@ export function usePushNotifications() {
       if (user?.$id) {
         try {
           await databases.updateDocument(DB_ID, USERS_COL, user.$id, { pushSubscription: null });
-        } catch {}
+        } catch { }
       }
 
       localStorage.removeItem(LS_SUB_KEY);
