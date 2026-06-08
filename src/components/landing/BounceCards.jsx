@@ -167,7 +167,7 @@ export default function BounceCards({
                       background: `${tagColor}22`,
                       border: `1px solid ${tagColor}55`,
                       color: tagColor,
-                      backdropFilter: 'var(--card-overlay-filter, blur(6px))'
+                      backdropFilter: 'blur(6px)'
                     }}
                   >
                     {data.tag}
@@ -179,9 +179,9 @@ export default function BounceCards({
                   <div
                     className="absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold"
                     style={{
-                      background: 'var(--card-overlay-bg, rgba(0,0,0,0.55))',
+                      background: 'rgba(0,0,0,0.55)',
                       border: '1px solid rgba(255,255,255,0.12)',
-                      backdropFilter: 'var(--card-overlay-filter, blur(6px))'
+                      backdropFilter: 'blur(6px)'
                     }}
                   >
                     {/* Heart SVG — avoids lucide import dependency */}

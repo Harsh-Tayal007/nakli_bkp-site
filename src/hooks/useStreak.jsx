@@ -49,7 +49,11 @@ export function useStreak() {
             }
           }
         } else {
-          streakDays = 1;
+          // If there is no lastLogin date (e.g. first login or missing date due to previous 401 errors),
+          // preserve the current streak_days if it's already set, otherwise default to 1.
+          if (streakDays === 0) {
+            streakDays = 1;
+          }
         }
 
         const updatePayload = {

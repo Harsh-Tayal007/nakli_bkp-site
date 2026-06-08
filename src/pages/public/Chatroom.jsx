@@ -266,7 +266,7 @@ function renderMessageText(text) {
 /* ─── Draggable message bubble ───────────────────────────────── */
 const MessageBubble = memo(function MessageBubble({
   msg, isMe, isAdmin, userId,
-  isHighlighted, isDragMode, isThisDragged, dragViewMode = "both",
+  isHighlighted, isThisDragged, dragViewMode = "both",
   onEnterDrag, onExitDrag,
   onReply, onEdit, onDeleteConfirm, onScrollToQuote,
   onImageClick, seenByList,
@@ -337,14 +337,14 @@ const MessageBubble = memo(function MessageBubble({
   const handleMouseUp = () => onCancelHold();
   const handleClick = (e) => {
     e.stopPropagation();
-    if (isDragMode) {
+    const isDragActive = document.querySelector(".chat-messages")?.classList.contains("drag-active");
+    if (isDragActive) {
       onExitDrag();
     } else {
       setShowLocalTime(prev => !prev);
     }
   };
 
-  const dimmed = isDragMode && !isThisDragged;
   const lifted = isThisDragged;
   const quickEmojis = getQuickEmojis();
 
@@ -383,11 +383,10 @@ const MessageBubble = memo(function MessageBubble({
   return (
     <div
       id={`msg-${msg.$id}`}
-      style={{ transition: "opacity 0.25s, filter 0.25s, transform 0.25s" }}
+      style={{ transition: "opacity 0.22s, transform 0.22s" }}
       className={`group flex gap-2 max-w-full
         ${isMe ? "ml-auto flex-row-reverse" : "mr-auto"}
-        ${dimmed ? "opacity-30 blur-[1.5px] pointer-events-none" : "opacity-100"}
-        ${lifted ? "z-50 relative" : ""}
+        ${lifted ? "z-50 relative lifted-msg" : ""}
         ${isHighlighted ? "scale-[1.01]" : ""}
       `}
     >
@@ -439,7 +438,7 @@ const MessageBubble = memo(function MessageBubble({
                     transition={{ type: "spring", stiffness: 550, damping: 32, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
                     className={`absolute ${menuAlignClass} ${barPosClass} z-[110]
                     flex items-center gap-0.5
-                    bg-[#28282a] border border-white/[0.14] backdrop-blur-2xl
+                    bg-[#28282a]/98 border border-white/[0.14]
                     px-1.5 py-1 rounded-full shadow-[0_8px_32px_rgba(0,0,0,0.6)]`}
                     onClick={(e) => e.stopPropagation()}
                   >
@@ -491,7 +490,7 @@ const MessageBubble = memo(function MessageBubble({
                     exit={{ opacity: 0, scale: 0.92 }}
                     transition={{ type: "spring", stiffness: 500, damping: 34, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
                     className={`absolute ${menuAlignClass} ${barPosClass} z-[110]
-                    bg-[#1e1e20] border border-white/[0.12] backdrop-blur-2xl
+                    bg-[#1e1e20]/98 border border-white/[0.12]
                     rounded-2xl shadow-[0_12px_48px_rgba(0,0,0,0.65)]
                     flex flex-col`}
                     style={{ width: 256, height: 228 }}
@@ -572,7 +571,7 @@ const MessageBubble = memo(function MessageBubble({
                     exit={{ opacity: 0, scale: 0.9 }}
                     transition={{ type: "spring", stiffness: 480, damping: 34, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
                     className={`absolute ${menuAlignClass} ${menuPosClass} z-[100]
-                    bg-[#242426]/95 border border-white/[0.10] backdrop-blur-2xl
+                    bg-[#242426]/98 border border-white/[0.10]
                     rounded-2xl overflow-hidden w-44
                     shadow-[0_12px_40px_rgba(0,0,0,0.55)]`}
                     onClick={(e) => e.stopPropagation()}
@@ -850,7 +849,6 @@ const compareMessageBubble = (prev, next) => {
   if (prev.isAdmin !== next.isAdmin) return false;
   if (prev.userId !== next.userId) return false;
   if (prev.isHighlighted !== next.isHighlighted) return false;
-  if (prev.isDragMode !== next.isDragMode) return false;
   if (prev.isThisDragged !== next.isThisDragged) return false;
   if (prev.dragViewMode !== next.dragViewMode) return false;
   if (prev.isGrouped !== next.isGrouped) return false;
@@ -2212,10 +2210,16 @@ export function Chatroom() {
         }
 
         /* GPU hardware acceleration and render-layer optimizations */
-        .chatroom-root .chat-messages {
+        .chatroom-root .chat-messages:not(.drag-active) {
           will-change: scroll-position;
           transform: translate3d(0, 0, 0);
           -webkit-transform: translate3d(0, 0, 0);
+        }
+
+        /* When drag active, dim all messages except the active one */
+        .chat-messages.drag-active [id^="msg-"]:not(.lifted-msg) {
+          opacity: 0.32 !important;
+          pointer-events: none !important;
         }
 
         .chatroom-root [id^="msg-"] {
@@ -2265,7 +2269,7 @@ export function Chatroom() {
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className="chat-messages no-scrollbar px-4 py-3 bg-[#0d0d0e]"
+          className={`chat-messages no-scrollbar px-4 py-3 bg-[#0d0d0e] ${isDragMode ? "drag-active" : ""}`}
         >
           {hasMore && (
             <div className="flex justify-center py-2 shrink-0">
@@ -2336,9 +2340,8 @@ export function Chatroom() {
                     isAdmin={isAdmin}
                     userId={user?.$id}
                     isHighlighted={highlightedMsgId === msg.$id}
-                    isDragMode={isDragMode}
                     isThisDragged={draggedMsgId === msg.$id}
-                    dragViewMode={dragViewMode}
+                    dragViewMode={draggedMsgId === msg.$id ? dragViewMode : "both"}
                     onEnterDrag={handleEnterDrag}
                     onExitDrag={handleExitDrag}
                     onReply={handleReply}
@@ -2789,14 +2792,14 @@ export function Chatroom() {
 
       {/* Delete confirmation dialog bypassed and removed */}
 
-      {/* Global Backdrop Blur for Instagram-style Modal Overlay */}
+      {/* Global Backdrop for Instagram-style Modal Overlay */}
       <AnimatePresence>
         {isDragMode && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/70 backdrop-blur-[1.5px] z-40 cursor-pointer"
+            className="fixed inset-0 bg-black/75 z-40 cursor-pointer"
             onPointerDown={() => setDraggedMsgId(null)}
           />
         )}

@@ -310,9 +310,9 @@ const MobileSheet = ({ onClose, contentProps }) => {
         transition={{ duration: 0.2 }}
         style={{
           position: "fixed", inset: 0, zIndex: 9998,
-          backgroundColor: "var(--drawer-backdrop-bg, rgba(0,0,0,0.7))",
-          backdropFilter: "var(--drawer-backdrop-filter, blur(6px))",
-          WebkitBackdropFilter: "var(--drawer-backdrop-filter, blur(6px))",
+          backgroundColor: "rgba(0,0,0,0.7)",
+          backdropFilter: "blur(6px)",
+          WebkitBackdropFilter: "blur(6px)",
           opacity: backdropOpacity,
         }}
         onClick={onClose}

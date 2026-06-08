@@ -8,6 +8,9 @@
     "errorPath": "offline.html"
   },
   "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    },
     "SplashScreen": {
       "launchShowDuration": 1200,
       "launchAutoHide": true,

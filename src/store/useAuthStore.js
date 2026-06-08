@@ -89,7 +89,15 @@ export const useAuthStore = create((set, get) => ({
           const defaultUsername = `${sanitized}_${Math.floor(100000 + Math.random() * 900000)}`;
 
           // Find if there is any user already to determine role (first user gets super_admin)
-          const listAll = await databases.listDocuments(DATABASE_ID, COLLECTION_ID, [Query.limit(1)]);
+          let assignedRole = "user";
+          try {
+            const listAll = await databases.listDocuments(DATABASE_ID, COLLECTION_ID, [Query.limit(1)]);
+            if (listAll.total === 0) {
+              assignedRole = "super_admin";
+            }
+          } catch (e) {
+            console.warn("Could not check for first-user role. Defaulting to 'user'.", e);
+          }
 
           profile = await databases.createDocument(
             DATABASE_ID,
@@ -100,7 +108,7 @@ export const useAuthStore = create((set, get) => ({
               username: defaultUsername,
               bio: "",
               avatar_url: "",
-              role: listAll.total === 0 ? "super_admin" : "user",
+              role: assignedRole,
               join_date: new Date().toISOString(),
               instagram_link: "",
               twitter_link: "",

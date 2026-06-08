@@ -40,13 +40,13 @@ function CTA({ primary, to, icon: Icon, children }) {
                     }
                     : {
                         border: "1px solid rgba(225,29,72,0.2)",
-                        background: "var(--hero-cta-bg, rgba(255,255,255,0.03))",
+                        background: "rgba(255,255,255,0.03)",
                         color: "#E11D48",
                         fontFamily: "inherit",
                         fontSize: "13px",
                         fontWeight: 600,
                         letterSpacing: ".04em",
-                        backdropFilter: "var(--hero-cta-backdrop-filter, blur(12px))",
+                        backdropFilter: "blur(12px)",
                     }
             }
         >
@@ -108,7 +108,12 @@ export function HeroSection({ hero, user, animations = true }) {
                     position: "absolute",
                     inset: 0,
                     pointerEvents: "none",
-                    background: "var(--hero-bg-glows)",
+                    background: `
+                        radial-gradient(ellipse 90% 60% at 50% 0%,  rgba(225,29,72,0.13) 0%, transparent 65%),
+                        radial-gradient(ellipse 60% 50% at 80% 100%, rgba(225,29,72,0.07) 0%, transparent 55%),
+                        radial-gradient(ellipse 50% 40% at 10% 60%,  rgba(225,29,72,0.05) 0%, transparent 50%),
+                        linear-gradient(160deg, #09090b 0%, #0d0607 50%, #09090b 100%)
+                    `,
                 }}
             />
 
@@ -120,7 +125,8 @@ export function HeroSection({ hero, user, animations = true }) {
                     inset: 0,
                     opacity: 0.035,
                     pointerEvents: "none",
-                    backgroundImage: "var(--hero-bg-noise)",
+                    backgroundImage:
+                        "radial-gradient(rgba(255,255,255,.4) 1px, transparent 1px)",
                     backgroundSize: "18px 18px",
                 }}
             />

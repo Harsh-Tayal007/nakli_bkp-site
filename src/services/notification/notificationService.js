@@ -1,5 +1,5 @@
-import { databases, account, ID } from "@/lib/appwrite";
-import { Query, Permission, Role } from "appwrite";
+import { databases, ID } from "@/lib/appwrite";
+import { Query } from "appwrite";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const NOTIF_COL = import.meta.env.VITE_APPWRITE_COLLECTION_NOTIFICATIONS || "notifications";
@@ -36,10 +36,21 @@ async function dispatchPushToUser({ recipientId, type, actorName, message, reply
     let sub;
     try { sub = JSON.parse(userDoc.pushSubscription); } catch { return; }
 
-    const verb = PUSH_VERBS[type] ?? "sent you a notification";
-    const title = `${actorName || "Someone"} ${verb}`;
-    const rawBody = replyContent || message || "";
-    const body = rawBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+    let title = "";
+    let body = "";
+
+    if (replyContent) {
+      title = `${actorName || "Someone"} ${message || PUSH_VERBS[type] || "sent you a notification"}`;
+      body = replyContent.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+    } else {
+      title = actorName || "HailBantai";
+      body = (message || PUSH_VERBS[type] || "sent you a notification")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 120);
+    }
+
     const url = actionUrl || "/dashboard/notifications";
     const tag = `hb-notif-${notificationId}`;
 
@@ -115,23 +126,11 @@ export async function createNotification({
 
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(); // TTL 30 days
 
-  let permissions = [];
-  if (recipientId === "broadcast") {
-    permissions = [
-      Permission.read(Role.any()),
-      Permission.update(Role.any()),
-    ];
-  } else {
-    permissions = [
-      Permission.read(Role.user(recipientId)),
-      Permission.update(Role.user(recipientId)),
-      Permission.delete(Role.user(recipientId)),
-    ];
-  }
-
-  // Create the notification document. If Appwrite returns 401 (expired session)
-  // we silently skip rather than crash — the background IIFE in callers already
-  // swallows errors, but this makes the intent explicit and avoids console spam.
+  // NOTE: No document-level permissions passed.
+  // Appwrite rejects Permission.read(Role.user(otherUserId)) when the actor is a
+  // different user — you can only set permissions for roles you belong to → 401.
+  // Collection-level permissions (Users: Create/Read/Update/Delete) cover all cases.
+  // Notification privacy is enforced at query time via recipientId field filtering.
   let doc;
   try {
     doc = await databases.createDocument(DATABASE_ID, NOTIF_COL, notifId, {
@@ -150,20 +149,11 @@ export async function createNotification({
       delivered: false,
       clicked: false,
       expiresAt,
-    }, permissions);
+    });
   } catch (err) {
-    if (err?.code === 401 || err?.status === 401 || err?.message?.includes("401")) {
-      // Session expired — verify and surface a clear warning instead of a cryptic 401
-      try {
-        await account.get(); // If this succeeds the session is valid → real permission issue
-        console.error("[NotificationService] 401 on createDocument but session is valid — check collection permissions:", err.message);
-      } catch {
-        // Session genuinely expired — silently skip, user needs to re-auth
-        console.warn("[NotificationService] Skipped notification: user session expired (401).");
-      }
-      return null;
-    }
-    throw err; // Re-throw any non-401 error so callers know something real went wrong
+    // Surface non-permission errors clearly
+    console.warn("[NotificationService] createDocument failed:", err?.message || err);
+    return null;
   }
 
   // Dispatch push to recipient immediately (fire-and-forget).

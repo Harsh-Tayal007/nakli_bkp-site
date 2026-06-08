@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAuthStore } from "@/store/useAuthStore";
-import { Flame, Clock, Shield } from "lucide-react";
+import { Flame, Clock } from "lucide-react";
 import { motion } from "framer-motion";
 
 export function StreakCountdownWidget() {
@@ -35,7 +35,6 @@ export function StreakCountdownWidget() {
   if (!profile) return null;
 
   const streakDays = profile.streak_days || 0;
-  const freezeCount = profile.streak_freeze_count || 0;
 
   return (
     <motion.div
@@ -71,17 +70,6 @@ export function StreakCountdownWidget() {
               <span>Resets in:</span>
             </div>
             <span className="font-mono text-sm font-black text-[#f97316] mt-0.5">{timeLeft}</span>
-          </div>
-
-          <div className="w-px h-8 bg-white/10 hidden sm:block" />
-
-          {/* Freeze indicator */}
-          <div className="flex items-center gap-2 bg-white/[0.02] border border-white/5 rounded-xl px-3 py-2 shrink-0">
-            <Shield className="w-4 h-4 text-blue-400" />
-            <div className="text-left">
-              <p className="text-[9px] font-mono uppercase tracking-widest text-white/35">Freezes</p>
-              <p className="text-xs font-black text-white">{freezeCount}</p>
-            </div>
           </div>
         </div>
       </div>

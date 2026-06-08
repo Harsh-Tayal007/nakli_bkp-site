@@ -143,8 +143,8 @@ function IconTip({ children, title, sub }) {
             <PortalTip anchorRef={anchorRef} visible={visible}>
                 <div
                     style={{
-                        background: "var(--tip-bg, #1c1c22)",
-                        backdropFilter: "var(--tip-backdrop-filter, blur(16px))",
+                        background: "#1c1c22",
+                        backdropFilter: "blur(16px)",
                         border: "1px solid rgba(255,255,255,0.1)",
                         borderRadius: "10px",
                         padding: "9px 14px",
@@ -214,8 +214,8 @@ function StreakPill({ days, username }) {
             <PortalTip anchorRef={anchorRef} visible={visible}>
                 <div
                     style={{
-                        background: "var(--streak-tip-bg, #1c1c22)",
-                        backdropFilter: "var(--streak-tip-backdrop-filter, blur(20px))",
+                        background: "#1c1c22",
+                        backdropFilter: "blur(20px)",
                         border: "1px solid rgba(249,115,22,0.25)",
                         borderRadius: "16px",
                         padding: "16px 18px",
@@ -484,9 +484,9 @@ export function GlobalNavbar({ hideLogo = false }) {
                 justifyContent: "space-between",
                 paddingLeft: "24px",
                 paddingRight: "24px",
-                background: "var(--nav-bg, rgba(12,12,14,0.88))",
-                backdropFilter: "var(--nav-backdrop-filter, blur(20px) saturate(140%))",
-                WebkitBackdropFilter: "var(--nav-backdrop-filter, blur(20px) saturate(140%))",
+                background: "rgba(12,12,14,0.88)",
+                backdropFilter: "blur(20px) saturate(140%)",
+                WebkitBackdropFilter: "blur(20px) saturate(140%)",
                 borderBottom: "1px solid rgba(255,255,255,0.07)",
                 overflow: "visible",
             }}

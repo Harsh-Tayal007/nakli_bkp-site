@@ -43,8 +43,8 @@ function StepCard({ number, title, children, isExpanded, onToggle }) {
         onClick={onToggle}
         className="flex-1 p-4 rounded-xl cursor-pointer mb-4 text-left transition-all duration-300"
         style={{
-          background: "var(--stepcard-bg, rgba(255,255,255,0.025))",
-          backdropFilter: "var(--stepcard-backdrop-filter, blur(12px))",
+          background: "rgba(255,255,255,0.025)",
+          backdropFilter: "blur(12px)",
           border: isExpanded ? "1px solid rgba(225,29,72,0.2)" : "1px solid rgba(255,255,255,0.06)",
           boxShadow: isExpanded
             ? "0 8px 32px -8px rgba(225,29,72,0.12), inset 0 1px 1px rgba(255,255,255,0.04)"

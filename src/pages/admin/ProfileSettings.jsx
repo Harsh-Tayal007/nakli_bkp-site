@@ -833,7 +833,7 @@ export function ProfileSettings() {
       const { naturalWidth: nw, naturalHeight: nh } = img;
       const s = 192;
       const [dispW, dispH] = nw > nh ? [s * nw / nh, s] : [s, s * nh / nw];
-      const cs = 256, canvas = document.createElement("canvas");
+      const cs = 600, canvas = document.createElement("canvas");
       canvas.width = canvas.height = cs;
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cs, cs);
@@ -1744,6 +1744,8 @@ export function ProfileSettings() {
         fileType={coverCropFileType}
         onClose={() => setShowCoverCropModal(false)}
         onConfirm={handleCoverCropConfirm}
+        outputWidth={2400}
+        outputHeight={800}
       />
 
       {/* ════════ CUSTOM CONFIRM MODAL ════════ */}

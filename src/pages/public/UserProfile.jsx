@@ -8,7 +8,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   ShieldAlert, Shield, Award, User, Calendar,
   Loader2, ArrowLeft, Flame, Zap, Settings,
-  ChevronDown, ChevronUp, SlidersHorizontal, Clock, Trophy
+  ChevronDown, ChevronUp, SlidersHorizontal, Clock, Trophy,
+  Download, X
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { FollowButton } from "@/components/profile/FollowButton";
@@ -169,6 +170,80 @@ function SocialButton({ href, icon: Icon, label, activeBg, activeColor, activeBo
 }
 
 /* ─────────────────────────────────────────────────────────────── */
+/* ProfileImageModal                                                */
+/* ─────────────────────────────────────────────────────────────── */
+function ProfileImageModal({ src, onClose, title = "Image Preview" }) {
+  const handleSave = useCallback(async () => {
+    try {
+      const res = await fetch(src);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${title.toLowerCase().replace(/\s+/g, "-")}-${Date.now()}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      window.open(src, "_blank");
+    }
+  }, [src, title]);
+
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+      onClick={onClose}
+      className="fixed inset-0 z-[9999] bg-black/95 backdrop-blur-md flex flex-col items-center justify-center p-4"
+    >
+      <div
+        className="absolute top-0 left-0 right-0 flex items-center justify-between px-6 py-5 z-10 bg-gradient-to-b from-black/90 via-black/50 to-transparent"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span className="text-white/80 text-xs font-semibold tracking-wider uppercase font-sans">
+          {title}
+        </span>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={handleSave}
+            className="flex items-center gap-2 bg-[#D0021B] hover:bg-[#a80015] text-white text-xs font-semibold px-4 py-2 rounded-full transition-all active:scale-95 shadow-md shadow-[#D0021B]/20"
+          >
+            <Download size={13} /> Save to device
+          </button>
+          <button
+            onClick={onClose}
+            className="text-white/50 hover:text-white transition-colors"
+          >
+            <X size={20} />
+          </button>
+        </div>
+      </div>
+
+      <motion.img
+        src={src}
+        alt={title}
+        initial={{ scale: 0.92, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        exit={{ scale: 0.92, opacity: 0 }}
+        transition={{ duration: 0.22, ease: [0.25, 0.46, 0.45, 0.94] }}
+        onClick={(e) => e.stopPropagation()}
+        className="max-w-[92vw] max-h-[82vh] object-contain rounded-xl shadow-2xl border border-white/5"
+        draggable={false}
+      />
+    </motion.div>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────── */
 /* CSS                                                              */
 /*                                                                  */
 /* KEY INSIGHT FOR STICKY:                                          */
@@ -192,13 +267,15 @@ const STYLES = `
     border-radius: 20px; overflow: hidden;
     box-shadow: 0 8px 28px rgba(0,0,0,.55);
   }
-  .up-cover { width:100%; height:100px; background:linear-gradient(135deg,#1c1c1c,#0c0c0c); overflow:hidden; }
+  .up-cover { width:100%; height:100px; background:linear-gradient(135deg,#1c1c1c,#0c0c0c); overflow:hidden; cursor:pointer; }
   @media(min-width:768px){ .up-cover { height:148px; } }
-  .up-cover img { width:100%; height:100%; object-fit:cover; display:block; }
+  .up-cover img { width:100%; height:100%; object-fit:cover; display:block; transition:opacity .2s; }
+  .up-cover:hover img { opacity: 0.88; }
 
-  .up-avatar-wrap { margin-top:-38px; position:relative; z-index:10; }
+  .up-avatar-wrap { margin-top:-38px; position:relative; z-index:10; cursor:pointer; }
   @media(min-width:768px){ .up-avatar-wrap { margin-top:-46px; } }
-  .up-avatar-ring { border-radius:50%; padding:3px; display:inline-flex; background:#151515; border:3px solid #272727; box-shadow:0 4px 14px rgba(0,0,0,.55); }
+  .up-avatar-ring { border-radius:50%; padding:3px; display:inline-flex; background:#151515; border:3px solid #272727; box-shadow:0 4px 14px rgba(0,0,0,.55); transition:transform .2s, border-color .2s; }
+  .up-avatar-wrap:hover .up-avatar-ring { transform:scale(1.04); border-color: rgba(208,2,27,.35); }
   .up-avatar-img  { width:68px; height:68px; border-radius:50%; object-fit:cover; display:block; }
   @media(min-width:768px){ .up-avatar-img { width:84px; height:84px; } }
   .up-avatar-ph   { width:68px; height:68px; border-radius:50%; background:#1e1e1e; display:flex; align-items:center; justify-content:center; }
@@ -339,6 +416,7 @@ export function UserProfile() {
   /* ── UI state ── */
   const [activeTab, setActiveTab] = useState("posts");
   const [isAboutExpanded, setIsAboutExpanded] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState(null);
 
   /* ── Sort filters ── */
   const [postsFilter, setPostsFilter] = useState("new");
@@ -740,7 +818,7 @@ export function UserProfile() {
 
         {/* ── Profile header card ── */}
         <div ref={headerCardRef} className="up-header-card">
-          <div className="up-cover">
+          <div className="up-cover" onClick={() => profile.cover_url && setLightboxImage({ src: profile.cover_url, title: `@${profile.username}'s Header` })}>
             {profile.cover_url ? <img src={profile.cover_url} alt="" /> : null}
           </div>
 
@@ -750,7 +828,11 @@ export function UserProfile() {
               {/* Avatar + name + action row */}
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
                 <div style={{ display: "flex", alignItems: "flex-end", gap: 14 }}>
-                  <div className="up-avatar-wrap up-no-select" style={{ flexShrink: 0 }}>
+                  <div
+                    className="up-avatar-wrap up-no-select"
+                    style={{ flexShrink: 0 }}
+                    onClick={() => profile.avatar_url && setLightboxImage({ src: profile.avatar_url, title: `@${profile.username}'s Avatar` })}
+                  >
                     <div className="up-avatar-ring">
                       {profile.avatar_url
                         ? <img src={profile.avatar_url} alt="" className="up-avatar-img" />
@@ -944,6 +1026,17 @@ export function UserProfile() {
       {/* Modals */}
       <FollowModal isOpen={showFollowersModal} onClose={() => setShowFollowersModal(false)} title={`${profile.follower_count ?? 0} Followers`} userIds={followersList} isLoading={loadingFollows} />
       <FollowModal isOpen={showFollowingModal} onClose={() => setShowFollowingModal(false)} title={`Following ${profile.following_count ?? 0}`} userIds={followingList} isLoading={loadingFollows} />
+
+      {/* Lightbox Modal */}
+      <AnimatePresence>
+        {lightboxImage && (
+          <ProfileImageModal
+            src={lightboxImage.src}
+            title={lightboxImage.title}
+            onClose={() => setLightboxImage(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

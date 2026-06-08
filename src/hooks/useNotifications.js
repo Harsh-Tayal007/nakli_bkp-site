@@ -134,18 +134,22 @@ export default function useNotifications() {
           setUnreadCount((c) => c + 1);
 
           // Dispatch push alert (via Worker or local API)
-          const verb = TYPE_VERB[payload.type] ?? "sent you an alert";
-          const title = payload.type === "broadcast" || payload.type === "streak" || payload.type === "system"
-            ? payload.title || "Bantai Alert"
-            : `${payload.actorName || "Someone"} ${verb}`;
+          let title = "";
+          let body = "";
 
-          const body = payload.body || payload.replyContent
-            ? (payload.body || payload.replyContent)
-                .replace(/<[^>]+>/g, " ")
-                .replace(/\s+/g, " ")
-                .trim()
-                .slice(0, 120)
-            : "";
+          if (payload.replyContent) {
+            title = `${payload.actorName || "Someone"} ${payload.message || TYPE_VERB[payload.type] || "sent you an alert"}`;
+            body = payload.replyContent.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+          } else {
+            title = payload.type === "broadcast" || payload.type === "streak" || payload.type === "system"
+              ? payload.title || "Bantai Alert"
+              : payload.actorName || "HailBantai";
+            body = (payload.message || TYPE_VERB[payload.type] || "sent you an alert")
+              .replace(/<[^>]+>/g, " ")
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, 120);
+          }
 
           const url = payload.actionUrl || "/dashboard";
           const tag = `hb-notif-${payload.$id}`;
