@@ -206,7 +206,8 @@ function ProfileImageModal({ src, onClose, title = "Image Preview" }) {
       className="fixed inset-0 z-[9999] bg-black/95 backdrop-blur-md flex flex-col items-center justify-center p-4"
     >
       <div
-        className="absolute top-0 left-0 right-0 flex items-center justify-between px-6 py-5 z-10 bg-gradient-to-b from-black/90 via-black/50 to-transparent"
+        className="absolute top-0 left-0 right-0 flex items-center justify-between px-6 z-10 bg-gradient-to-b from-black/90 via-black/50 to-transparent"
+        style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 16px)", paddingBottom: "16px" }}
         onClick={(e) => e.stopPropagation()}
       >
         <span className="text-white/80 text-xs font-semibold tracking-wider uppercase font-sans">
@@ -215,9 +216,9 @@ function ProfileImageModal({ src, onClose, title = "Image Preview" }) {
         <div className="flex items-center gap-3">
           <button
             onClick={handleSave}
-            className="flex items-center gap-2 bg-[#D0021B] hover:bg-[#a80015] text-white text-xs font-semibold px-4 py-2 rounded-full transition-all active:scale-95 shadow-md shadow-[#D0021B]/20"
+            className="flex items-center bg-[#D0021B] hover:bg-[#a80015] text-white text-xs font-semibold px-3 py-1.5 rounded-full transition-all active:scale-95 shadow-md shadow-[#D0021B]/20"
           >
-            <Download size={13} /> Save to device
+            Save
           </button>
           <button
             onClick={onClose}

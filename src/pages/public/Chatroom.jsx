@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, memo, useMemo } from "react";
-import { flushSync } from "react-dom";
+import { flushSync, createPortal } from "react-dom";
 import { useNavigate, Link } from "react-router-dom";
 import { client, databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
@@ -24,6 +24,13 @@ const GIPHY_KEY = import.meta.env.VITE_GIPHY_API_KEY || "dc6zaTOxFJmzC";
 function stripHtml(html) {
   if (!html) return "";
   return html.replace(/<[^>]*>/g, "").trim();
+}
+
+/* Matches a string that is entirely Unicode emoji (and whitespace) with no plain text */
+const EMOJI_ONLY_REGEX = /^(\p{Emoji_Presentation}|\p{Extended_Pictographic}|[\u200d\ufe0f\u20e3\u{1f3fb}-\u{1f3ff}]|\s)+$/u;
+function isEmojiOnlyText(text) {
+  const clean = text.trim();
+  return clean.length > 0 && clean.length <= 12 && EMOJI_ONLY_REGEX.test(clean);
 }
 
 function getDaySeparatorText(dateInput) {
@@ -125,7 +132,13 @@ function SeenAvatars({ seenBy, currentUserId }) {
             className="w-4 h-4 rounded-full overflow-hidden border border-black/60 bg-white/10 flex items-center justify-center shrink-0 hover:scale-110 transition-transform z-0 hover:z-10"
           >
             {s.avatar_url
-              ? <img src={s.avatar_url} alt="" className="w-full h-full object-cover" />
+              ? <img
+                  src={s.avatar_url}
+                  alt=""
+                  className="w-full h-full object-cover select-none pointer-events-none"
+                  draggable={false}
+                  style={{ WebkitUserDrag: "none", WebkitTouchCallout: "none", userSelect: "none" }}
+                />
               : <span className="text-[6px] font-bold text-primary">{s.username?.charAt(0).toUpperCase()}</span>
             }
           </Link>
@@ -159,7 +172,13 @@ function SeenAvatars({ seenBy, currentUserId }) {
                 >
                   <div className="w-5 h-5 rounded-full overflow-hidden bg-white/10 flex items-center justify-center shrink-0">
                     {s.avatar_url
-                      ? <img src={s.avatar_url} alt="" className="w-full h-full object-cover" />
+                      ? <img
+                          src={s.avatar_url}
+                          alt=""
+                          className="w-full h-full object-cover select-none pointer-events-none"
+                          draggable={false}
+                          style={{ WebkitUserDrag: "none", WebkitTouchCallout: "none", userSelect: "none" }}
+                        />
                       : <span className="text-[7px] font-bold text-primary">{s.username?.charAt(0).toUpperCase()}</span>
                     }
                   </div>
@@ -273,9 +292,13 @@ const MessageBubble = memo(function MessageBubble({
   onStartHold, onCancelHold,
   reactions, reactionsKey, onToggleReaction, onSeeReactions,
   isGrouped, isLastInGroup,
+  onLockDrag,
+  dragLockRef,
+  programmaticScrollRef,
 }) {
   const startX = useRef(0);
   const startY = useRef(0);
+  const axisLockedRef = useRef(null);
   const bubbleRef = useRef(null);
 
   // Swipe gesture motion values
@@ -295,40 +318,60 @@ const MessageBubble = memo(function MessageBubble({
   const pressingTimerRef = useRef(null);
   const lastDraggedTimeRef = useRef(0);
 
+  const [emojiBarHeight, setEmojiBarHeight] = useState(52);
+  // Portal anchor: viewport-relative coords captured when drag activates
+  const [popupAnchor, setPopupAnchor] = useState(null);
+  const observerRef = useRef(null);
+  const emojiBarRef = useCallback((node) => {
+    if (observerRef.current) {
+      observerRef.current.disconnect();
+      observerRef.current = null;
+    }
+    if (node) {
+      const observer = new ResizeObserver((entries) => {
+        for (let entry of entries) {
+          setEmojiBarHeight(entry.target.offsetHeight + 6);
+        }
+      });
+      observer.observe(node);
+      observerRef.current = observer;
+    }
+  }, []);
+
   const time = new Date(msg.created_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const hasReply = !!msg.reply_to_id;
   const imgMatch = msg.message.match(/<img[^>]+src="([^">]+)"/);
   const imgSrc = imgMatch ? imgMatch[1] : null;
   const isImgOnly = imgSrc && stripHtml(msg.message).length === 0;
   const isEdited = msg.edited === true || msg.is_edited === true;
+  // Emoji-only: no image, no html tags, pure emoji characters — render big & bare like Instagram
+  const rawText = !imgSrc ? stripHtml(msg.message) : "";
+  const isEmojiOnly = !imgSrc && !hasReply && isEmojiOnlyText(rawText);
 
   // Track isThisDragged changes to record exact timestamps
   useEffect(() => {
     lastDraggedTimeRef.current = Date.now();
   }, [isThisDragged]);
 
-  // When drag activates: measure direction; when it ends: reset state
+  // When drag activates: measure direction and capture portal anchor; when it ends: reset
   useEffect(() => {
     if (isThisDragged && bubbleRef.current) {
       const rect = bubbleRef.current.getBoundingClientRect();
       const inputBarHeight = 80;
       const activeWidth = reactionView === "picker" ? 256 : 176;
       const menuHeight = reactionView === "picker" ? 228 + 12 : 176 + 52 + 12;
+      const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
 
-      let dir = rect.bottom > window.innerHeight * 0.55 ? "up" : "down";
+      let dir = rect.bottom > viewportHeight * 0.55 ? "up" : "down";
 
       // Vertical boundary check: flip direction if it prevents overflow
       if (dir === "down") {
-        if (rect.bottom + menuHeight > window.innerHeight - inputBarHeight) {
-          if (rect.top - menuHeight >= 0) {
-            dir = "up";
-          }
+        if (rect.bottom + menuHeight > viewportHeight - inputBarHeight) {
+          if (rect.top - menuHeight >= 0) dir = "up";
         }
       } else {
         if (rect.top - menuHeight < 0) {
-          if (rect.bottom + menuHeight <= window.innerHeight - inputBarHeight) {
-            dir = "down";
-          }
+          if (rect.bottom + menuHeight <= viewportHeight - inputBarHeight) dir = "down";
         }
       }
       setMenuDir(dir);
@@ -338,36 +381,57 @@ const MessageBubble = memo(function MessageBubble({
       const margin = 12;
       if (align === "left") {
         if (rect.left + activeWidth > window.innerWidth - margin) {
-          if (rect.right - activeWidth >= margin) {
-            align = "right";
-          }
+          if (rect.right - activeWidth >= margin) align = "right";
         }
       } else {
         if (rect.right - activeWidth < margin) {
-          if (rect.left + activeWidth <= window.innerWidth - margin) {
-            align = "left";
-          }
+          if (rect.left + activeWidth <= window.innerWidth - margin) align = "left";
         }
       }
       setMenuAlign(align);
+
+      // Capture viewport-relative anchor for portal positioning
+      setPopupAnchor({
+        top: rect.top,
+        bottom: rect.bottom,
+        left: rect.left,
+        right: rect.right,
+        bubbleWidth: rect.width,
+        dir,
+        align,
+      });
+
+      const initialTop = rect.top;
 
       // Scroll parent container just enough so menu/bar fits
       const scrollTimer = setTimeout(() => {
         if (!bubbleRef.current) return;
         const freshRect = bubbleRef.current.getBoundingClientRect();
+
+        // B5: check if bubble has shifted vertically by more than 1px
+        if (Math.abs(freshRect.top - initialTop) > 1) return;
+
         const container = bubbleRef.current.closest(".chat-messages");
         if (!container) return;
 
         if (dir === "down") {
-          const bottomBoundary = window.innerHeight - inputBarHeight;
+          const bottomBoundary = viewportHeight - inputBarHeight;
           const estimatedBottom = freshRect.bottom + menuHeight;
           if (estimatedBottom > bottomBoundary) {
+            if (programmaticScrollRef) programmaticScrollRef.current = true;
             container.scrollTop += (estimatedBottom - bottomBoundary + 16);
+            requestAnimationFrame(() => {
+              if (programmaticScrollRef) programmaticScrollRef.current = false;
+            });
           }
         } else {
           const estimatedTop = freshRect.top - menuHeight;
           if (estimatedTop < 16) {
+            if (programmaticScrollRef) programmaticScrollRef.current = true;
             container.scrollTop -= (16 - estimatedTop);
+            requestAnimationFrame(() => {
+              if (programmaticScrollRef) programmaticScrollRef.current = false;
+            });
           }
         }
       }, 50);
@@ -377,8 +441,9 @@ const MessageBubble = memo(function MessageBubble({
     if (!isThisDragged) {
       setReactionView("bar");
       setSearchQuery("");
+      setPopupAnchor(null);
     }
-  }, [isThisDragged, reactionView, isMe]);
+  }, [isThisDragged, reactionView, isMe, programmaticScrollRef]);
 
   // Clean up timer on unmount
   useEffect(() => {
@@ -390,7 +455,9 @@ const MessageBubble = memo(function MessageBubble({
   /* ── Touch / Mouse handlers ── */
   const handleTouchStart = (e) => {
     const t = e.touches[0];
-    startX.current = t.clientX; startY.current = t.clientY;
+    startX.current = t.clientX;
+    startY.current = t.clientY;
+    axisLockedRef.current = null;
     onStartHold(msg.$id);
     if (pressingTimerRef.current) clearTimeout(pressingTimerRef.current);
     pressingTimerRef.current = setTimeout(() => {
@@ -399,7 +466,18 @@ const MessageBubble = memo(function MessageBubble({
   };
   const handleTouchMove = (e) => {
     const t = e.touches[0];
-    if (Math.abs(t.clientX - startX.current) > 8 || Math.abs(t.clientY - startY.current) > 8) {
+    const dx = t.clientX - startX.current;
+    const dy = t.clientY - startY.current;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+
+    if (!axisLockedRef.current) {
+      if (absX > 5 || absY > 5) {
+        axisLockedRef.current = absX > absY ? "x" : "y";
+      }
+    }
+
+    if ((axisLockedRef.current === "x" && absX > 14) || (axisLockedRef.current === "y" && absY > 8)) {
       onCancelHold();
       if (pressingTimerRef.current) {
         clearTimeout(pressingTimerRef.current);
@@ -415,6 +493,7 @@ const MessageBubble = memo(function MessageBubble({
       pressingTimerRef.current = null;
     }
     setIsPressing(false);
+    axisLockedRef.current = null;
   };
   const handleMouseDown = (e) => {
     if (e.button !== 0) return;
@@ -452,7 +531,7 @@ const MessageBubble = memo(function MessageBubble({
     }
 
     // 2. Drag/hold exited click guard
-    if (Date.now() - lastDraggedTimeRef.current < 300) {
+    if (Date.now() - lastDraggedTimeRef.current < 600 || dragLockRef?.current) {
       return;
     }
 
@@ -489,15 +568,7 @@ const MessageBubble = memo(function MessageBubble({
     { name: "Activities", emojis: ["⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🎱", "🏓", "🏸", "⛳", "🎣", "🥋", "🥊", "🎿", "🏂", "🛹", "🧗", "🚴", "🏋️", "🏊", "🧘"] },
   ];
 
-  // Shared menu positioning classes
-  const menuAlignClass = menuAlign === "right" ? "right-0" : "left-0";
-  // Reaction bar: always just above bubble (or below for "down" dir)
-  const barPosClass = menuDir === "up" ? "bottom-full mb-1.5" : "top-full mt-1.5";
-  // Context menu: below reaction bar (up dir) or above it (down dir)
-  // Gap = reaction bar height (~42px) + small spacing
-  const menuPosClass = menuDir === "up"
-    ? (dragViewMode === "options" ? "bottom-full mb-1.5" : "bottom-full mb-[52px]")
-    : (dragViewMode === "options" ? "top-full mt-1.5" : "top-full mt-[52px]");
+  // menuAlignClass/barPosClass removed — popups now use createPortal with fixed pixel coords
 
   return (
     <div
@@ -507,6 +578,7 @@ const MessageBubble = memo(function MessageBubble({
         ${isMe ? "ml-auto flex-row-reverse" : "mr-auto"}
         ${lifted ? "z-50 relative lifted-msg" : ""}
         ${isHighlighted ? "scale-[1.01]" : ""}
+        ${reactions.length > 0 ? "pb-3" : ""}
       `}
     >
       {/* Avatar (Other people only - matching Instagram layout) */}
@@ -518,7 +590,13 @@ const MessageBubble = memo(function MessageBubble({
               className="w-full h-full rounded-full overflow-hidden border border-white/[0.08] bg-white/5 flex items-center justify-center font-bold text-[10px] hover:border-primary/50 transition-colors"
             >
               {msg.avatar_url ? (
-                <img src={msg.avatar_url} alt="" className="w-full h-full object-cover" />
+                <img
+                  src={msg.avatar_url}
+                  alt=""
+                  className="w-full h-full object-cover select-none pointer-events-none"
+                  draggable={false}
+                  style={{ WebkitUserDrag: "none", WebkitTouchCallout: "none", userSelect: "none" }}
+                />
               ) : (
                 <span className="text-primary">{msg.username?.charAt(0).toUpperCase()}</span>
               )}
@@ -544,230 +622,281 @@ const MessageBubble = memo(function MessageBubble({
             {/* ── Bubble wrapper ── */}
             <div className="relative max-w-full" ref={bubbleRef}>
 
-              {/* ══ LAYER 1: Reaction bar OR full picker (swap with AnimatePresence mode="wait") ══ */}
-              <AnimatePresence mode="wait">
+              {/* ══ PORTAL POPUPS — rendered inside .chatroom-root so they stack correctly on mobile WebViews ══ */}
+              {isThisDragged && popupAnchor && createPortal(
+                <div
+                  style={{
+                    position: "fixed",
+                    inset: 0,
+                    zIndex: 99999,
+                    pointerEvents: "none",
+                    transform: "translate3d(0, 0, 0)",
+                    WebkitTransform: "translate3d(0, 0, 0)"
+                  }}
+                  onClick={(e) => { e.stopPropagation(); if (!dragLockRef?.current) onExitDrag(); }}
+                >
+                  {/* ── LAYER 1: Reaction bar OR full picker ── */}
+                  <AnimatePresence mode="wait">
 
-                {/* Quick emoji strip */}
-                {isThisDragged && (dragViewMode === "both" || dragViewMode === "reactions") && reactionView === "bar" && (
-                  <motion.div
-                    key="bar"
-                    initial={{ opacity: 0, scale: 0.85, y: menuDir === "up" ? 8 : -8 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.85, y: menuDir === "up" ? 8 : -8 }}
-                    transition={{ type: "spring", stiffness: 550, damping: 32, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
-                    className={`absolute ${menuAlignClass} ${barPosClass} z-[110]
-                    flex items-center gap-0.5
-                    border border-white/[0.14]
-                    px-1.5 py-1 rounded-full shadow-[0_8px_32px_rgba(0,0,0,0.6)]`}
-                    style={{ backgroundColor: "#28282a", opacity: 1 }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {quickEmojis.map((emoji) => {
-                      const hasReacted = reactions.some(r => r.user_id === userId && r.emoji === emoji);
-                      return (
-                        <motion.button
-                          key={emoji}
-                          type="button"
-                          whileHover={{ scale: 1.28, y: -3 }}
-                          whileTap={{ scale: 0.88 }}
-                          onClick={() => { trackEmojiUsage(emoji); onToggleReaction(msg.$id, emoji); onExitDrag(); }}
-                          className={`text-xl w-10 h-10 rounded-full flex items-center justify-center select-none transition-colors duration-150
-                          ${hasReacted
-                              ? "bg-primary/30 ring-2 ring-primary ring-offset-1 ring-offset-[#28282a] scale-110"
-                              : "hover:bg-white/[0.12]"
-                            }`}
-                        >
-                          {emoji}
-                        </motion.button>
-                      );
-                    })}
-
-                    {/* + button — clearly visible */}
-                    <motion.button
-                      type="button"
-                      whileHover={{ scale: 1.15 }}
-                      whileTap={{ scale: 0.9 }}
-                      onClick={(e) => { e.stopPropagation(); setReactionView("picker"); }}
-                      className="w-9 h-9 rounded-full flex items-center justify-center select-none ml-0.5
-                      bg-white/[0.12] hover:bg-white/[0.22] border border-white/25 hover:border-white/50
-                      text-white/80 hover:text-white transition-colors duration-150"
-                      title="More emojis"
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" fill="none"
-                        viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                      </svg>
-                    </motion.button>
-                  </motion.div>
-                )}
-
-                {/* Full emoji picker — replaces bar, same position */}
-                {isThisDragged && (dragViewMode === "both" || dragViewMode === "reactions") && reactionView === "picker" && (
-                  <motion.div
-                    key="picker"
-                    initial={{ opacity: 0, scale: 0.92 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.92 }}
-                    transition={{ type: "spring", stiffness: 500, damping: 34, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
-                    className={`absolute ${menuAlignClass} ${barPosClass} z-[110]
-                    border border-white/[0.12]
-                    rounded-2xl shadow-[0_12px_48px_rgba(0,0,0,0.65)]
-                    flex flex-col`}
-                    style={{ width: 256, height: 228, backgroundColor: "#1e1e20", opacity: 1 }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {/* Back + search */}
-                    <div className="flex items-center gap-2 px-2.5 pt-2.5 pb-2 shrink-0">
-                      <button
-                        onClick={() => { setReactionView("bar"); setSearchQuery(""); }}
-                        className="w-7 h-7 rounded-lg flex items-center justify-center
-                        text-white/40 hover:text-white hover:bg-white/[0.08] transition-all shrink-0"
+                    {/* Quick emoji strip */}
+                    {(dragViewMode === "both" || dragViewMode === "reactions") && reactionView === "bar" && (
+                      <motion.div
+                        ref={emojiBarRef}
+                        key="bar"
+                        initial={{ opacity: 0, scale: 0.85, y: popupAnchor.dir === "up" ? 8 : -8 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.85, y: popupAnchor.dir === "up" ? 8 : -8 }}
+                        transition={{ type: "spring", stiffness: 550, damping: 32, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
+                        style={{
+                          position: "fixed",
+                          pointerEvents: "auto",
+                          ...(popupAnchor.dir === "up"
+                            ? { bottom: window.innerHeight - popupAnchor.top + 6 }
+                            : { top: popupAnchor.bottom + 6 }
+                          ),
+                          ...(popupAnchor.align === "right"
+                            ? { right: window.innerWidth - popupAnchor.right }
+                            : { left: popupAnchor.left }
+                          ),
+                          backgroundColor: "#28282a",
+                        }}
+                        className="flex items-center gap-0.5 border border-white/[0.14] px-1.5 py-1 rounded-full shadow-[0_8px_32px_rgba(0,0,0,0.6)]"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <input
-                        type="text"
-                        placeholder="Search emojis…"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="flex-1 min-w-0 bg-white/[0.06] border border-white/[0.09] rounded-lg px-2.5 py-1
-                        text-xs text-white placeholder:text-white/25 outline-none
-                        focus:border-primary/50 transition-colors"
-                      />
-                    </div>
-
-                    {/* Scrollable emoji grid */}
-                    <div className="flex-1 overflow-y-auto no-scrollbar px-2.5 pb-2.5 space-y-2">
-                      {(() => {
-                        let totalMatch = 0;
-                        const q = searchQuery.trim().toLowerCase();
-                        const rows = CATEGORIZED_EMOJIS.map((cat) => {
-                          const filtered = cat.emojis.filter(emoji => {
-                            if (!q) return true;
-                            return emoji.includes(q) || (EMOJI_KEYWORDS[emoji] || "").toLowerCase().includes(q);
-                          });
-                          if (!filtered.length) return null;
-                          totalMatch += filtered.length;
+                        {quickEmojis.map((emoji) => {
+                          const hasReacted = reactions.some(r => r.user_id === userId && r.emoji === emoji);
                           return (
-                            <div key={cat.name}>
-                              <p className="text-[9px] font-bold text-white/25 uppercase tracking-widest mb-1">{cat.name}</p>
-                              <div className="grid grid-cols-7 gap-[2px] justify-items-center">
-                                {filtered.map((emoji) => {
-                                  const hasReacted = reactions.some(r => r.user_id === userId && r.emoji === emoji);
-                                  return (
-                                    <motion.button
-                                      key={emoji} type="button"
-                                      whileHover={{ scale: 1.22 }} whileTap={{ scale: 0.9 }}
-                                      onClick={() => { trackEmojiUsage(emoji); onToggleReaction(msg.$id, emoji); onExitDrag(); }}
-                                      className={`text-lg w-9 h-9 rounded-lg flex items-center justify-center select-none transition-colors duration-150
-                                      ${hasReacted
-                                          ? "bg-primary/30 ring-2 ring-primary ring-offset-1 ring-offset-[#1e1e20] scale-105"
-                                          : "hover:bg-white/[0.10]"
-                                        }`}
-                                    >
-                                      {emoji}
-                                    </motion.button>
-                                  );
-                                })}
-                              </div>
-                            </div>
+                            <motion.button
+                              key={emoji}
+                              type="button"
+                              whileHover={{ scale: 1.28, y: -3 }}
+                              whileTap={{ scale: 0.88 }}
+                              onClick={() => { if (onLockDrag) onLockDrag(); trackEmojiUsage(emoji); onToggleReaction(msg.$id, emoji); onExitDrag(true); }}
+                              className={`text-xl w-10 h-10 rounded-full flex items-center justify-center select-none transition-colors duration-150
+                              ${hasReacted
+                                  ? "bg-primary/30 ring-2 ring-primary ring-offset-1 ring-offset-[#28282a] scale-110"
+                                  : "hover:bg-white/[0.12]"
+                                }`}
+                            >
+                              {emoji}
+                            </motion.button>
                           );
-                        });
-                        return totalMatch === 0
-                          ? <p className="text-center text-xs text-white/20 py-8">No results.</p>
-                          : rows;
-                      })()}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                        })}
 
-              {/* ══ LAYER 2: Context menu — always visible when dragged, direction-aware ══ */}
-              <AnimatePresence>
-                {isThisDragged && (dragViewMode === "both" || dragViewMode === "options") && reactionView !== "picker" && (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.9 }}
-                    transition={{ type: "spring", stiffness: 480, damping: 34, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
-                    className={`absolute ${menuAlignClass} ${menuPosClass} z-[100]
-                    border border-white/[0.10]
-                    rounded-2xl overflow-hidden w-44
-                    shadow-[0_12px_40px_rgba(0,0,0,0.55)]`}
-                    style={{ backgroundColor: "#242426", opacity: 1 }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {/* Reply */}
-                    <button
-                      onClick={() => { onReply({ id: msg.$id, username: msg.username, text: msg.message }); onExitDrag(); }}
-                      className="flex items-center justify-between w-full px-3.5 py-2.5
-                      text-[13px] font-medium text-white/85 hover:bg-white/[0.08]
-                      active:bg-white/[0.13] transition-colors"
-                    >
-                      <span>Reply</span>
-                      <CornerUpLeft className="w-3.5 h-3.5 text-white/40" />
-                    </button>
-
-                    {/* Edit (own messages only) */}
-                    {isMe && (
-                      <button
-                        onClick={() => { onEdit({ id: msg.$id, text: msg.message }); onExitDrag(); }}
-                        className="flex items-center justify-between w-full px-3.5 py-2.5
-                        text-[13px] font-medium text-white/85 hover:bg-white/[0.08]
-                        active:bg-white/[0.13] transition-colors"
-                      >
-                        <span>Edit</span>
-                        <Edit3 className="w-3.5 h-3.5 text-white/40" />
-                      </button>
-                    )}
-
-                    {/* Copy */}
-                    <button
-                      onClick={() => { navigator.clipboard.writeText(stripHtml(msg.message)); onExitDrag(); }}
-                      className="flex items-center justify-between w-full px-3.5 py-2.5
-                      text-[13px] font-medium text-white/85 hover:bg-white/[0.08]
-                      active:bg-white/[0.13] transition-colors"
-                    >
-                      <span>Copy</span>
-                      <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5 text-white/40"
-                        viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-                        strokeLinecap="round" strokeLinejoin="round">
-                        <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                        <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-                      </svg>
-                    </button>
-
-                    {/* See Reactions */}
-                    {reactions.length > 0 && (
-                      <button
-                        onClick={() => { onSeeReactions(msg.$id); onExitDrag(); }}
-                        className="flex items-center justify-between w-full px-3.5 py-2.5
-                        text-[13px] font-medium text-white/85 hover:bg-white/[0.08]
-                        active:bg-white/[0.13] transition-colors"
-                      >
-                        <span>Reactions</span>
-                        <Eye className="w-3.5 h-3.5 text-white/40" />
-                      </button>
-                    )}
-
-                    {/* Divider + Delete */}
-                    {(isMe || isAdmin) && (
-                      <>
-                        <div className="h-px bg-white/[0.07] mx-2" />
-                        <button
-                          onClick={() => { onDeleteConfirm(msg.$id); onExitDrag(); }}
-                          className="flex items-center justify-between w-full px-3.5 py-2.5
-                          text-[13px] font-semibold text-red-500
-                          hover:bg-red-500/[0.10] active:bg-red-500/[0.16] transition-colors"
+                        {/* + button */}
+                        <motion.button
+                          type="button"
+                          whileHover={{ scale: 1.15 }}
+                          whileTap={{ scale: 0.9 }}
+                          onClick={(e) => { e.stopPropagation(); if (onLockDrag) onLockDrag(); setReactionView("picker"); }}
+                          className="w-9 h-9 rounded-full flex items-center justify-center select-none ml-0.5
+                          bg-white/[0.12] hover:bg-white/[0.22] border border-white/25 hover:border-white/50
+                          text-white/80 hover:text-white transition-colors duration-150"
+                          title="More emojis"
                         >
-                          <span>Delete</span>
-                          <Trash2 className="w-3.5 h-3.5 text-red-500/70" />
-                        </button>
-                      </>
+                          <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" fill="none"
+                            viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                          </svg>
+                        </motion.button>
+                      </motion.div>
                     )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+
+                    {/* Full emoji picker */}
+                    {(dragViewMode === "both" || dragViewMode === "reactions") && reactionView === "picker" && (
+                      <motion.div
+                        key="picker"
+                        initial={{ opacity: 0, scale: 0.92 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.92 }}
+                        transition={{ type: "spring", stiffness: 500, damping: 34, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
+                        style={{
+                          position: "fixed",
+                          pointerEvents: "auto",
+                          width: 256,
+                          height: 228,
+                          backgroundColor: "#1e1e20",
+                          ...(popupAnchor.dir === "up"
+                            ? { bottom: window.innerHeight - popupAnchor.top + 6 }
+                            : { top: popupAnchor.bottom + 6 }
+                          ),
+                          ...(popupAnchor.align === "right"
+                            ? { right: window.innerWidth - popupAnchor.right }
+                            : { left: popupAnchor.left }
+                          ),
+                        }}
+                        className="border border-white/[0.12] rounded-2xl shadow-[0_12px_48px_rgba(0,0,0,0.65)] flex flex-col"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {/* Back + search */}
+                        <div className="flex items-center gap-2 px-2.5 pt-2.5 pb-2 shrink-0">
+                          <button
+                            onClick={() => { if (onLockDrag) onLockDrag(); setReactionView("bar"); setSearchQuery(""); }}
+                            className="w-7 h-7 rounded-lg flex items-center justify-center
+                            text-white/40 hover:text-white hover:bg-white/[0.08] transition-all shrink-0"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <input
+                            type="text"
+                            placeholder="Search emojis…"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            className="flex-1 min-w-0 bg-white/[0.06] border border-white/[0.09] rounded-lg px-2.5 py-1
+                            text-xs text-white placeholder:text-white/25 outline-none
+                            focus:border-primary/50 transition-colors"
+                          />
+                        </div>
+
+                        {/* Scrollable emoji grid */}
+                        <div className="flex-1 overflow-y-auto no-scrollbar px-2.5 pb-2.5 space-y-2">
+                          {(() => {
+                            let totalMatch = 0;
+                            const q = searchQuery.trim().toLowerCase();
+                            const rows = CATEGORIZED_EMOJIS.map((cat) => {
+                              const filtered = cat.emojis.filter(emoji => {
+                                if (!q) return true;
+                                return emoji.includes(q) || (EMOJI_KEYWORDS[emoji] || "").toLowerCase().includes(q);
+                              });
+                              if (!filtered.length) return null;
+                              totalMatch += filtered.length;
+                              return (
+                                <div key={cat.name}>
+                                  <p className="text-[9px] font-bold text-white/25 uppercase tracking-widest mb-1">{cat.name}</p>
+                                  <div className="grid grid-cols-7 gap-[2px] justify-items-center">
+                                    {filtered.map((emoji) => {
+                                      const hasReacted = reactions.some(r => r.user_id === userId && r.emoji === emoji);
+                                      return (
+                                        <motion.button
+                                          key={emoji} type="button"
+                                          whileHover={{ scale: 1.22 }} whileTap={{ scale: 0.9 }}
+                                          onClick={() => { if (onLockDrag) onLockDrag(); trackEmojiUsage(emoji); onToggleReaction(msg.$id, emoji); onExitDrag(true); }}
+                                          className={`text-lg w-9 h-9 rounded-lg flex items-center justify-center select-none transition-colors duration-150
+                                          ${hasReacted
+                                              ? "bg-primary/30 ring-2 ring-primary ring-offset-1 ring-offset-[#1e1e20] scale-105"
+                                              : "hover:bg-white/[0.10]"
+                                            }`}
+                                        >
+                                          {emoji}
+                                        </motion.button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            });
+                            return totalMatch === 0
+                              ? <p className="text-center text-xs text-white/20 py-8">No results.</p>
+                              : rows;
+                          })()}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {/* ── LAYER 2: Context menu ── */}
+                  <AnimatePresence>
+                    {(dragViewMode === "both" || dragViewMode === "options") && reactionView !== "picker" && (() => {
+                      // Menu sits below the emoji bar (or directly below/above bubble if options-only)
+                      const barGap = dragViewMode !== "options" ? emojiBarHeight : 6;
+                      return (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.9 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.9 }}
+                          transition={{ type: "spring", stiffness: 480, damping: 34, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
+                          style={{
+                            position: "fixed",
+                            pointerEvents: "auto",
+                            width: 176,
+                            backgroundColor: "#242426",
+                            ...(popupAnchor.dir === "up"
+                              ? { bottom: window.innerHeight - popupAnchor.top + barGap }
+                              : { top: popupAnchor.bottom + barGap }
+                            ),
+                            ...(popupAnchor.align === "right"
+                              ? { right: window.innerWidth - popupAnchor.right }
+                              : { left: popupAnchor.left }
+                            ),
+                          }}
+                          className="border border-white/[0.10] rounded-2xl overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.55)]"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {/* Reply */}
+                          <button
+                            onClick={() => { if (onLockDrag) onLockDrag(); onReply({ id: msg.$id, username: msg.username, text: msg.message }); onExitDrag(true); }}
+                            className="flex items-center justify-between w-full px-3.5 py-2.5
+                            text-[13px] font-medium text-white/85 hover:bg-white/[0.08]
+                            active:bg-white/[0.13] transition-colors"
+                          >
+                            <span>Reply</span>
+                            <CornerUpLeft className="w-3.5 h-3.5 text-white/40" />
+                          </button>
+
+                          {/* Edit (own messages only, hide for media/images) */}
+                          {isMe && !imgSrc && (
+                            <button
+                              onClick={() => { if (onLockDrag) onLockDrag(); onEdit({ id: msg.$id, text: msg.message }); onExitDrag(true); }}
+                              className="flex items-center justify-between w-full px-3.5 py-2.5
+                              text-[13px] font-medium text-white/85 hover:bg-white/[0.08]
+                              active:bg-white/[0.13] transition-colors"
+                            >
+                              <span>Edit</span>
+                              <Edit3 className="w-3.5 h-3.5 text-white/40" />
+                            </button>
+                          )}
+
+                          {/* Copy */}
+                          <button
+                            onClick={() => { if (onLockDrag) onLockDrag(); navigator.clipboard.writeText(stripHtml(msg.message)); onExitDrag(true); }}
+                            className="flex items-center justify-between w-full px-3.5 py-2.5
+                            text-[13px] font-medium text-white/85 hover:bg-white/[0.08]
+                            active:bg-white/[0.13] transition-colors"
+                          >
+                            <span>Copy</span>
+                            <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5 text-white/40"
+                              viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                              strokeLinecap="round" strokeLinejoin="round">
+                              <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                              <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                            </svg>
+                          </button>
+
+                          {/* See Reactions */}
+                          {reactions.length > 0 && (
+                            <button
+                              onClick={() => { if (onLockDrag) onLockDrag(); onSeeReactions(msg.$id); onExitDrag(true); }}
+                              className="flex items-center justify-between w-full px-3.5 py-2.5
+                              text-[13px] font-medium text-white/85 hover:bg-white/[0.08]
+                              active:bg-white/[0.13] transition-colors"
+                            >
+                              <span>Reactions</span>
+                              <Eye className="w-3.5 h-3.5 text-white/40" />
+                            </button>
+                          )}
+
+                          {/* Divider + Delete */}
+                          {(isMe || isAdmin) && (
+                            <>
+                              <div className="h-px bg-white/[0.07] mx-2" />
+                              <button
+                                onClick={() => { if (onLockDrag) onLockDrag(); onDeleteConfirm(msg.$id); onExitDrag(); }}
+                                className="flex items-center justify-between w-full px-3.5 py-2.5
+                                text-[13px] font-semibold text-red-500
+                                hover:bg-red-500/[0.10] active:bg-red-500/[0.16] transition-colors"
+                              >
+                                <span>Delete</span>
+                                <Trash2 className="w-3.5 h-3.5 text-red-500/70" />
+                              </button>
+                            </>
+                          )}
+                        </motion.div>
+                      );
+                    })()}
+                  </AnimatePresence>
+                </div>,
+                document.querySelector(".chatroom-root") || document.body
+              )}
 
               {/* ══ LAYER 3: Draggable Container ══ */}
               <motion.div
@@ -830,15 +959,17 @@ const MessageBubble = memo(function MessageBubble({
                       ? isMe ? "0 8px 32px rgba(220,38,38,0.25)" : "0 8px 32px rgba(0,0,0,0.4)"
                       : "none",
                   }}
-                  className={`relative cursor-pointer rounded-2xl text-sm max-w-full overflow-hidden
+                  className={`relative cursor-pointer text-sm max-w-full
                   flex flex-col gap-1 select-none touch-pan-y
                   ${isImgOnly
-                      ? "p-0.5 bg-transparent border-0"
-                      : isMe
-                        ? "px-3 py-2 bg-primary border border-primary/30 text-primary-foreground rounded-br-sm"
-                        : "px-3 py-2 bg-white/[0.07] border border-white/[0.06] text-white rounded-bl-sm"
+                      ? "p-0.5 bg-transparent border-0 rounded-2xl overflow-hidden"
+                      : isEmojiOnly
+                        ? "p-1 bg-transparent border-0"
+                        : isMe
+                          ? `px-3 pt-2 ${reactions.length > 0 ? "pb-4" : "pb-2"} bg-primary border border-primary/30 text-primary-foreground rounded-2xl rounded-br-sm overflow-hidden`
+                          : `px-3 pt-2 ${reactions.length > 0 ? "pb-4" : "pb-2"} bg-white/[0.07] border border-white/[0.06] text-white rounded-2xl rounded-bl-sm overflow-hidden`
                     }
-                  ${isHighlighted ? "ring-2 ring-primary/60 ring-offset-1 ring-offset-black" : ""}
+                  ${isHighlighted ? "ring-2 ring-primary/60 ring-offset-1 ring-offset-black rounded-2xl" : ""}
                 `}
                 >
                   {/* Reply preview */}
@@ -863,18 +994,29 @@ const MessageBubble = memo(function MessageBubble({
                       onClick={(e) => { e.stopPropagation(); if (!isThisDragged) onImageClick(imgSrc); }}
                       className="relative group/img block rounded-xl overflow-hidden"
                     >
-                      <img src={imgSrc} alt="Shared"
-                        className="max-w-[220px] max-h-[280px] w-auto h-auto object-cover rounded-xl block"
-                        loading="lazy" />
-                      <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/30 transition-all rounded-xl flex items-center justify-center">
+                      <img
+                        src={imgSrc}
+                        alt="Shared"
+                        className="max-w-[220px] max-h-[280px] w-auto h-auto object-cover rounded-xl block select-none pointer-events-none"
+                        loading="lazy"
+                        draggable={false}
+                        style={{
+                          WebkitUserDrag: "none",
+                          WebkitTouchCallout: "none",
+                          userSelect: "none"
+                        }}
+                      />
+                      <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/30 transition-all rounded-xl hidden md:flex items-center justify-center">
                         <ZoomIn className="h-6 w-6 text-white opacity-0 group-hover/img:opacity-100 transition-opacity drop-shadow-lg" />
                       </div>
                     </button>
                   )}
 
-                  {/* Text */}
+                  {/* Text — emoji-only messages render large & bare */}
                   {!isImgOnly && !imgSrc && (
-                    <p className="text-xs leading-relaxed whitespace-pre-wrap break-words">{renderMessageText(msg.message)}</p>
+                    isEmojiOnly
+                      ? <p className="leading-none whitespace-pre-wrap" style={{ fontSize: "2.6rem", lineHeight: 1.15 }}>{rawText}</p>
+                      : <p className="text-xs leading-relaxed whitespace-pre-wrap break-words">{renderMessageText(msg.message)}</p>
                   )}
                   {imgSrc && !isImgOnly && (
                     <p className="text-xs leading-relaxed whitespace-pre-wrap break-words mt-1">
@@ -1122,13 +1264,39 @@ export function Chatroom() {
 
   const isManualCloseRef = useRef(false);
   const showGiphyRef = useRef(showGiphy);
+  const lightboxSrcRef = useRef(lightboxSrc);
+  const dragLockRef = useRef(false);
+  const programmaticScrollRef = useRef(false);
+  const lockDragBriefly = useCallback(() => {
+    dragLockRef.current = true;
+    const release = () => { dragLockRef.current = false; };
+    requestAnimationFrame(() => requestAnimationFrame(release));
+  }, []);
+
+  // Cleanup timers & resources on unmount (B4)
+  useEffect(() => {
+    return () => {
+      if (globalHoldTimerRef.current) clearTimeout(globalHoldTimerRef.current);
+      clearTimeout(typingTimerRef.current);
+      if (typingDocIdRef.current) {
+        tryAppwrite(() => databases.deleteDocument(DB, TYPING, typingDocIdRef.current));
+      }
+      if (pendingImageUrlRef.current?.startsWith("blob:")) {
+        URL.revokeObjectURL(pendingImageUrlRef.current);
+      }
+    };
+  }, []);
 
   // Keep the ref in sync
   useEffect(() => {
     showGiphyRef.current = showGiphy;
   }, [showGiphy]);
 
-  // Capturing back gesture handler to cleanly close GIPHY bottom sheet
+  useEffect(() => {
+    lightboxSrcRef.current = lightboxSrc;
+  }, [lightboxSrc]);
+
+  // Capturing back gesture handler to cleanly close GIPHY bottom sheet or Image Lightbox
   useEffect(() => {
     if (!isMobile) return;
 
@@ -1136,6 +1304,12 @@ export function Chatroom() {
       if (isManualCloseRef.current) {
         isManualCloseRef.current = false;
         e.stopImmediatePropagation();
+        return;
+      }
+
+      if (lightboxSrcRef.current) {
+        e.stopImmediatePropagation();
+        setLightboxSrc(null);
         return;
       }
 
@@ -1166,6 +1340,22 @@ export function Chatroom() {
       }
     }
   }, [showGiphy, isMobile]);
+
+  // Push dummy state to window history when Image Lightbox is shown
+  useEffect(() => {
+    if (!isMobile) return;
+
+    if (lightboxSrc) {
+      if (!window.history.state?.lightboxOpen) {
+        window.history.pushState({ lightboxOpen: true }, "");
+      }
+    } else {
+      if (window.history.state?.lightboxOpen) {
+        isManualCloseRef.current = true;
+        window.history.back();
+      }
+    }
+  }, [lightboxSrc, isMobile]);
 
   // Fetch mention suggestions
   useEffect(() => {
@@ -1234,23 +1424,28 @@ export function Chatroom() {
     cancelGlobalHold();
     globalHoldTimerRef.current = setTimeout(() => {
       setDragViewMode("both");
+      lockDragBriefly();
       setDraggedMsgId(msgId);
       if (navigator.vibrate) {
-        navigator.vibrate(10); // Native iOS/Android long press feedback
+        navigator.vibrate([10]); // Native iOS/Android long press feedback
       }
     }, 350);
-  }, [cancelGlobalHold]);
+  }, [cancelGlobalHold, lockDragBriefly]);
 
   const handleEnterDrag = useCallback((id, mode = "both") => {
     if (!user) {
       triggerAuthModal();
       return;
     }
+    lockDragBriefly();
     setDragViewMode(mode);
     setDraggedMsgId(id);
-  }, []);
+  }, [lockDragBriefly]);
 
-  const handleExitDrag = useCallback(() => setDraggedMsgId(null), []);
+  const handleExitDrag = useCallback((force = false) => {
+    if (dragLockRef.current && force !== true) return;
+    setDraggedMsgId(null);
+  }, []);
 
   const handleReply = useCallback((r) => {
     if (!user) {
@@ -1287,8 +1482,6 @@ export function Chatroom() {
     setDraggedMsgId(null);
   }, [handleEditInit]);
 
-
-
   const handleImageClick = useCallback((src) => {
     setLightboxSrc(src);
   }, []);
@@ -1300,11 +1493,10 @@ export function Chatroom() {
 
   const isAdmin = profile?.role === "admin" || profile?.role === "super_admin" || profile?.role === "moderator";
 
-  // Public/guest Chatroom — no route redirection!
-
   // Pagination loading
   const loadOlderMessages = useCallback(async () => {
     if (loadingMore || !hasMore || messagesRef.current.length === 0) return;
+    if (document.querySelector(".chat-messages")?.classList.contains("drag-active")) return;
     setLoadingMore(true);
 
     const el = scrollContainerRef.current;
@@ -1343,7 +1535,9 @@ export function Chatroom() {
       if (scrollContainerRef.current) {
         const newScrollHeight = scrollContainerRef.current.scrollHeight;
         const diff = newScrollHeight - oldScrollHeight;
+        programmaticScrollRef.current = true;
         scrollContainerRef.current.scrollTop = oldScrollTop + diff;
+        requestAnimationFrame(() => { programmaticScrollRef.current = false; });
       }
 
     } catch (e) {
@@ -1355,7 +1549,7 @@ export function Chatroom() {
 
   const handleScroll = useCallback((e) => {
     cancelGlobalHold();
-    if (draggedMsgId) {
+    if (draggedMsgId && !dragLockRef.current && !programmaticScrollRef.current) {
       setDraggedMsgId(null);
     }
     const el = e.currentTarget;
@@ -1375,6 +1569,7 @@ export function Chatroom() {
 
   const scrollToBottom = useCallback(() => {
     if (scrollContainerRef.current) {
+      programmaticScrollRef.current = true;
       scrollContainerRef.current.scrollTo({
         top: scrollContainerRef.current.scrollHeight,
         behavior: "smooth"
@@ -1382,6 +1577,7 @@ export function Chatroom() {
       setShowScrollBottom(false);
       setNewMessagesCount(0);
       setLatestNewMessage(null);
+      setTimeout(() => { programmaticScrollRef.current = false; }, 600);
     }
   }, []);
 
@@ -1417,7 +1613,9 @@ export function Chatroom() {
       if (wasNearBottom) {
         requestAnimationFrame(() => {
           if (scrollContainerRef.current) {
+            programmaticScrollRef.current = true;
             scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+            requestAnimationFrame(() => { programmaticScrollRef.current = false; });
           }
         });
       }
@@ -1539,7 +1737,11 @@ export function Chatroom() {
   useEffect(() => {
     if (!loadingHistory && scrollContainerRef.current) {
       setTimeout(() => {
-        scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+        if (scrollContainerRef.current) {
+          programmaticScrollRef.current = true;
+          scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+          requestAnimationFrame(() => { programmaticScrollRef.current = false; });
+        }
       }, 80);
     }
   }, [loadingHistory]);
@@ -1562,10 +1764,14 @@ export function Chatroom() {
 
             if (isMyMessage) {
               // Always smooth scroll for own messages
+              programmaticScrollRef.current = true;
               el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+              setTimeout(() => { programmaticScrollRef.current = false; }, 800);
             } else if (isNearBottom) {
               // Other people's messages when near bottom — smooth so it feels native
+              programmaticScrollRef.current = true;
               el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+              setTimeout(() => { programmaticScrollRef.current = false; }, 800);
             } else {
               // Scrolled far up — just increment badge, don't scroll at all
               setNewMessagesCount(c => c + 1);
@@ -1667,7 +1873,7 @@ export function Chatroom() {
     return () => { unsubMsg(); unsubTyping(); unsubSeen(); unsubReactions(); };
   }, [user]);
 
-  // Client-side self-healing: remove any typers whose updated_at is older than 8s, checked every 3s
+  // Client-side self-healing: remove any typers whose updated_at is older than 8s, checked every 2s (B3)
   useEffect(() => {
     if (!typers.length) return;
     const interval = setInterval(() => {
@@ -1676,7 +1882,7 @@ export function Chatroom() {
         const age = Date.now() - new Date(t.updated_at).getTime();
         return age < 8000;
       }));
-    }, 3000);
+    }, 2000);
     return () => clearInterval(interval);
   }, [typers.length]);
 
@@ -1755,15 +1961,6 @@ export function Chatroom() {
       handleSendMessage();
     }
   };
-
-  useEffect(() => () => {
-    clearTimeout(typingTimerRef.current);
-    if (typingDocIdRef.current)
-      tryAppwrite(() => databases.deleteDocument(DB, TYPING, typingDocIdRef.current));
-    if (pendingImageUrlRef.current?.startsWith("blob:")) {
-      URL.revokeObjectURL(pendingImageUrlRef.current);
-    }
-  }, []);
 
   /* ── Giphy ── */
   useEffect(() => {
@@ -2179,7 +2376,9 @@ export function Chatroom() {
   const handleScrollToQuote = useCallback((replyId) => {
     const el = document.getElementById(`msg-${replyId}`);
     if (el) {
+      programmaticScrollRef.current = true;
       el.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => { programmaticScrollRef.current = false; }, 800);
       setHighlightedMsgId(replyId);
       setTimeout(() => setHighlightedMsgId(null), 1500);
     } else { showError("Original message no longer in view."); }
@@ -2193,7 +2392,9 @@ export function Chatroom() {
           const el = scrollContainerRef.current;
           const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
           if (distanceToBottom < 220) {
+            programmaticScrollRef.current = true;
             el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+            setTimeout(() => { programmaticScrollRef.current = false; }, 800);
           }
         }
       };
@@ -2210,7 +2411,9 @@ export function Chatroom() {
           const el = scrollContainerRef.current;
           const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
           if (distanceToBottom < 220) {
+            programmaticScrollRef.current = true;
             el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+            setTimeout(() => { programmaticScrollRef.current = false; }, 800);
           }
         }
       };
@@ -2397,6 +2600,11 @@ export function Chatroom() {
           pointer-events: none !important;
         }
 
+        /* Disable scroll when drag is active to prevent unmounts/freezes mid-gesture */
+        .chatroom-root .chat-messages.drag-active {
+          overflow-y: hidden !important;
+        }
+
         .chatroom-root [id^="msg-"].lifted-msg {
           will-change: transform, opacity;
           backface-visibility: hidden;
@@ -2412,6 +2620,7 @@ export function Chatroom() {
       {/* ── Root container ── */}
       <div
         className="chatroom-root relative container mx-auto px-0 md:px-0 max-w-3xl md:my-4 bg-[#0d0d0e] md:rounded-2xl md:border md:border-white/[0.05] overflow-hidden"
+        style={{ isolation: "isolate" }}
         /* clicking backdrop in drag mode exits it */
         onClick={() => { if (isDragMode) setDraggedMsgId(null); }}
       >
@@ -2424,6 +2633,7 @@ export function Chatroom() {
               exit={{ opacity: 0 }}
               className="absolute inset-0 bg-black/75 z-[45] cursor-pointer"
               onPointerDown={() => setDraggedMsgId(null)}
+              onTouchStart={() => setDraggedMsgId(null)}
             />
           )}
         </AnimatePresence>
@@ -2456,6 +2666,7 @@ export function Chatroom() {
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
+          style={{ position: "relative", zIndex: isDragMode ? 48 : "auto" }}
           className={`chat-messages no-scrollbar px-4 py-3 bg-[#0d0d0e] ${isDragMode ? "drag-active" : ""} ${replyingTo || editingMessage ? "has-extra-bar" : ""}`}
         >
           {hasMore && (
@@ -2551,6 +2762,9 @@ export function Chatroom() {
                     onSeeReactions={handleOpenReactionsModal}
                     isGrouped={isGrouped}
                     isLastInGroup={isLastInGroup}
+                    onLockDrag={lockDragBriefly}
+                    dragLockRef={dragLockRef}
+                    programmaticScrollRef={programmaticScrollRef}
                   />
                 </div>
               );

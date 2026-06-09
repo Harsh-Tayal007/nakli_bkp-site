@@ -1266,7 +1266,6 @@ export function ProfileSettings() {
                             }
                           }
                         }}
-                        required
                       />
                     </Field>
 
