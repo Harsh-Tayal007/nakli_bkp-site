@@ -153,9 +153,20 @@ export function useOtaUpdater() {
           console.log("[OTA] Bundle already downloaded previously.");
         }
 
-        // Show alert modal
-        setUpdateAvailable(latestRelease);
-        setIsAlertOpen(true);
+        // Check if user alert is disabled (silent background update) - mandatory updates always alert/prompt
+        if (latestRelease.alertUser === false && !latestRelease.mandatory) {
+          console.log(`[OTA] Silent background update detected. Setting next bundle to ${latestRelease.version} silently.`);
+          try {
+            await LiveUpdate.setNextBundle({ bundleId: latestRelease.version });
+            console.log("[OTA] Silent next bundle set successfully.");
+          } catch (setErr) {
+            console.error("[OTA] Failed to set silent bundle in background:", setErr);
+          }
+        } else {
+          // Show alert modal
+          setUpdateAvailable(latestRelease);
+          setIsAlertOpen(true);
+        }
       } else {
         console.log(`[OTA] No update triggered: DB version ${latestRelease.version} is not newer than running version ${runningVersion}.`);
       }

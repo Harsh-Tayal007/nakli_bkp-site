@@ -269,9 +269,9 @@ const MessageBubble = memo(function MessageBubble({
   isHighlighted, isThisDragged, dragViewMode = "both",
   onEnterDrag, onExitDrag,
   onReply, onEdit, onDeleteConfirm, onScrollToQuote,
-  onImageClick, seenByList,
+  onImageClick, seenByList, seenByListKey,
   onStartHold, onCancelHold,
-  reactions, onToggleReaction, onSeeReactions,
+  reactions, reactionsKey, onToggleReaction, onSeeReactions,
   isGrouped, isLastInGroup,
 }) {
   const startX = useRef(0);
@@ -288,57 +288,176 @@ const MessageBubble = memo(function MessageBubble({
   const [searchQuery, setSearchQuery] = useState("");
   // "up" = reaction bar above bubble + menu above bubble | "down" = below
   const [menuDir, setMenuDir] = useState("up");
+  const [menuAlign, setMenuAlign] = useState(isMe ? "right" : "left");
   const [showLocalTime, setShowLocalTime] = useState(false);
+  const [isPressing, setIsPressing] = useState(false);
+
+  const pressingTimerRef = useRef(null);
+  const lastDraggedTimeRef = useRef(0);
 
   const time = new Date(msg.created_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const hasReply = !!msg.reply_to_id;
   const imgMatch = msg.message.match(/<img[^>]+src="([^">]+)"/);
   const imgSrc = imgMatch ? imgMatch[1] : null;
   const isImgOnly = imgSrc && stripHtml(msg.message).length === 0;
-  const isEdited = msg.edited === true || msg.is_edited === true || (
-    msg.$updatedAt && msg.$createdAt && 
-    (new Date(msg.$updatedAt).getTime() - new Date(msg.$createdAt).getTime() > 2000)
-  );
+  const isEdited = msg.edited === true || msg.is_edited === true;
+
+  // Track isThisDragged changes to record exact timestamps
+  useEffect(() => {
+    lastDraggedTimeRef.current = Date.now();
+  }, [isThisDragged]);
 
   // When drag activates: measure direction; when it ends: reset state
   useEffect(() => {
     if (isThisDragged && bubbleRef.current) {
       const rect = bubbleRef.current.getBoundingClientRect();
-      // If bubble bottom is in lower 55% of screen → open UP to avoid going off-screen
-      setMenuDir(rect.bottom > window.innerHeight * 0.55 ? "up" : "down");
+      const inputBarHeight = 80;
+      const activeWidth = reactionView === "picker" ? 256 : 176;
+      const menuHeight = reactionView === "picker" ? 228 + 12 : 176 + 52 + 12;
+
+      let dir = rect.bottom > window.innerHeight * 0.55 ? "up" : "down";
+
+      // Vertical boundary check: flip direction if it prevents overflow
+      if (dir === "down") {
+        if (rect.bottom + menuHeight > window.innerHeight - inputBarHeight) {
+          if (rect.top - menuHeight >= 0) {
+            dir = "up";
+          }
+        }
+      } else {
+        if (rect.top - menuHeight < 0) {
+          if (rect.bottom + menuHeight <= window.innerHeight - inputBarHeight) {
+            dir = "down";
+          }
+        }
+      }
+      setMenuDir(dir);
+
+      // Horizontal clipping guard:
+      let align = isMe ? "right" : "left";
+      const margin = 12;
+      if (align === "left") {
+        if (rect.left + activeWidth > window.innerWidth - margin) {
+          if (rect.right - activeWidth >= margin) {
+            align = "right";
+          }
+        }
+      } else {
+        if (rect.right - activeWidth < margin) {
+          if (rect.left + activeWidth <= window.innerWidth - margin) {
+            align = "left";
+          }
+        }
+      }
+      setMenuAlign(align);
+
+      // Scroll parent container just enough so menu/bar fits
+      const scrollTimer = setTimeout(() => {
+        if (!bubbleRef.current) return;
+        const freshRect = bubbleRef.current.getBoundingClientRect();
+        const container = bubbleRef.current.closest(".chat-messages");
+        if (!container) return;
+
+        if (dir === "down") {
+          const bottomBoundary = window.innerHeight - inputBarHeight;
+          const estimatedBottom = freshRect.bottom + menuHeight;
+          if (estimatedBottom > bottomBoundary) {
+            container.scrollTop += (estimatedBottom - bottomBoundary + 16);
+          }
+        } else {
+          const estimatedTop = freshRect.top - menuHeight;
+          if (estimatedTop < 16) {
+            container.scrollTop -= (16 - estimatedTop);
+          }
+        }
+      }, 50);
+
+      return () => clearTimeout(scrollTimer);
     }
     if (!isThisDragged) {
       setReactionView("bar");
       setSearchQuery("");
     }
-  }, [isThisDragged]);
+  }, [isThisDragged, reactionView, isMe]);
+
+  // Clean up timer on unmount
+  useEffect(() => {
+    return () => {
+      if (pressingTimerRef.current) clearTimeout(pressingTimerRef.current);
+    };
+  }, []);
 
   /* ── Touch / Mouse handlers ── */
   const handleTouchStart = (e) => {
     const t = e.touches[0];
     startX.current = t.clientX; startY.current = t.clientY;
     onStartHold(msg.$id);
+    if (pressingTimerRef.current) clearTimeout(pressingTimerRef.current);
+    pressingTimerRef.current = setTimeout(() => {
+      setIsPressing(true);
+    }, 150);
   };
   const handleTouchMove = (e) => {
     const t = e.touches[0];
-    if (Math.abs(t.clientX - startX.current) > 18 || Math.abs(t.clientY - startY.current) > 18)
+    if (Math.abs(t.clientX - startX.current) > 8 || Math.abs(t.clientY - startY.current) > 8) {
       onCancelHold();
+      if (pressingTimerRef.current) {
+        clearTimeout(pressingTimerRef.current);
+        pressingTimerRef.current = null;
+      }
+      setIsPressing(false);
+    }
   };
-  const handleTouchEnd = () => onCancelHold();
+  const handleTouchEnd = () => {
+    onCancelHold();
+    if (pressingTimerRef.current) {
+      clearTimeout(pressingTimerRef.current);
+      pressingTimerRef.current = null;
+    }
+    setIsPressing(false);
+  };
   const handleMouseDown = (e) => {
     if (e.button !== 0) return;
     startX.current = e.clientX; startY.current = e.clientY;
     onStartHold(msg.$id);
+    if (pressingTimerRef.current) clearTimeout(pressingTimerRef.current);
+    pressingTimerRef.current = setTimeout(() => {
+      setIsPressing(true);
+    }, 150);
   };
   const handleMouseMove = (e) => {
-    if (Math.abs(e.clientX - startX.current) > 18 || Math.abs(e.clientY - startY.current) > 18)
+    if (Math.abs(e.clientX - startX.current) > 8 || Math.abs(e.clientY - startY.current) > 8) {
       onCancelHold();
+      if (pressingTimerRef.current) {
+        clearTimeout(pressingTimerRef.current);
+        pressingTimerRef.current = null;
+      }
+      setIsPressing(false);
+    }
   };
-  const handleMouseUp = () => onCancelHold();
+  const handleMouseUp = () => {
+    onCancelHold();
+    if (pressingTimerRef.current) {
+      clearTimeout(pressingTimerRef.current);
+      pressingTimerRef.current = null;
+    }
+    setIsPressing(false);
+  };
   const handleClick = (e) => {
     e.stopPropagation();
+
+    // 1. Swipe gesture snap-back active check
+    if (Math.abs(dragX.get()) > 2) {
+      return;
+    }
+
+    // 2. Drag/hold exited click guard
+    if (Date.now() - lastDraggedTimeRef.current < 300) {
+      return;
+    }
+
     const isDragActive = document.querySelector(".chat-messages")?.classList.contains("drag-active");
-    if (isDragActive) {
+    if (isDragActive || isThisDragged) {
       onExitDrag();
     } else {
       setShowLocalTime(prev => !prev);
@@ -371,7 +490,7 @@ const MessageBubble = memo(function MessageBubble({
   ];
 
   // Shared menu positioning classes
-  const menuAlignClass = isMe ? "right-0" : "left-0";
+  const menuAlignClass = menuAlign === "right" ? "right-0" : "left-0";
   // Reaction bar: always just above bubble (or below for "down" dir)
   const barPosClass = menuDir === "up" ? "bottom-full mb-1.5" : "top-full mt-1.5";
   // Context menu: below reaction bar (up dir) or above it (down dir)
@@ -438,8 +557,9 @@ const MessageBubble = memo(function MessageBubble({
                     transition={{ type: "spring", stiffness: 550, damping: 32, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
                     className={`absolute ${menuAlignClass} ${barPosClass} z-[110]
                     flex items-center gap-0.5
-                    bg-[#28282a]/98 border border-white/[0.14]
+                    border border-white/[0.14]
                     px-1.5 py-1 rounded-full shadow-[0_8px_32px_rgba(0,0,0,0.6)]`}
+                    style={{ backgroundColor: "#28282a", opacity: 1 }}
                     onClick={(e) => e.stopPropagation()}
                   >
                     {quickEmojis.map((emoji) => {
@@ -451,7 +571,7 @@ const MessageBubble = memo(function MessageBubble({
                           whileHover={{ scale: 1.28, y: -3 }}
                           whileTap={{ scale: 0.88 }}
                           onClick={() => { trackEmojiUsage(emoji); onToggleReaction(msg.$id, emoji); onExitDrag(); }}
-                          className={`text-xl w-10 h-10 rounded-full flex items-center justify-center select-none transition-all duration-150
+                          className={`text-xl w-10 h-10 rounded-full flex items-center justify-center select-none transition-colors duration-150
                           ${hasReacted
                               ? "bg-primary/30 ring-2 ring-primary ring-offset-1 ring-offset-[#28282a] scale-110"
                               : "hover:bg-white/[0.12]"
@@ -470,7 +590,7 @@ const MessageBubble = memo(function MessageBubble({
                       onClick={(e) => { e.stopPropagation(); setReactionView("picker"); }}
                       className="w-9 h-9 rounded-full flex items-center justify-center select-none ml-0.5
                       bg-white/[0.12] hover:bg-white/[0.22] border border-white/25 hover:border-white/50
-                      text-white/80 hover:text-white transition-all"
+                      text-white/80 hover:text-white transition-colors duration-150"
                       title="More emojis"
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" fill="none"
@@ -490,10 +610,10 @@ const MessageBubble = memo(function MessageBubble({
                     exit={{ opacity: 0, scale: 0.92 }}
                     transition={{ type: "spring", stiffness: 500, damping: 34, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
                     className={`absolute ${menuAlignClass} ${barPosClass} z-[110]
-                    bg-[#1e1e20]/98 border border-white/[0.12]
+                    border border-white/[0.12]
                     rounded-2xl shadow-[0_12px_48px_rgba(0,0,0,0.65)]
                     flex flex-col`}
-                    style={{ width: 256, height: 228 }}
+                    style={{ width: 256, height: 228, backgroundColor: "#1e1e20", opacity: 1 }}
                     onClick={(e) => e.stopPropagation()}
                   >
                     {/* Back + search */}
@@ -539,7 +659,7 @@ const MessageBubble = memo(function MessageBubble({
                                       key={emoji} type="button"
                                       whileHover={{ scale: 1.22 }} whileTap={{ scale: 0.9 }}
                                       onClick={() => { trackEmojiUsage(emoji); onToggleReaction(msg.$id, emoji); onExitDrag(); }}
-                                      className={`text-lg w-9 h-9 rounded-lg flex items-center justify-center select-none transition-all
+                                      className={`text-lg w-9 h-9 rounded-lg flex items-center justify-center select-none transition-colors duration-150
                                       ${hasReacted
                                           ? "bg-primary/30 ring-2 ring-primary ring-offset-1 ring-offset-[#1e1e20] scale-105"
                                           : "hover:bg-white/[0.10]"
@@ -564,16 +684,17 @@ const MessageBubble = memo(function MessageBubble({
 
               {/* ══ LAYER 2: Context menu — always visible when dragged, direction-aware ══ */}
               <AnimatePresence>
-                {isThisDragged && (dragViewMode === "both" || dragViewMode === "options") && (
+                {isThisDragged && (dragViewMode === "both" || dragViewMode === "options") && reactionView !== "picker" && (
                   <motion.div
                     initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9 }}
                     transition={{ type: "spring", stiffness: 480, damping: 34, exit: { type: "tween", ease: "easeIn", duration: 0.12 } }}
                     className={`absolute ${menuAlignClass} ${menuPosClass} z-[100]
-                    bg-[#242426]/98 border border-white/[0.10]
+                    border border-white/[0.10]
                     rounded-2xl overflow-hidden w-44
                     shadow-[0_12px_40px_rgba(0,0,0,0.55)]`}
+                    style={{ backgroundColor: "#242426", opacity: 1 }}
                     onClick={(e) => e.stopPropagation()}
                   >
                     {/* Reply */}
@@ -654,7 +775,7 @@ const MessageBubble = memo(function MessageBubble({
                 dragDirectionLock
                 dragConstraints={isMe ? { left: -45, right: 0 } : { left: 0, right: 45 }}
                 dragElastic={0.15}
-                style={{ x: dragX }}
+                style={{ x: dragX, touchAction: "pan-y" }}
                 onDragEnd={(event, info) => {
                   const threshold = isMe ? -30 : 30;
                   const triggered = isMe ? info.offset.x < threshold : info.offset.x > threshold;
@@ -699,11 +820,12 @@ const MessageBubble = memo(function MessageBubble({
                   onMouseLeave={handleMouseUp}
                   onClick={handleClick}
                   animate={{
-                    scale: lifted ? 1.04 : 1,
-                    y: lifted ? -4 : 0,
+                    scale: lifted ? 1.04 : (isPressing ? 1.04 : 1),
+                    y: lifted ? -4 : (isPressing ? -2 : 0),
                   }}
                   transition={{ type: "spring", stiffness: 450, damping: 28 }}
                   style={{
+                    touchAction: "pan-y",
                     boxShadow: lifted
                       ? isMe ? "0 8px 32px rgba(220,38,38,0.25)" : "0 8px 32px rgba(0,0,0,0.4)"
                       : "none",
@@ -859,20 +981,9 @@ const compareMessageBubble = (prev, next) => {
   if (prev.msg.$updatedAt !== next.msg.$updatedAt) return false;
   if (prev.msg.message !== next.msg.message) return false;
 
-  // Reactions
-  if (prev.reactions.length !== next.reactions.length) return false;
-  for (let i = 0; i < prev.reactions.length; i++) {
-    if (prev.reactions[i].$id !== next.reactions[i].$id) return false;
-    if (prev.reactions[i].emoji !== next.reactions[i].emoji) return false;
-  }
-
-  // Seen list
-  if (prev.seenByList?.length !== next.seenByList?.length) return false;
-  if (prev.seenByList && next.seenByList) {
-    for (let i = 0; i < prev.seenByList.length; i++) {
-      if (prev.seenByList[i].user_id !== next.seenByList[i].user_id) return false;
-    }
-  }
+  // Key-based comparisons (avoid looping arrays on render)
+  if (prev.reactionsKey !== next.reactionsKey) return false;
+  if (prev.seenByListKey !== next.seenByListKey) return false;
 
   return true;
 };
@@ -936,6 +1047,7 @@ export function Chatroom() {
   const [messageText, setMessageText] = useState("");
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [newMessagesCount, setNewMessagesCount] = useState(0);
+  const [latestNewMessage, setLatestNewMessage] = useState(null);
 
   // Mention States
   const [mentionSearch, setMentionSearch] = useState("");
@@ -957,6 +1069,7 @@ export function Chatroom() {
 
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingMessage, setEditingMessage] = useState(null);
+  const [editingImageSrc, setEditingImageSrc] = useState(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
   const [deleteConfirmMsgId, setDeleteConfirmMsgId] = useState(null);
 
@@ -984,6 +1097,10 @@ export function Chatroom() {
   const messagesRef = useRef(messages);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   const pendingImageUrlRef = useRef("");
+
+  useEffect(() => {
+    pendingImageUrlRef.current = pendingImageUrl;
+  }, [pendingImageUrl]);
 
   const lastMyMsgId = useMemo(() => {
     return [...messages].reverse().find(m => m.user_id === user?.$id)?.$id;
@@ -1121,7 +1238,7 @@ export function Chatroom() {
       if (navigator.vibrate) {
         navigator.vibrate(10); // Native iOS/Android long press feedback
       }
-    }, 180);
+    }, 350);
   }, [cancelGlobalHold]);
 
   const handleEnterDrag = useCallback((id, mode = "both") => {
@@ -1151,7 +1268,17 @@ export function Chatroom() {
       return;
     }
     setEditingMessage(msgInfo);
-    setMessageText(stripHtml(msgInfo.text));
+
+    const imgMatch = msgInfo.text.match(/<img[^>]+src="([^">]+)"/);
+    if (imgMatch) {
+      setEditingImageSrc(imgMatch[1]);
+      const cleanedText = msgInfo.text.replace(/<p><img[^>]+><\/p>/g, "").replace(/<img[^>]+>/g, "").trim();
+      setMessageText(stripHtml(cleanedText));
+    } else {
+      setEditingImageSrc(null);
+      setMessageText(stripHtml(msgInfo.text));
+    }
+
     setReplyingTo(null);
   }, []);
 
@@ -1242,6 +1369,7 @@ export function Chatroom() {
 
     if (distanceToBottom < 50) {
       setNewMessagesCount(0);
+      setLatestNewMessage(null);
     }
   }, [cancelGlobalHold, hasMore, loadingMore, loadingHistory, loadOlderMessages, draggedMsgId]);
 
@@ -1253,6 +1381,7 @@ export function Chatroom() {
       });
       setShowScrollBottom(false);
       setNewMessagesCount(0);
+      setLatestNewMessage(null);
     }
   }, []);
 
@@ -1440,6 +1569,7 @@ export function Chatroom() {
             } else {
               // Scrolled far up — just increment badge, don't scroll at all
               setNewMessagesCount(c => c + 1);
+              setLatestNewMessage(payload);
             }
           }, 60);
         } else if (events.some(e => e.endsWith(".delete"))) {
@@ -1730,9 +1860,15 @@ export function Chatroom() {
 
     if (editingMessage) {
       try {
+        let body = trimmed;
+        if (editingImageSrc) {
+          const tag = `<p><img src="${editingImageSrc}" alt="img" /></p>`;
+          body = trimmed ? `${trimmed}\n${tag}` : tag;
+        }
+
         try {
           await databases.updateDocument(DB, CHAT, editingMessage.id, {
-            message: trimmed,
+            message: body,
             edited: true
           });
         } catch (updateErr) {
@@ -1740,12 +1876,12 @@ export function Chatroom() {
           if (updateErr.message?.includes("Unknown attribute") || updateErr.message?.includes("structure")) {
             try {
               await databases.updateDocument(DB, CHAT, editingMessage.id, {
-                message: trimmed,
+                message: body,
                 is_edited: true
               });
             } catch (err2) {
               await databases.updateDocument(DB, CHAT, editingMessage.id, {
-                message: trimmed
+                message: body
               });
             }
           } else {
@@ -1754,6 +1890,7 @@ export function Chatroom() {
         }
         setMessageText("");
         setEditingMessage(null);
+        setEditingImageSrc(null);
         showSuccess("Message updated.");
       } catch (err) {
         showError("Failed to edit: " + err.message);
@@ -2048,7 +2185,39 @@ export function Chatroom() {
     } else { showError("Original message no longer in view."); }
   }, []);
 
-  useEffect(() => { if (replyingTo) inputRef.current?.focus(); }, [replyingTo]);
+  useEffect(() => {
+    if (replyingTo) {
+      inputRef.current?.focus();
+      const scroll = () => {
+        if (scrollContainerRef.current) {
+          const el = scrollContainerRef.current;
+          const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+          if (distanceToBottom < 220) {
+            el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+          }
+        }
+      };
+      setTimeout(scroll, 50);
+      setTimeout(scroll, 320); // Syncs with visual viewport change after keyboard slides open
+    }
+  }, [replyingTo]);
+
+  useEffect(() => {
+    if (editingMessage) {
+      inputRef.current?.focus();
+      const scroll = () => {
+        if (scrollContainerRef.current) {
+          const el = scrollContainerRef.current;
+          const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+          if (distanceToBottom < 220) {
+            el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+          }
+        }
+      };
+      setTimeout(scroll, 50);
+      setTimeout(scroll, 320);
+    }
+  }, [editingMessage]);
   useEffect(() => {
     if (showGiphy)
       setTimeout(() => giphyContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 150);
@@ -2110,6 +2279,9 @@ export function Chatroom() {
             -webkit-overflow-scrolling: touch;
             padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px)) !important;
           }
+          .chatroom-root .chat-messages.has-extra-bar {
+            padding-bottom: calc(138px + env(safe-area-inset-bottom, 0px)) !important;
+          }
           .chatroom-root .chat-input-bar {
             position: absolute !important;
             bottom: 0 !important;
@@ -2140,6 +2312,9 @@ export function Chatroom() {
             flex: 1 1 0%; min-height: 0;
             overflow-y: auto;
             padding-bottom: 90px !important;
+          }
+          .chatroom-root .chat-messages.has-extra-bar {
+            padding-bottom: 138px !important;
           }
           .chatroom-root .chat-input-bar {
             position: absolute !important;
@@ -2222,7 +2397,7 @@ export function Chatroom() {
           pointer-events: none !important;
         }
 
-        .chatroom-root [id^="msg-"] {
+        .chatroom-root [id^="msg-"].lifted-msg {
           will-change: transform, opacity;
           backface-visibility: hidden;
           -webkit-backface-visibility: hidden;
@@ -2240,6 +2415,18 @@ export function Chatroom() {
         /* clicking backdrop in drag mode exits it */
         onClick={() => { if (isDragMode) setDraggedMsgId(null); }}
       >
+        {/* Global Backdrop inside root stacking context to dim background and prevent overlay shade */}
+        <AnimatePresence>
+          {isDragMode && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-black/75 z-[45] cursor-pointer"
+              onPointerDown={() => setDraggedMsgId(null)}
+            />
+          )}
+        </AnimatePresence>
 
         {/* ── Header ── */}
         <div className="chat-header flex items-center justify-between border-b border-white/[0.06] px-4 py-3 bg-[#0d0d0e]/95 backdrop-blur-xl">
@@ -2269,7 +2456,7 @@ export function Chatroom() {
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className={`chat-messages no-scrollbar px-4 py-3 bg-[#0d0d0e] ${isDragMode ? "drag-active" : ""}`}
+          className={`chat-messages no-scrollbar px-4 py-3 bg-[#0d0d0e] ${isDragMode ? "drag-active" : ""} ${replyingTo || editingMessage ? "has-extra-bar" : ""}`}
         >
           {hasMore && (
             <div className="flex justify-center py-2 shrink-0">
@@ -2321,6 +2508,11 @@ export function Chatroom() {
                 (new Date(nextMsg.created_at).getTime() - new Date(msg.created_at).getTime()) >= 5 * 60 * 1000
               );
 
+              const msgReactions = reactionsMap[msg.$id] ?? EMPTY_ARRAY;
+              const msgSeenBy = msg.$id === lastMyMsgId ? (seenMap[msg.$id] ?? EMPTY_ARRAY) : EMPTY_ARRAY;
+              const reactionsKey = msgReactions.map(r => `${r.$id}_${r.emoji}`).join(',');
+              const seenByListKey = msgSeenBy.map(s => s.user_id).join(',');
+
               return (
                 <div
                   key={msg.$id}
@@ -2349,10 +2541,12 @@ export function Chatroom() {
                     onDeleteConfirm={handleDeleteConfirmOpen}
                     onScrollToQuote={handleScrollToQuote}
                     onImageClick={handleImageClick}
-                    seenByList={msg.$id === lastMyMsgId ? (seenMap[msg.$id] ?? EMPTY_ARRAY) : EMPTY_ARRAY}
+                    seenByList={msgSeenBy}
+                    seenByListKey={seenByListKey}
                     onStartHold={handleStartHold}
                     onCancelHold={cancelGlobalHold}
-                    reactions={reactionsMap[msg.$id] ?? EMPTY_ARRAY}
+                    reactions={msgReactions}
+                    reactionsKey={reactionsKey}
                     onToggleReaction={handleToggleReaction}
                     onSeeReactions={handleOpenReactionsModal}
                     isGrouped={isGrouped}
@@ -2453,7 +2647,7 @@ export function Chatroom() {
                 <span className="text-xs font-semibold text-zinc-300">Editing message</span>
                 <button
                   type="button"
-                  onClick={() => { setEditingMessage(null); setMessageText(""); }}
+                  onClick={() => { setEditingMessage(null); setEditingImageSrc(null); setMessageText(""); }}
                   className="text-zinc-500 hover:text-zinc-300 transition-colors shrink-0"
                 >
                   <X className="h-4 w-4" />
@@ -2464,13 +2658,23 @@ export function Chatroom() {
 
           {/* Image preview */}
           <AnimatePresence>
-            {pendingImageUrl && (
+            {(pendingImageUrl || editingImageSrc) && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }}
                 className="relative inline-block rounded-xl overflow-hidden border border-white/10 max-w-[140px] mb-1.5"
               >
-                <img src={pendingImageUrl} alt="Preview" className="w-full h-auto max-h-24 object-cover" />
-                <button type="button" onClick={handleCancelImage} className="absolute top-1 right-1 p-0.5 bg-black/70 rounded-full text-white hover:bg-black/90 transition-colors">
+                <img src={pendingImageUrl || editingImageSrc} alt="Preview" className="w-full h-auto max-h-24 object-cover" />
+                <button 
+                  type="button" 
+                  onClick={() => {
+                    if (pendingImageUrl) {
+                      handleCancelImage();
+                    } else {
+                      setEditingImageSrc(null);
+                    }
+                  }} 
+                  className="absolute top-1 right-1 p-0.5 bg-black/70 rounded-full text-white hover:bg-black/90 transition-colors"
+                >
                   <X className="h-3 w-3" />
                 </button>
               </motion.div>
@@ -2584,22 +2788,48 @@ export function Chatroom() {
           <AnimatePresence>
             {showScrollBottom && (
               <div className="absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-30">
-                <motion.button
-                  initial={{ opacity: 0, scale: 0.8, y: 10 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.8, y: 10 }}
-                  transition={{ duration: 0.2 }}
-                  onClick={scrollToBottom}
-                  className="flex items-center justify-center w-10 h-10 rounded-full bg-[#1c1c1e]/90 border border-white/[0.08] backdrop-blur-md text-white hover:text-primary hover:border-primary/30 shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-all active:scale-95 cursor-pointer"
-                  title="Scroll to bottom"
-                >
-                  <ArrowDown className="h-5 w-5" />
-                  {newMessagesCount > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 px-1 items-center justify-center rounded-full bg-primary text-[10px] font-extrabold text-primary-foreground animate-pulse shadow-[0_0_12px_rgba(220,38,38,0.5)]">
-                      {newMessagesCount}
-                    </span>
-                  )}
-                </motion.button>
+                {newMessagesCount > 0 && latestNewMessage ? (
+                  <motion.button
+                    initial={{ opacity: 0, scale: 0.8, y: 10 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.8, y: 10 }}
+                    transition={{ duration: 0.2 }}
+                    onClick={scrollToBottom}
+                    className="flex items-center gap-2 pl-2 pr-3.5 py-1.5 rounded-full bg-[#1c1c1e]/95 border border-primary/35 backdrop-blur-md text-white hover:border-primary/50 shadow-[0_8px_32px_rgba(0,0,0,0.6)] transition-all active:scale-95 cursor-pointer shrink-0"
+                    title="Scroll to bottom"
+                  >
+                    <div className="w-6 h-6 rounded-full overflow-hidden bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
+                      {latestNewMessage.avatar_url ? (
+                        <img src={latestNewMessage.avatar_url} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="text-[10px] font-bold text-primary">
+                          {latestNewMessage.username?.charAt(0).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] font-bold text-white/90 truncate max-w-[90px]">
+                        @{latestNewMessage.username}
+                      </span>
+                      <span className="flex h-4.5 min-w-4.5 px-1 items-center justify-center rounded-full bg-primary text-[9px] font-extrabold text-primary-foreground shadow-[0_0_8px_rgba(220,38,38,0.4)]">
+                        {newMessagesCount}
+                      </span>
+                    </div>
+                    <ArrowDown className="h-3.5 w-3.5 text-primary shrink-0 animate-bounce" />
+                  </motion.button>
+                ) : (
+                  <motion.button
+                    initial={{ opacity: 0, scale: 0.8, y: 10 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.8, y: 10 }}
+                    transition={{ duration: 0.2 }}
+                    onClick={scrollToBottom}
+                    className="flex items-center justify-center w-10 h-10 rounded-full bg-[#1c1c1e]/90 border border-white/[0.08] backdrop-blur-md text-white hover:text-primary hover:border-primary/30 shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-all active:scale-95 cursor-pointer"
+                    title="Scroll to bottom"
+                  >
+                    <ArrowDown className="h-5 w-5" />
+                  </motion.button>
+                )}
               </div>
             )}
           </AnimatePresence>
@@ -2791,19 +3021,6 @@ export function Chatroom() {
       </AnimatePresence>
 
       {/* Delete confirmation dialog bypassed and removed */}
-
-      {/* Global Backdrop for Instagram-style Modal Overlay */}
-      <AnimatePresence>
-        {isDragMode && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/75 z-40 cursor-pointer"
-            onPointerDown={() => setDraggedMsgId(null)}
-          />
-        )}
-      </AnimatePresence>
 
       {/* See Reactions Modal */}
       <AnimatePresence>

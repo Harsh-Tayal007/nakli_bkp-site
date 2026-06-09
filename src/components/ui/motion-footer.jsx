@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { motion, useMotionValue, useSpring } from "framer-motion";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -133,6 +133,13 @@ export function CinematicFooter({ config = {}, onDownloadApk, latestApkVersion, 
 
   const cfg = config || {};
 
+  const location = useLocation();
+
+  useEffect(() => {
+    // Refresh ScrollTrigger when route changes to recalculate container offsets and trigger scroll bounds
+    ScrollTrigger.refresh();
+  }, [location.pathname]);
+
   useEffect(() => {
     const imgEl = landscapeRef.current?.querySelector("img");
     if (!imgEl) return;
@@ -140,8 +147,8 @@ export function CinematicFooter({ config = {}, onDownloadApk, latestApkVersion, 
     const ctx = gsap.context(() => {
       // Parallax effect on the landscape image
       gsap.to(imgEl, {
-        scale: 1.0,           // Pulls back from 1.15 to 1.0 as it reveals
-        y: "-8%",             // Slow upward drift relative to foreground
+        scale: 1.10,           // Pulls back from 1.15 to 1.10 as it reveals to maintain aspect buffer
+        y: "-5%",             // Slow upward drift relative to foreground, safely in scale boundaries
         ease: "none",
         scrollTrigger: {
           trigger: wrapperRef.current,
@@ -175,6 +182,7 @@ export function CinematicFooter({ config = {}, onDownloadApk, latestApkVersion, 
             <img
               src={cfg.landscapeBgUrl}
               alt=""
+              onLoad={() => ScrollTrigger.refresh()}
               className="w-full h-full object-cover object-center will-change-transform"
               style={{ transform: "scale(1.15)" }}
             />

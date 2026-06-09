@@ -37,7 +37,7 @@ export const otaService = {
   /**
    * Creates a new OTA release and uploads the ZIP archive to unified bucket.
    */
-  async create({ version, title, shortMessage, changelog, file, checksum, minSupportedVersion, maxSupportedVersion, mandatory, rolloutPercent, targetGroup, onProgress }) {
+  async create({ version, title, shortMessage, changelog, file, checksum, minSupportedVersion, maxSupportedVersion, mandatory, alertUser, rolloutPercent, targetGroup, onProgress }) {
     if (!file) throw new Error("A bundle ZIP file is required for OTA release.");
     
     const extension = file.name.split(".").pop().toLowerCase();
@@ -83,6 +83,7 @@ export const otaService = {
       minSupportedVersion: minSupportedVersion || "1.0.0",
       maxSupportedVersion: maxSupportedVersion || "9.9.9",
       mandatory: mandatory ?? false,
+      alertUser: alertUser ?? true,
       rolloutPercent: rolloutPercent ?? 100,
       status: "draft",
       targetGroup: targetGroup || "production",

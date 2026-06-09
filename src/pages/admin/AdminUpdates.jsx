@@ -119,14 +119,15 @@ function EditorMenuBar({ editor }) {
 }
 
 /* ── Toggle Switch ── */
-function Toggle({ checked, onChange, label, sub }) {
+function Toggle({ checked, onChange, label, sub, disabled }) {
   return (
-    <label style={{ display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", userSelect: "none" }}>
+    <label style={{ display: "flex", alignItems: "center", gap: "12px", cursor: disabled ? "not-allowed" : "pointer", userSelect: "none", opacity: disabled ? 0.5 : 1 }}>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
-        onClick={() => onChange(!checked)}
+        disabled={disabled}
+        onClick={() => { if (!disabled) onChange(!checked); }}
         style={{
           position: "relative",
           width: "36px",
@@ -134,7 +135,7 @@ function Toggle({ checked, onChange, label, sub }) {
           borderRadius: "100px",
           background: checked ? "#E8B84B" : "rgba(255,255,255,0.08)",
           border: `1px solid ${checked ? "#E8B84B" : "rgba(255,255,255,0.12)"}`,
-          cursor: "pointer",
+          cursor: disabled ? "not-allowed" : "pointer",
           transition: "all 0.2s ease",
           padding: 0,
           flexShrink: 0
@@ -353,6 +354,7 @@ export function AdminUpdates() {
   const [otaMinVersion, setOtaMinVersion] = useState("1.0.0");
   const [otaMaxVersion, setOtaMaxVersion] = useState("9.9.9");
   const [otaMandatory, setOtaMandatory] = useState(false);
+  const [otaAlertUser, setOtaAlertUser] = useState(true);
   const [otaRollout, setOtaRollout] = useState(100);
   const [otaTargetGroup, setOtaTargetGroup] = useState("production");
   const [otaFile, setOtaFile] = useState(null);
@@ -365,13 +367,19 @@ export function AdminUpdates() {
   const [zippingProgress, setZippingProgress] = useState(false);
 
   const editor = useEditor({
-    extensions: [StarterKit, LinkExtension.configure({ openOnClick: false })],
+    extensions: [
+      StarterKit.configure({ link: false }),
+      LinkExtension.configure({ openOnClick: false })
+    ],
     content: "",
     editorProps: { attributes: { class: "tiptap-prose" } },
   });
 
   const otaEditor = useEditor({
-    extensions: [StarterKit, LinkExtension.configure({ openOnClick: false })],
+    extensions: [
+      StarterKit.configure({ link: false }),
+      LinkExtension.configure({ openOnClick: false })
+    ],
     content: "",
     editorProps: { attributes: { class: "tiptap-prose" } },
   });
@@ -491,7 +499,7 @@ export function AdminUpdates() {
   /* OTA Releases Execution Methods */
   const openCreateOta = () => {
     setOtaVersion(""); setOtaTitle(""); setOtaShortMessage(""); otaEditor?.commands.setContent("");
-    setOtaMinVersion("1.0.0"); setOtaMaxVersion("9.9.9"); setOtaMandatory(false);
+    setOtaMinVersion("1.0.0"); setOtaMaxVersion("9.9.9"); setOtaMandatory(false); setOtaAlertUser(true);
     setOtaRollout(100); setOtaTargetGroup("production"); setOtaFile(null); setOtaChecksum("");
     setCrossPostToChangelog(true); setUploadProgress(null);
     setOtaUploadMode("folder"); setZippingProgress(false);
@@ -572,6 +580,7 @@ export function AdminUpdates() {
         minSupportedVersion: otaMinVersion.trim(),
         maxSupportedVersion: otaMaxVersion.trim(),
         mandatory: otaMandatory,
+        alertUser: otaMandatory ? true : otaAlertUser,
         rolloutPercent: parseInt(otaRollout, 10),
         targetGroup: otaTargetGroup,
         onProgress: ({ progress }) => setUploadProgress(progress)
@@ -620,8 +629,8 @@ export function AdminUpdates() {
       showSuccess(`Release status updated to ${newStatus}.`);
       fetchOtaReleases();
 
-      // Trigger auto-push alert on OTA deployment publish event
-      if (newStatus === "published") {
+      // Trigger auto-push alert on OTA deployment publish event (only if alertUser is enabled)
+      if (newStatus === "published" && release.alertUser !== false) {
         try {
           await broadcastNotification({
             title: `New System Update Available! 🚀`,
@@ -1923,13 +1932,25 @@ export function AdminUpdates() {
                   </div>
                 </div>
 
-                {/* Mandatory Checkbox & Cross Post Checkbox */}
+                {/* Mandatory Checkbox, Alert Checkbox & Cross Post Checkbox */}
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "24px", padding: "16px", borderRadius: "12px", background: "rgba(255,255,255,0.01)", border: "1px solid rgba(255,255,255,0.05)" }}>
                   <Toggle
                     checked={otaMandatory}
-                    onChange={setOtaMandatory}
+                    onChange={(val) => {
+                      setOtaMandatory(val);
+                      if (val) {
+                        setOtaAlertUser(true);
+                      }
+                    }}
                     label="Mandatory Hotfix"
                     sub="Forces restart instantly without allowing 'Later' bypass"
+                  />
+                  <Toggle
+                    checked={otaMandatory ? true : otaAlertUser}
+                    onChange={setOtaAlertUser}
+                    disabled={otaMandatory}
+                    label="Alert User on Update"
+                    sub={otaMandatory ? "Forced ON (Mandatory updates always prompt user)" : "If off, updates download & install silently in background"}
                   />
                   <Toggle
                     checked={crossPostToChangelog}

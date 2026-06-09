@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Capacitor } from "@capacitor/core";
+import { useStreakToastStore } from "@/store/useStreakToastStore";
 
 /* ─── Shared utilities ─── */
 function getIconComponent(name) {
@@ -878,6 +879,8 @@ export function AndroidAppAlert({ downloadRef }) {
     const [visible, setVisible] = useState(!isNative);
     const [dismissed, setDismissed] = useState(false);
     const dismissedRef = useRef(false);
+    const { toast: streakToast } = useStreakToastStore();
+    const isStreakVisible = !!streakToast;
 
     // Track dismissed state via ref to avoid stale closure in useEffect
     useEffect(() => {
@@ -942,7 +945,7 @@ export function AndroidAppAlert({ downloadRef }) {
 
     return createPortal(
         <AnimatePresence>
-            {visible && !dismissed && (
+            {visible && !dismissed && !isStreakVisible && (
                 <motion.div
                     initial={{ y: 50, opacity: 0 }}
                     animate={{ y: 0, opacity: 1 }}
