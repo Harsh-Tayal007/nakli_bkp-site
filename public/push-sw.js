@@ -12,6 +12,9 @@ const getWorkerUrl = () => {
   return urlParams.get("workerUrl") || "https://unizuya-push.srking-9211.workers.dev";
 };
 
+// ── Gate 4: Track whether the /chat page is currently focused ───────────────────
+let chatroomIsActive = false;
+
 // ── Push received ─────────────────────────────────────────────────────────────
 self.addEventListener("push", (event) => {
   let data = {};
@@ -63,6 +66,26 @@ self.addEventListener("push", (event) => {
     }
 
     // 3. Show native OS notification banner
+    const isChatNotif = url?.replace(/\/$/, "") === "/chat" || type === "reply" || type === "mention" || tag?.includes("chat");
+    if (isChatNotif) {
+      // Primary: postMessage flag set by Chatroom.jsx (reliable across tab states)
+      if (chatroomIsActive) {
+        console.log("[SW] Suppressing — CHATROOM_ACTIVE flag set.");
+        return;
+      }
+      // Fallback: inspect client URLs in case postMessage was missed
+      const isChatClientActive = clients.some(c => {
+        try {
+          const pathname = new URL(c.url).pathname.replace(/\/$/, "");
+          return pathname === "/chat" && c.visibilityState === "visible";
+        } catch { return false; }
+      });
+      if (isChatClientActive) {
+        console.log("[SW] Suppressing — /chat client visible.");
+        return;
+      }
+    }
+
     return self.registration.showNotification(title, {
       body,
       icon,
@@ -140,9 +163,15 @@ self.addEventListener("pushsubscriptionchange", (event) => {
   event.waitUntil(promise);
 });
 
-// ── Message handler ───────────────────────────────────────────────────────────
+// ── Message handler ─────────────────────────────────────────────────────
 self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
+
+  // ── Gate 4: Track whether app has /chat focused ──
+  if (event.data?.type === "CHATROOM_ACTIVE") {
+    chatroomIsActive = event.data.active === true;
+    console.log("[SW] chatroomIsActive =", chatroomIsActive);
+  }
 });
 
 // ── IndexedDB Queue Helper ────────────────────────────────────────────────────

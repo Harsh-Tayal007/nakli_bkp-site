@@ -15,6 +15,7 @@
 
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
 import { databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { useQuery } from "@/hooks/useQuery";
@@ -38,7 +39,20 @@ const LIKES = "artwork_likes";
 const UPLOAD_URL = import.meta.env.VITE_WORKER_UPLOAD_URL;
 
 /* ─── Helpers ────────────────────────────────────────────────── */
-const downloadImage = async (imageUrl, title, onSuccess) => {
+const downloadImage = async (imageUrl, title, onSuccess, onError) => {
+  // On native Capacitor (Android/iOS), use the MediaStore-backed save flow.
+  // On browser, fall back to anchor-download.
+  if (Capacitor.isNativePlatform()) {
+    const { saveImageToDevice } = await import("@/lib/saveMedia");
+    const result = await saveImageToDevice(
+      imageUrl,
+      `${title.replace(/\s+/g, "_")}_BKP.jpg`
+    );
+    if (result.success) onSuccess?.(result.message || "Saved!");
+    else onError?.(result.message || "Save failed.");
+    return;
+  }
+  // Web browser path
   try {
     const res = await fetch(imageUrl);
     const blob = await res.blob();
@@ -50,7 +64,7 @@ const downloadImage = async (imageUrl, title, onSuccess) => {
     a.click();
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
-    onSuccess?.("Image saved!");
+    onSuccess?.("Saved to gallery");
   } catch {
     window.open(imageUrl, "_blank");
   }
@@ -296,6 +310,7 @@ const GLOBAL_CSS = `
 /* ─── Lightbox ────────────────────────────────────────────────── */
 function Lightbox({ items, openId, onClose, onEditClick, currentUserId, isAdmin, onLike, likedIds, likingIds }) {
   const [id, setId] = useState(openId);
+  const [saving, setSaving] = useState(false);
   const { showSuccess, showError } = useToast();
 
   // Sync if openId changes externally
@@ -432,8 +447,24 @@ function Lightbox({ items, openId, onClose, onEditClick, currentUserId, isAdmin,
               buttonClassName={`lightbox-btn ${isLiked ? "liked" : ""}`}
               iconClassName={`h-3.5 w-3.5 transition-colors ${isLiked ? "fill-red-400 text-red-400" : "text-white/70"}`}
             />
-            <button className="lightbox-btn" onClick={() => downloadImage(art.image_url, art.title, showSuccess)}>
-              <Download className="h-3.5 w-3.5" /> Save
+            <button
+              className={`lightbox-btn ${saving ? "opacity-60 cursor-not-allowed" : ""}`}
+              disabled={saving}
+              onClick={async () => {
+                if (saving) return;
+                setSaving(true);
+                try {
+                  await downloadImage(art.image_url, art.title, showSuccess, showError);
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              {saving ? (
+                <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving...</>
+              ) : (
+                <><Download className="h-3.5 w-3.5" /> Save</>
+              )}
             </button>
             <button className="lightbox-btn" onClick={() => shareArtwork(art, showSuccess, showError)}>
               <Share2 className="h-3.5 w-3.5" /> Share
@@ -768,7 +799,7 @@ function ArtworkCard({ art, onOpen, onEditClick, likedIds, onLike, isLiking, cur
               </button>
             )}
             <button
-              onClick={e => { e.stopPropagation(); downloadImage(art.image_url, art.title, showSuccess); }}
+              onClick={e => { e.stopPropagation(); downloadImage(art.image_url, art.title, showSuccess, showError); }}
               className="w-7 h-7 rounded-lg bg-black/60 hover:bg-black flex items-center justify-center text-white/70 hover:text-white border border-white/10 transition-all"
               title="Download"
             >

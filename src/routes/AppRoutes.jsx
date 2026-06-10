@@ -3,6 +3,9 @@ import { BrowserRouter, Routes, Route, Navigate, Link, Outlet, useNavigate, useL
 import { PageSpinner } from "@/components/ui/PageSpinner";
 import { markAsRead } from "@/services/notification/notificationService";
 import { App } from "@capacitor/app";
+import { Capacitor } from "@capacitor/core";
+import { setChatroomActive } from "@/utils/chatroomPresence";
+import { PushNotifications } from "@capacitor/push-notifications";
 import { Browser } from "@capacitor/browser";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Button } from "@/components/ui/button";
@@ -1004,6 +1007,44 @@ function CapacitorBackButtonHandler() {
   return null;
 }
 
+/**
+ * Handles navigation triggered by a tapped push notification.
+ *
+ * Lives inside <BrowserRouter> so it has access to useNavigate().
+ * Works in two scenarios:
+ *   1. App already running (foreground/background):
+ *      The usePushNotifications listener fires a "capacitor-push-navigate"
+ *      CustomEvent — we catch it here and call navigate().
+ *   2. App started fresh from a killed state:
+ *      pushNotificationActionPerformed fires before React mounts, so we
+ *      store the path in window.__pendingPushPath and read it on mount.
+ */
+function PushNotificationNavigationHandler() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    // Case 2: app was killed and re-opened via notification tap
+    if (window.__pendingPushPath) {
+      const path = window.__pendingPushPath;
+      window.__pendingPushPath = null;
+      navigate(path, { replace: true });
+    }
+
+    // Case 1: app is already running
+    const handler = (e) => {
+      const path = e.detail?.path;
+      if (path) {
+        window.__pendingPushPath = null;
+        navigate(path, { replace: true });
+      }
+    };
+    window.addEventListener("capacitor-push-navigate", handler);
+    return () => window.removeEventListener("capacitor-push-navigate", handler);
+  }, [navigate]);
+
+  return null;
+}
+
 function CapacitorDeepLinkHandler() {
   const navigate = useNavigate();
 
@@ -1085,13 +1126,53 @@ function ScrollToTop() {
   return null;
 }
 
+function ChatroomPresenceSync() {
+  const { pathname } = useLocation();
+
+  // Synchronous — runs before any child renders
+  const isChat = pathname.replace(/\/$/, "") === "/chat";
+  setChatroomActive(isChat);
+
+  useEffect(() => {
+    if (!isChat) return;
+
+    // Clear any chatroom notifications already sitting in the Android tray
+    // when the user navigates to /chat
+    if (Capacitor.isNativePlatform()) {
+      PushNotifications.getDeliveredNotifications()
+        .then(({ notifications }) => {
+          const chatNotifs = notifications.filter(n =>
+            n.data?.url?.replace(/\/$/, "") === "/chat" ||
+            n.data?.type === "reply" ||
+            n.data?.type === "mention"
+          );
+          if (chatNotifs.length > 0) {
+            // These notifications have integer IDs assigned by the OS
+            // (not the FCM string IDs) — safe to pass to removeDeliveredNotifications
+            PushNotifications.removeDeliveredNotifications({ notifications: chatNotifs })
+              .catch(e => console.warn("[Push] Failed to clear tray:", e));
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      setChatroomActive(false);
+    };
+  }, [isChat]);
+
+  return null;
+}
+
 export function AppRoutes() {
   return (
     <BrowserRouter>
       <ScrollToTop />
+      <ChatroomPresenceSync />
       <Suspense fallback={<PageSpinner />}>
         <CapacitorBackButtonHandler />
         <CapacitorDeepLinkHandler />
+        <PushNotificationNavigationHandler />
         <UrlNotificationMarkReadHandler />
         <StreakTracker />
         <Routes>

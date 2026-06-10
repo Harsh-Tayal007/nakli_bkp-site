@@ -12,12 +12,12 @@ import { cacheKey } from "@/lib/queryCache";
 import { motion } from "framer-motion";
 import {
   ExternalLink, Shield, Loader2, Music2, Share2, Calendar,
-  ShoppingBag, Disc3, ChevronLeft, ChevronRight,
+  ShoppingBag, Disc3, ChevronLeft, ChevronRight, AlertTriangle,
 } from "lucide-react";
 
 const FONTS = `@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,300&display=swap');`;
 
-/* ─── Brand SVG Icons (unchanged, just inlined) ─────────────── */
+/* ─── Brand SVG Icons ─────────────────────────────────────────── */
 function SpotifyIcon({ className }) {
   return <svg viewBox="0 0 24 24" fill="currentColor" className={className}><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424c-.18.295-.565.387-.86.207-2.377-1.454-5.37-1.783-8.893-.98-.336.075-.668-.135-.744-.47-.077-.336.135-.668.47-.743 3.856-.88 7.15-.51 9.822 1.127.296.18.385.564.205.86zm1.224-2.723c-.226.367-.707.487-1.074.26-2.72-1.672-6.87-2.157-10.076-1.182-.413.125-.843-.105-.968-.517-.125-.413.105-.842.518-.968 3.666-1.11 8.232-.574 11.34 1.337.368.226.488.707.26 1.07zm.106-2.833C14.384 8.78 8.468 8.583 5.043 9.62c-.524.16-1.077-.142-1.236-.666-.16-.523.14-1.077.665-1.236 3.935-1.195 10.474-.967 14.548 1.45.472.28.625.892.345 1.364-.28.47-.89.626-1.363.346z" /></svg>;
 }
@@ -49,27 +49,27 @@ function GlobeIcon({ className }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><circle cx="12" cy="12" r="10" /><line x1="2" x2="22" y1="12" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>;
 }
 
-/* ─── Platform configs ─────────────────────────────────────── */
+/* ─── Platform configs ──────────────────────────────────────── */
 const STREAMING_CONFIG = {
-  spotify: { label: "Spotify", icon: SpotifyIcon, color: "#1DB954", bg: "bg-[#1DB954]", text: "text-black", glow: "rgba(29,185,84,0.25)" },
-  youtube: { label: "YouTube", icon: YouTubeIcon, color: "#FF0000", bg: "bg-[#FF0000]", text: "text-white", glow: "rgba(255,0,0,0.25)" },
-  apple_music: { label: "Apple Music", icon: AppleMusicIcon, color: "#fc3c44", bg: "bg-[#fc3c44]", text: "text-white", glow: "rgba(252,60,68,0.25)" },
-  jio_saavn: { label: "JioSaavn", icon: JioSaavnIcon, color: "#2BC5B4", bg: "bg-[#2BC5B4]", text: "text-white", glow: "rgba(43,197,180,0.25)" },
+  spotify: { label: "Spotify", icon: SpotifyIcon, color: "#1DB954" },
+  youtube: { label: "YouTube", icon: YouTubeIcon, color: "#FF0000" },
+  apple_music: { label: "Apple Music", icon: AppleMusicIcon, color: "#fc3c44" },
+  jio_saavn: { label: "JioSaavn", icon: JioSaavnIcon, color: "#2BC5B4" },
 };
 const SOCIAL_CONFIG = {
-  instagram: { label: "Instagram", icon: InstagramIcon, pill: "bg-pink-500/10 border-pink-500/20 text-pink-400 hover:border-pink-500/40" },
-  twitter: { label: "Twitter", icon: TwitterIcon, pill: "bg-sky-500/10 border-sky-500/20 text-sky-400 hover:border-sky-500/40" },
+  instagram: { label: "Instagram", icon: InstagramIcon, color: "#E1306C", pill: "bg-pink-500/10 border-pink-500/30 text-pink-400 hover:border-pink-500/50" },
+  twitter: { label: "Twitter", icon: TwitterIcon, color: "#1DA1F2", pill: "bg-sky-500/10 border-sky-500/30 text-sky-400 hover:border-sky-500/50" },
 };
 const PLATFORM_ICON_MAP = {
-  discord: { Icon: DiscordIcon, color: "#5865F2", bg: "bg-[#5865F2]/8 border-[#5865F2]/20 hover:border-[#5865F2]/45" },
-  reddit: { Icon: RedditIcon, color: "#FF4500", bg: "bg-[#FF4500]/8 border-[#FF4500]/20 hover:border-[#FF4500]/45" },
-  instagram: { Icon: InstagramIcon, color: "#E1306C", bg: "bg-pink-500/8 border-pink-500/20 hover:border-pink-500/40" },
-  twitter: { Icon: TwitterIcon, color: "#1DA1F2", bg: "bg-sky-500/8 border-sky-500/20 hover:border-sky-500/40" },
-  github: { Icon: GithubIcon, color: "#e2e8f0", bg: "bg-white/4 border-white/10 hover:border-white/20" },
-  youtube: { Icon: YouTubeIcon, color: "#FF0000", bg: "bg-red-500/8 border-red-500/20 hover:border-red-500/40" },
+  discord: { Icon: DiscordIcon, color: "#5865F2" },
+  reddit: { Icon: RedditIcon, color: "#FF4500" },
+  instagram: { Icon: InstagramIcon, color: "#E1306C" },
+  twitter: { Icon: TwitterIcon, color: "#1DA1F2" },
+  github: { Icon: GithubIcon, color: "#e2e8f0" },
+  youtube: { Icon: YouTubeIcon, color: "#FF0000" },
 };
 function getPlatformConfig(p) {
-  return PLATFORM_ICON_MAP[p] || { Icon: GlobeIcon, color: "#E11D48", bg: "bg-rose-500/8 border-rose-500/20 hover:border-rose-500/40" };
+  return PLATFORM_ICON_MAP[p] || { Icon: GlobeIcon, color: "#E11D48" };
 }
 
 /* ─── Constants ─────────────────────────────────────────────── */
@@ -105,8 +105,38 @@ const MOCK_RELEASES = [
   { $id: "r2", title: "Machayenge 5", type: "Single", release_date: "2025-01-01", cover_url: "https://images.unsplash.com/photo-1493225457124-a1a2a5f5f9af?auto=format&fit=crop&q=80&w=800", listen_url: "https://youtube.com" },
 ];
 
+const DEFAULT_STATS = { subscribers: "22M+", views: "4.4B", label: "BANTAI RECORDS" };
+
 /* ─── Main Component ─────────────────────────────────────────── */
 export function ArtistHub() {
+  const [fetchError, setFetchError] = useState(false);
+  const [shareToast, setShareToast] = useState(""); // "" | "copied" | "shared"
+
+  const handleShare = async (artistName) => {
+    const url = window.location.href;
+    const shareData = {
+      title: artistName,
+      text: `Check out ${artistName} on BantaiKiPublic!`,
+      url,
+    };
+    if (navigator.share && navigator.canShare?.(shareData)) {
+      try {
+        await navigator.share(shareData);
+        setShareToast("shared");
+      } catch (e) {
+        if (e.name !== "AbortError") setShareToast("copied");
+      }
+    } else {
+      try {
+        await navigator.clipboard.writeText(url);
+        setShareToast("copied");
+      } catch {
+        setShareToast("copied");
+      }
+    }
+    setTimeout(() => setShareToast(""), 2500);
+  };
+
   const { data: hubData, loading } = useQuery(
     cacheKey("hub", "all"),
     async () => {
@@ -117,6 +147,9 @@ export function ArtistHub() {
         databases.listDocuments(DATABASE_ID, "merch_items", [Query.limit(50)]),
         databases.listDocuments(DATABASE_ID, "releases", [Query.limit(15)]),
       ]);
+
+      if (artistDoc.status === "rejected") setFetchError(true);
+
       return {
         artist: artistDoc.status === "fulfilled" ? artistDoc.value : null,
         links: linksRes.status === "fulfilled" ? linksRes.value.documents : [],
@@ -149,16 +182,22 @@ export function ArtistHub() {
   let artistName = "Emiway Bantai";
   let artistDesc = "Independent Hip-Hop artist from India, building an empire without a label, one verse at a time.";
   let avatarUrl = "/logo.png";
+  let bannerUrl = null;
   let birthDate = null;
+  let stats = { ...DEFAULT_STATS };
 
   if (artist) {
     artistName = artist.name || artistName;
     artistDesc = artist.description || artistDesc;
     avatarUrl = artist.avatar_url || avatarUrl;
+    bannerUrl = artist.banner_url || null;
     birthDate = artist.birth_date ? new Date(artist.birth_date) : null;
     if (artist.streaming_links) { try { streams = { ...streams, ...JSON.parse(artist.streaming_links) }; } catch { } }
     if (artist.social_links) { try { socials = { ...socials, ...JSON.parse(artist.social_links) }; } catch { } }
+    if (artist.stats) { try { stats = { ...DEFAULT_STATS, ...JSON.parse(artist.stats) }; } catch { } }
   }
+
+  const heroBannerSrc = bannerUrl || avatarUrl;
 
   const streamEntries = Object.entries(STREAMING_CONFIG)
     .filter(([k]) => streams[k])
@@ -180,7 +219,7 @@ export function ArtistHub() {
     : null;
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen" style={{ background: '#0d0d10' }}>
       <style>{FONTS}{`
         * { font-family: 'DM Sans', sans-serif; }
         .font-display { font-family: 'Barlow Condensed', sans-serif; }
@@ -196,28 +235,12 @@ export function ArtistHub() {
 
         .section-title {
           font-family: 'Barlow Condensed', sans-serif;
-          font-weight: 800;
-          font-size: 1.6rem;
+          font-weight: 900;
+          font-size: 1.5rem;
           text-transform: uppercase;
           letter-spacing: 0.03em;
           line-height: 1;
         }
-
-        .stream-btn {
-          font-family: 'Barlow Condensed', sans-serif;
-          font-weight: 700;
-          font-size: 0.75rem;
-          letter-spacing: 0.1em;
-          text-transform: uppercase;
-          display: inline-flex;
-          align-items: center;
-          gap: 7px;
-          padding: 8px 18px;
-          border-radius: 6px;
-          transition: all 0.18s ease;
-        }
-        .stream-btn:hover { opacity: 0.88; transform: translateY(-1px); }
-        .stream-btn:active { transform: scale(0.97); }
 
         .social-btn {
           font-family: 'Barlow Condensed', sans-serif;
@@ -228,7 +251,7 @@ export function ArtistHub() {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          padding: 7px 14px;
+          padding: 5px 12px;
           border-radius: 6px;
           border-width: 1px;
           border-style: solid;
@@ -243,6 +266,9 @@ export function ArtistHub() {
           transition: border-color 0.2s ease, box-shadow 0.2s ease;
         }
         .hub-card:hover { border-color: rgba(225,29,72,0.2); }
+        @media (hover: none) {
+          .hub-card:hover { border-color: rgba(63,63,70,0.6); }
+        }
 
         .show-status-chip {
           font-family: 'Barlow Condensed', sans-serif;
@@ -256,15 +282,16 @@ export function ArtistHub() {
         .scroll-hide { scrollbar-width: none; -ms-overflow-style: none; }
         .scroll-hide::-webkit-scrollbar { display: none; }
 
-        /* Section divider */
-        .section-rule {
-          height: 1px;
-          background: linear-gradient(to right, rgba(225,29,72,0.4), rgba(63,63,70,0.4), transparent);
-        }
-
         .link-row { transition: all 0.18s ease; }
         .link-row:hover { background: rgba(225,29,72,0.04); border-color: rgba(225,29,72,0.2); }
         .link-row:hover .link-title { color: #E11D48; }
+        @media (hover: none) {
+          .link-row:hover { background: transparent; border-color: rgba(63,63,70,0.5); }
+          .link-row:hover .link-title { color: #e4e4e7; }
+        }
+
+        .stream-row { transition: opacity 0.18s ease; }
+        .stream-row:hover { opacity: 0.85; }
 
         .dot-indicator { transition: all 0.25s ease; }
         .carousel-nav-btn {
@@ -279,138 +306,182 @@ export function ArtistHub() {
         .carousel-nav-btn:disabled { opacity: 0.25; cursor: not-allowed; }
       `}</style>
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-16">
+      {/* ── Hero — Full Bleed Banner ── */}
+      <div className="relative w-full overflow-hidden" style={{ height: '220px' }}>
+        <img
+          src={heroBannerSrc}
+          alt=""
+          className="w-full h-full object-cover"
+          style={{ filter: 'brightness(0.38) saturate(1.2)' }}
+          aria-hidden="true"
+        />
+        {/* Gradient to page bg at bottom */}
+        <div className="absolute inset-0" style={{
+          background: 'linear-gradient(to bottom, transparent 30%, #0d0d10 100%)'
+        }} />
+        {/* Rose accent tint, left-heavy */}
+        <div className="absolute inset-0" style={{
+          background: 'linear-gradient(120deg, rgba(225,29,72,0.18) 0%, transparent 55%)'
+        }} />
+      </div>
 
-        {/* ── Artist Hero ── */}
-        <div className="relative rounded-2xl overflow-hidden border border-zinc-800/70">
-          {/* Blurred banner bg */}
-          <div className="absolute inset-0 pointer-events-none select-none">
-            <img src={avatarUrl} alt="" className="w-full h-full object-cover opacity-10 blur-md scale-110" aria-hidden="true" />
-            <div className="absolute inset-0" style={{ background: "linear-gradient(120deg, #09090b 0%, #09090bcc 55%, #09090b88 100%)" }} />
-          </div>
-
-          {/* Accent glow */}
-          <div className="absolute right-0 top-1/2 -translate-y-1/2 w-64 h-64 rounded-full pointer-events-none" style={{ background: "radial-gradient(circle, rgba(225,29,72,0.08) 0%, transparent 70%)" }} />
-
-          <div className="relative z-10 p-6 sm:p-10 md:p-14 flex flex-col md:flex-row items-center md:items-start gap-8 md:gap-12">
-
-            {/* Avatar */}
-            <motion.div
-              initial={{ scale: 0.88, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ duration: 0.45 }}
-              className="shrink-0 relative"
-            >
-              {/* Outer ring */}
-              <div className="absolute inset-0 rounded-full" style={{ background: "conic-gradient(from 0deg, #E11D48, #7f1d1d, #E11D48)", padding: "2px", borderRadius: "50%" }}>
-                <div className="w-full h-full rounded-full bg-zinc-950" />
-              </div>
-              <img
-                src={avatarUrl}
-                alt={artistName}
-                className="relative w-32 h-32 sm:w-40 sm:h-40 md:w-44 md:h-44 rounded-full object-cover"
-                style={{ border: "3px solid rgba(225,29,72,0.5)" }}
-              />
-              {/* Verified dot */}
-              <div className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-rose-500 border-2 border-zinc-950 flex items-center justify-center">
-                <Shield className="h-3.5 w-3.5 text-white fill-white" />
-              </div>
-            </motion.div>
-
-            {/* Info block */}
-            <motion.div
-              initial="hidden"
-              animate="show"
-              variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06 } } }}
-              className="flex-1 min-w-0 flex flex-col items-center md:items-start text-center md:text-left space-y-4"
-            >
-              <motion.div
-                variants={{ hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0 } }}
-                className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-rose-500/25 bg-rose-500/8 text-rose-400 text-[10px] font-display font-700 tracking-[0.18em] uppercase"
-              >
-                <Shield className="h-3 w-3" />
-                Verified Artist
-              </motion.div>
-
-              <motion.h1
-                variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
-                className="font-display font-900 text-5xl sm:text-6xl md:text-7xl uppercase tracking-tight leading-none text-white"
-              >
-                {artistName}
-              </motion.h1>
-
-              {age && (
-                <motion.p
-                  variants={{ hidden: { opacity: 0 }, show: { opacity: 1 } }}
-                  className="font-body text-xs text-zinc-500 font-light"
-                >
-                  Born {birthDate.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })} &nbsp;·&nbsp; {age} yrs
-                </motion.p>
-              )}
-
-              <motion.p
-                variants={{ hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0 } }}
-                className="font-body text-sm text-zinc-400 font-light max-w-lg leading-relaxed"
-              >
-                {artistDesc}
-              </motion.p>
-
-              {/* Stream buttons */}
-              {streamEntries.length > 0 && (
-                <motion.div
-                  variants={{ hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0 } }}
-                  className="w-full space-y-2"
-                >
-                  <p className="section-label flex items-center gap-2"><Music2 className="h-3 w-3" /> Stream Now</p>
-                  <div className="flex flex-wrap justify-center md:justify-start gap-2">
-                    {streamEntries.map(({ key, url, label, icon: Icon, bg, text, glow }) => (
-                      <a key={key} href={url} target="_blank" rel="noopener noreferrer"
-                        className={`stream-btn ${bg} ${text}`}
-                        style={{ boxShadow: `0 4px 18px ${glow}` }}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
-                        {label}
-                      </a>
-                    ))}
-                  </div>
-                </motion.div>
-              )}
-
-              {/* Social buttons */}
-              {socialEntries.length > 0 && (
-                <motion.div
-                  variants={{ hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0 } }}
-                  className="w-full space-y-2"
-                >
-                  <p className="section-label flex items-center gap-2"><Share2 className="h-3 w-3" /> Socials</p>
-                  <div className="flex flex-wrap justify-center md:justify-start gap-2">
-                    {socialEntries.map(({ key, url, label, icon: Icon, pill }) => (
-                      <a key={key} href={url} target="_blank" rel="noopener noreferrer"
-                        className={`social-btn ${pill}`}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
-                        {label}
-                      </a>
-                    ))}
-                  </div>
-                </motion.div>
-              )}
-            </motion.div>
+      {/* ── Avatar row — bleeds over banner bottom edge ── */}
+      <div className="px-4 sm:px-6 -mt-11 relative z-10 flex items-end justify-between">
+        {/* Avatar */}
+        <div className="relative shrink-0">
+          <img
+            src={avatarUrl}
+            alt={artistName}
+            className="w-[88px] h-[88px] rounded-full object-cover"
+            style={{ border: '2.5px solid rgba(225,29,72,0.65)' }}
+          />
+          {/* Outer diffuse ring */}
+          <div className="absolute inset-[-3px] rounded-full border border-rose-500/25 pointer-events-none" />
+          {/* Verified badge */}
+          <div className="absolute bottom-[3px] right-[3px] w-[22px] h-[22px] rounded-full bg-rose-500 border-2 border-[#0d0d10] flex items-center justify-center">
+            <Shield className="h-3 w-3 text-white fill-white" />
           </div>
         </div>
+
+        {/* Share button + toast */}
+        <div className="relative mb-1">
+          <button
+            onClick={() => handleShare(artistName)}
+            className="w-9 h-9 rounded-full border border-zinc-700/70 flex items-center justify-center text-zinc-500 hover:border-rose-500/40 hover:text-zinc-300 transition-all"
+            aria-label="Share artist"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+          </button>
+          {shareToast && (
+            <div
+              className="absolute right-0 bottom-[calc(100%+8px)] whitespace-nowrap px-3 py-1.5 rounded-lg text-[11px] font-display font-bold uppercase tracking-wider"
+              style={{ background: 'rgba(24,24,27,0.95)', border: '1px solid rgba(225,29,72,0.3)', color: '#e4e4e7' }}
+            >
+              {shareToast === "copied" ? "Link copied ✓" : "Shared ✓"}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── Name & Meta ── */}
+      <div className="px-4 sm:px-6 mt-3 space-y-1">
+        <h1 className="font-display font-black text-[44px] sm:text-[52px] uppercase tracking-tight leading-[0.95] text-zinc-100">
+          {artistName}
+        </h1>
+        <p className="font-body text-[11px] text-zinc-500 font-light">
+          {age ? `${age} yrs` : ""}
+          {age && birthDate ? " · " : ""}
+          Mumbai · India
+        </p>
+      </div>
+
+      {/* ── Fetch Error Banner ── */}
+      {fetchError && (
+        <div className="mx-4 sm:mx-6 mt-4 px-4 py-2.5 rounded-lg bg-amber-500/8 border border-amber-500/20 flex items-center gap-2.5 text-amber-400 text-xs font-body">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          Showing cached data — some info may be outdated.
+        </div>
+      )}
+
+      {/* ── Stats Strip ── */}
+      <div className="mx-4 sm:mx-6 mt-4 grid grid-cols-3 divide-x divide-zinc-800/70 rounded-xl border border-zinc-800/60 overflow-hidden">
+        {[
+          { val: stats.subscribers, lbl: 'Subscribers', isLabel: false },
+          { val: stats.views, lbl: 'Views', isLabel: false },
+          { val: stats.label, lbl: 'Label', isLabel: true },
+        ].map(({ val, lbl, isLabel }) => (
+          <div key={lbl} className="flex flex-col items-center py-3 px-2 gap-0.5 overflow-hidden">
+            <span
+              className="font-display font-black tracking-wide text-zinc-100 text-center w-full leading-tight"
+              style={{
+                fontSize: isLabel ? 'clamp(9px, 2.5vw, 13px)' : '17px',
+                whiteSpace: isLabel ? 'nowrap' : 'normal',
+                overflow: isLabel ? 'hidden' : 'visible',
+                textOverflow: isLabel ? 'ellipsis' : 'clip',
+                letterSpacing: isLabel ? '0.03em' : undefined,
+              }}
+              title={isLabel ? val : undefined}
+            >{val}</span>
+            <span className="font-body text-[9px] uppercase tracking-[0.1em] text-zinc-500">{lbl}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* ── Description ── */}
+      <p className="px-4 sm:px-6 mt-4 font-body text-[13px] text-zinc-400 font-light leading-relaxed max-w-xl">
+        {artistDesc}
+      </p>
+
+      {/* ── Streaming Links ── */}
+      {streamEntries.length > 0 && (
+        <div className="px-4 sm:px-6 mt-6 space-y-2">
+          <p className="section-label flex items-center gap-2 mb-3">
+            <Music2 className="h-3 w-3" /> Stream Now
+          </p>
+          {streamEntries.map(({ key, url, label, icon: Icon, color }) => (
+            <a
+              key={key}
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="stream-row flex items-center gap-3 px-4 py-3 rounded-xl border mb-2"
+              style={{
+                background: `${color}10`,
+                borderColor: `${color}30`,
+              }}
+            >
+              <div
+                className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                style={{ background: `${color}18` }}
+              >
+                <Icon className="h-3.5 w-3.5" style={{ color }} />
+              </div>
+              <span
+                className="font-display font-bold text-[13px] uppercase tracking-[0.08em] flex-1"
+                style={{ color }}
+              >
+                {label}
+              </span>
+              <span className="text-zinc-600 text-sm">→</span>
+            </a>
+          ))}
+        </div>
+      )}
+
+      {/* ── Socials ── */}
+      {socialEntries.length > 0 && (
+        <div className="px-4 sm:px-6 mt-5 space-y-2">
+          <p className="section-label flex items-center gap-2 mb-3">
+            <Share2 className="h-3 w-3" /> Socials
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {socialEntries.map(({ key, url, label, icon: Icon, pill }) => (
+              <a key={key} href={url} target="_blank" rel="noopener noreferrer"
+                className={`social-btn ${pill}`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                {label}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Content Sections ── */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-14">
 
         {/* ── Upcoming Shows ── */}
         {artist?.show_upcoming_shows && (
           <section className="space-y-5">
             <SectionHeader icon={<Calendar className="h-4 w-4 text-rose-500" />} title="Upcoming Shows" />
-            <div className="flex gap-5 overflow-x-auto scroll-hide pb-2 snap-x snap-mandatory">
+            <div className="flex gap-4 overflow-x-auto scroll-hide pb-2 snap-x snap-mandatory">
               {shows.map((show, idx) => (
                 <motion.div
                   key={show.$id || idx}
                   initial={{ opacity: 0, x: 16 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: idx * 0.08 }}
-                  className="hub-card min-w-[270px] sm:min-w-[300px] snap-start flex flex-col shrink-0 group overflow-hidden"
+                  className="hub-card min-w-[240px] snap-start flex flex-col shrink-0 group overflow-hidden"
                 >
                   <div className="h-36 overflow-hidden relative bg-zinc-900">
                     <img src={show.image_url} alt={show.title} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
@@ -420,14 +491,14 @@ export function ArtistHub() {
                   </div>
                   <div className="p-4 flex flex-col gap-3 flex-1">
                     <div>
-                      <h3 className="font-display font-800 text-base uppercase tracking-tight text-white group-hover:text-rose-400 transition-colors line-clamp-1">{show.title}</h3>
+                      <h3 className="font-display font-black text-base uppercase tracking-tight text-zinc-100 group-hover:text-rose-400 transition-colors line-clamp-1">{show.title}</h3>
                       <p className="font-body text-xs text-zinc-500 font-light mt-0.5">{show.location}</p>
-                      <p className="font-display font-700 text-[11px] text-rose-500 tracking-wider mt-1.5">
+                      <p className="font-display font-bold text-[11px] text-rose-500 tracking-wider mt-1.5">
                         {new Date(show.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                       </p>
                     </div>
                     <a href={show.ticket_url} target="_blank" rel="noopener noreferrer"
-                      className="block w-full text-center py-2 rounded-lg border border-rose-500/25 bg-rose-500/8 text-rose-400 text-[11px] font-display font-700 uppercase tracking-wider hover:bg-rose-500/15 transition-colors mt-auto"
+                      className="block w-full text-center py-2 rounded-lg border border-rose-500/25 bg-rose-500/8 text-rose-400 text-[11px] font-display font-bold uppercase tracking-wider hover:bg-rose-500/15 transition-colors mt-auto"
                     >
                       Get Tickets →
                     </a>
@@ -462,10 +533,12 @@ export function ArtistHub() {
 /* ─── SectionHeader ─────────────────────────────────────────── */
 function SectionHeader({ icon, title, right }) {
   return (
-    <div className="flex items-center justify-between pb-3" style={{ borderBottom: "1px solid rgba(63,63,70,0.6)" }}>
-      <div className="flex items-center gap-2.5">
+    <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center gap-2">
         {icon}
-        <h2 className="section-title text-white">{title}</h2>
+        <h2 className="font-display font-black text-[22px] sm:text-[26px] uppercase tracking-tight text-zinc-100 leading-none">
+          {title}
+        </h2>
       </div>
       {right}
     </div>
@@ -486,8 +559,8 @@ function NavButtons({ canLeft, canRight, onLeft, onRight }) {
   );
 }
 
-/* ─── Shared carousel hook ─────────────────────────────────── */
-function useCarousel(items, autoPlay, intervalMs = 3000) {
+/* ─── Shared carousel hook — accepts dynamic cardWidth ─────── */
+function useCarousel(items, autoPlay, intervalMs = 3000, cardWidth = 260) {
   const scrollRef = useRef(null);
   const [canLeft, setCanLeft] = useState(false);
   const [canRight, setCanRight] = useState(true);
@@ -496,15 +569,14 @@ function useCarousel(items, autoPlay, intervalMs = 3000) {
   const isPaused = useRef(false);
   const startX = useRef(0);
   const scrollStart = useRef(0);
-  const CARD_W = 320;
 
   const check = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
     setCanLeft(el.scrollLeft > 4);
     setCanRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 4);
-    setActiveIdx(Math.round(el.scrollLeft / CARD_W));
-  }, []);
+    setActiveIdx(Math.round(el.scrollLeft / cardWidth));
+  }, [cardWidth]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -526,14 +598,14 @@ function useCarousel(items, autoPlay, intervalMs = 3000) {
         void el.offsetWidth;
         el.style.scrollBehavior = "";
       } else {
-        el.scrollBy({ left: CARD_W, behavior: "smooth" });
+        el.scrollBy({ left: cardWidth, behavior: "smooth" });
       }
     }, intervalMs);
     return () => clearInterval(tick);
-  }, [items, autoPlay, intervalMs]);
+  }, [items, autoPlay, intervalMs, cardWidth]);
 
-  const scrollBy = (dir) => scrollRef.current?.scrollBy({ left: dir * CARD_W, behavior: "smooth" });
-  const scrollTo = (i) => scrollRef.current?.scrollTo({ left: i * CARD_W, behavior: "smooth" });
+  const scrollBy = (dir) => scrollRef.current?.scrollBy({ left: dir * cardWidth, behavior: "smooth" });
+  const scrollTo = (i) => scrollRef.current?.scrollTo({ left: i * cardWidth, behavior: "smooth" });
 
   const onMouseDown = (e) => { isDragging.current = true; startX.current = e.pageX; scrollStart.current = scrollRef.current.scrollLeft; scrollRef.current.style.cursor = "grabbing"; };
   const onMouseMove = (e) => { if (!isDragging.current) return; scrollRef.current.scrollLeft = scrollStart.current - (e.pageX - startX.current); };
@@ -546,7 +618,7 @@ function useCarousel(items, autoPlay, intervalMs = 3000) {
 
 /* ─── MerchCarousel ──────────────────────────────────────────── */
 function MerchCarousel({ title, items, accentColor, autoPlay = true }) {
-  const { scrollRef, canLeft, canRight, activeIdx, totalDots, scrollBy, scrollTo, onMouseDown, onMouseMove, onMouseUp, isPaused } = useCarousel(items, autoPlay, 3200);
+  const { scrollRef, canLeft, canRight, activeIdx, totalDots, scrollBy, scrollTo, onMouseDown, onMouseMove, onMouseUp, isPaused } = useCarousel(items, autoPlay, 3200, 210);
 
   return (
     <section className="space-y-4">
@@ -565,27 +637,27 @@ function MerchCarousel({ title, items, accentColor, autoPlay = true }) {
         {items.map((item, idx) => (
           <motion.div key={item.$id || idx}
             initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(idx * 0.05, 0.35) }}
-            className="hub-card min-w-[250px] sm:min-w-[280px] snap-start shrink-0 flex flex-col group overflow-hidden"
+            className="hub-card min-w-[200px] sm:min-w-[220px] snap-start shrink-0 flex flex-col group overflow-hidden"
           >
             <div className="h-44 bg-zinc-900 relative shrink-0 overflow-hidden">
               <img src={item.image_url} alt={item.name} draggable={false}
                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
               {!item.in_stock && (
                 <div className="absolute inset-0 bg-zinc-950/65 backdrop-blur-sm flex items-center justify-center">
-                  <span className="font-display font-700 text-[10px] uppercase tracking-[0.15em] text-zinc-300 border border-zinc-600 px-3 py-1 rounded">Sold Out</span>
+                  <span className="font-display font-bold text-[10px] uppercase tracking-[0.15em] text-zinc-300 border border-zinc-600 px-3 py-1 rounded">Sold Out</span>
                 </div>
               )}
             </div>
             <div className="p-4 flex flex-col flex-1 gap-3">
               <div className="flex-1">
-                <h3 className="font-display font-800 text-sm uppercase tracking-tight text-white group-hover:text-rose-400 transition-colors line-clamp-2">{item.name}</h3>
+                <h3 className="font-display font-black text-sm uppercase tracking-tight text-zinc-100 group-hover:text-rose-400 transition-colors line-clamp-2">{item.name}</h3>
                 <p className="font-body text-xs text-zinc-600 font-light mt-0.5">Apparel</p>
-                <p className="font-display font-900 text-base mt-2" style={accentColor ? { color: accentColor } : { color: "#e4e4e7" }}>
+                <p className="font-display font-black text-base mt-2" style={accentColor ? { color: accentColor } : { color: "#e4e4e7" }}>
                   ₹{item.price?.toLocaleString("en-IN")}
                 </p>
               </div>
               <a href={item.url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
-                className="block w-full text-center py-2.5 rounded-lg text-[11px] font-display font-700 uppercase tracking-wider transition-all active:scale-97"
+                className="block w-full text-center py-2.5 rounded-lg text-[11px] font-display font-bold uppercase tracking-wider transition-all active:scale-97"
                 style={{ background: accentColor || "#fff", color: accentColor ? "#fff" : "#09090b" }}
               >
                 Shop Now →
@@ -601,7 +673,7 @@ function MerchCarousel({ title, items, accentColor, autoPlay = true }) {
 
 /* ─── ReleasesCarousel ───────────────────────────────────────── */
 function ReleasesCarousel({ releases, autoPlay = true }) {
-  const { scrollRef, canLeft, canRight, activeIdx, totalDots, scrollBy, scrollTo, onMouseDown, onMouseMove, onMouseUp, isPaused } = useCarousel(releases, autoPlay, 3500);
+  const { scrollRef, canLeft, canRight, activeIdx, totalDots, scrollBy, scrollTo, onMouseDown, onMouseMove, onMouseUp, isPaused } = useCarousel(releases, autoPlay, 3500, 190);
 
   return (
     <section className="space-y-4">
@@ -620,7 +692,7 @@ function ReleasesCarousel({ releases, autoPlay = true }) {
         {releases.map((rel, idx) => (
           <motion.div key={rel.$id || idx}
             initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(idx * 0.05, 0.35) }}
-            className="hub-card min-w-[220px] sm:min-w-[250px] snap-start shrink-0 flex flex-col group overflow-hidden"
+            className="hub-card min-w-[180px] sm:min-w-[200px] snap-start shrink-0 flex flex-col group overflow-hidden"
           >
             <a href={rel.listen_url} target="_blank" rel="noopener noreferrer"
               className="block h-44 overflow-hidden relative bg-zinc-900 shrink-0"
@@ -635,12 +707,12 @@ function ReleasesCarousel({ releases, autoPlay = true }) {
             </a>
             <div className="p-4 flex flex-col flex-1 gap-3">
               <div className="flex-1">
-                <h3 className="font-display font-800 text-sm uppercase tracking-tight text-white group-hover:text-rose-400 transition-colors line-clamp-1">{rel.title}</h3>
+                <h3 className="font-display font-black text-sm uppercase tracking-tight text-zinc-100 group-hover:text-rose-400 transition-colors line-clamp-1">{rel.title}</h3>
                 <p className="font-body text-xs text-zinc-600 font-light mt-0.5">{rel.type}</p>
-                <p className="font-display font-700 text-[11px] text-rose-500 tracking-wider mt-1.5">{new Date(rel.release_date).getFullYear()}</p>
+                <p className="font-display font-bold text-[11px] text-rose-500 tracking-wider mt-1.5">{new Date(rel.release_date).getFullYear()}</p>
               </div>
               <a href={rel.listen_url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
-                className="block w-full text-center py-2 rounded-lg border border-zinc-700/60 bg-zinc-800/50 text-zinc-300 text-[11px] font-display font-700 uppercase tracking-wider hover:border-rose-500/30 hover:text-rose-400 transition-colors"
+                className="block w-full text-center py-2 rounded-lg border border-zinc-700/60 bg-zinc-800/50 text-zinc-300 text-[11px] font-display font-bold uppercase tracking-wider hover:border-rose-500/30 hover:text-rose-400 transition-colors"
               >
                 Listen →
               </a>
@@ -670,13 +742,13 @@ function DotNav({ totalDots, activeIdx, scrollTo }) {
 function LinkSection({ title, links, emptyText }) {
   return (
     <section className="space-y-4">
-      <h2 className="section-title text-white pb-3" style={{ borderBottom: "1px solid rgba(63,63,70,0.6)" }}>{title}</h2>
+      <h2 className="section-title text-zinc-100">{title}</h2>
       <div className="space-y-2.5">
         {links.length === 0 ? (
           <p className="font-body text-xs text-zinc-600 font-light py-4 italic">{emptyText}</p>
         ) : (
           links.map((link, i) => {
-            const { Icon, color, bg } = getPlatformConfig(link.platform);
+            const { Icon, color } = getPlatformConfig(link.platform);
             return (
               <motion.a key={link.$id}
                 href={link.url}
@@ -685,15 +757,15 @@ function LinkSection({ title, links, emptyText }) {
                 initial={{ opacity: 0, x: -8 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: i * 0.05 }}
-                className={`link-row flex items-center justify-between p-3.5 rounded-xl border transition-all ${bg}`}
+                className="link-row flex items-center justify-between p-3.5 rounded-xl border border-zinc-800/50 hover:border-rose-500/20 hover:bg-rose-500/[0.03] transition-all"
               >
                 <div className="flex items-center gap-3.5">
                   <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                    style={{ background: `${color}12`, border: `1px solid ${color}25` }}>
+                    style={{ background: `${color}12`, border: `1px solid ${color}20` }}>
                     <Icon className="h-4 w-4" style={{ color }} />
                   </div>
                   <div>
-                    <p className="link-title font-display font-700 text-[13px] uppercase tracking-tight text-zinc-200 leading-tight transition-colors">{link.title}</p>
+                    <p className="link-title font-display font-bold text-[13px] uppercase tracking-tight text-zinc-200 leading-tight transition-colors">{link.title}</p>
                     <p className="font-body text-[11px] text-zinc-600 font-light mt-0.5">{link.description || "Open link"}</p>
                   </div>
                 </div>

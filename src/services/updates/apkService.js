@@ -10,13 +10,13 @@ const BUCKET_ID = import.meta.env.VITE_APPWRITE_BUCKET_APK || "hailbantai_assets
 const MOCK_RELEASES = [
   {
     $id: "mock-1",
-    $createdAt: new Date("2026-06-06T06:00:00.000Z").toISOString(),
+    $createdAt: new Date("2026-06-10T13:00:00.000Z").toISOString(),
     name: "HailBantai Android App",
-    version: "1.5.0",
+    version: "1.6.0",
     fileId: "mock-file-1",
-    releaseNotes: "• Upgraded app to Version 1.5.0\n• Mandatory update system with seamless rollout alerts\n• Startup What's New overlay with changelog summary\n• Notification system integration (FCM push support)\n• Past release history strip on download page\n• Bug fixes and performance improvements.",
-    fileSize: "5.5 MB",
-    uploadedAt: new Date("2026-06-06T06:00:00.000Z").toISOString()
+    releaseNotes: "• Save images from live chat, user profiles, and art gallery to device gallery\n• Notification suppression fixed — no alerts when you're actively in chat\n• Artist Hub redesigned with full-bleed banner, stats strip, and share button\n• ArtistHub editor: upload/edit hero banner and stats strip\n• Notification bell now shows max 5 previews\n• Updates page UI overhauled with spacious timeline layout\n• Message overlap issue fixed in chatroom\n• Draft message improvements\n• Push Service Worker chatroom gate improved",
+    fileSize: "8.7 MB",
+    uploadedAt: new Date("2026-06-10T13:00:00.000Z").toISOString()
   },
   {
     $id: "mock-2",

@@ -230,6 +230,82 @@ function AvatarUpload({ avatarUrl, setAvatarUrl, setMessage }) {
   );
 }
 
+/* ─── Banner Upload ─── */
+function BannerUpload({ bannerUrl, setBannerUrl, setMessage }) {
+  const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const inputRef = useRef();
+
+  const handleFile = async (file) => {
+    if (!file) return;
+    const workerUrl = import.meta.env.VITE_WORKER_UPLOAD_URL;
+    if (!workerUrl) { setMessage({ type: "error", text: "Cloudflare Worker upload URL is missing in .env" }); return; }
+    setUploading(true);
+    setMessage({ type: "", text: "" });
+    const formData = new FormData();
+    formData.append("file", file);
+    try {
+      const res = await fetch(workerUrl, { method: "POST", body: formData });
+      const data = await res.json();
+      if (data.secure_url) { setBannerUrl(data.secure_url); setMessage({ type: "success", text: "Banner uploaded! Click Save to publish." }); }
+      else throw new Error("Upload failed");
+    } catch { setMessage({ type: "error", text: "Failed to upload banner image." }); }
+    finally { setUploading(false); }
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {/* 16:9 Preview */}
+      <div style={{
+        width: "100%", aspectRatio: "16/5", borderRadius: 10, overflow: "hidden",
+        border: `2px dashed ${dragging ? GOLD : "rgba(255,255,255,0.15)"}`,
+        background: bannerUrl ? "transparent" : "rgba(255,255,255,0.04)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        position: "relative", transition: "border-color 0.15s",
+      }}>
+        {bannerUrl
+          ? <img src={bannerUrl} alt="Banner" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          : <span style={{ fontSize: 28, opacity: 0.18 }}>🖼</span>
+        }
+        {uploading && (
+          <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <span style={{ color: GOLD, fontSize: 11, fontFamily: "monospace" }}>uploading…</span>
+          </div>
+        )}
+      </div>
+
+      {/* Drop + buttons row */}
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+        <div
+          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => { e.preventDefault(); setDragging(false); handleFile(e.dataTransfer.files[0]); }}
+          onClick={() => inputRef.current?.click()}
+          style={{
+            flex: 1, minWidth: 160, padding: "12px 16px",
+            border: `1.5px dashed ${dragging ? GOLD : "rgba(255,255,255,0.12)"}`,
+            borderRadius: 10, cursor: "pointer",
+            background: dragging ? GOLD_DIM : "transparent",
+            transition: "border-color 0.15s, background 0.15s", textAlign: "center",
+          }}
+        >
+          <input ref={inputRef} type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => handleFile(e.target.files[0])} />
+          <p style={{ margin: 0, fontSize: 13, color: "rgba(255,255,255,0.5)" }}>
+            Drag & drop or <span style={{ color: GOLD, textDecoration: "underline" }}>browse</span>
+          </p>
+          <p style={{ margin: "4px 0 0", fontSize: 11, color: "rgba(255,255,255,0.25)" }}>Recommended: 1500×500 or wider</p>
+        </div>
+        {bannerUrl && (
+          <button onClick={() => setBannerUrl("")} style={{
+            background: "rgba(220,60,60,0.1)", border: "1px solid rgba(220,60,60,0.25)",
+            color: "#f47373", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 12, whiteSpace: "nowrap",
+          }}>Remove</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* ─── Sync Action Row ─── */
 function SyncRow({ label, description, onSync, syncing, saving }) {
   return (
@@ -278,6 +354,10 @@ export function ArtistHubEditor() {
   const [description, setDescription] = useState("");
   const [birthDate, setBirthDate] = useState("1995-11-13");
   const [avatarUrl, setAvatarUrl] = useState("");
+  const [bannerUrl, setBannerUrl] = useState("");
+  const [statSubscribers, setStatSubscribers] = useState("22M+");
+  const [statViews, setStatViews] = useState("4.4B");
+  const [statLabel, setStatLabel] = useState("BANTAI RECORDS");
   const [spotify, setSpotify] = useState("");
   const [youtube, setYoutube] = useState("");
   const [appleMusic, setAppleMusic] = useState("");
@@ -302,6 +382,7 @@ export function ArtistHubEditor() {
         setDescription(doc.description || "");
         setBirthDate(doc.birth_date ? doc.birth_date.split("T")[0] : "");
         setAvatarUrl(doc.avatar_url || "");
+        setBannerUrl(doc.banner_url || "");
         setShowUpcomingShows(doc.show_upcoming_shows === true);
         setCarouselAutoPlay(doc.carousel_autoplay === false ? false : true);
         if (doc.streaming_links) {
@@ -309,6 +390,9 @@ export function ArtistHubEditor() {
         }
         if (doc.social_links) {
           try { const s = JSON.parse(doc.social_links); setInstagram(s.instagram || ""); setTwitter(s.twitter || ""); } catch { }
+        }
+        if (doc.stats) {
+          try { const s = JSON.parse(doc.stats); setStatSubscribers(s.subscribers || "22M+"); setStatViews(s.views || "4.4B"); setStatLabel(s.label || "BANTAI RECORDS"); } catch { }
         }
       } catch (err) {
         if (err.code !== 404) setMessage({ type: "error", text: "Failed to load artist profile." });
@@ -327,8 +411,10 @@ export function ArtistHubEditor() {
       description: description.trim(),
       birth_date: birthDate ? new Date(birthDate).toISOString() : null,
       avatar_url: avatarUrl,
+      banner_url: bannerUrl,
       streaming_links: JSON.stringify({ spotify: spotify.trim(), youtube: youtube.trim(), apple_music: appleMusic.trim(), jio_saavn: jioSaavn.trim() }),
       social_links: JSON.stringify({ instagram: instagram.trim(), twitter: twitter.trim() }),
+      stats: JSON.stringify({ subscribers: statSubscribers.trim(), views: statViews.trim(), label: statLabel.trim() }),
       show_upcoming_shows: Boolean(showUpcomingShows),
       carousel_autoplay: Boolean(carouselAutoPlay),
     };
@@ -454,13 +540,18 @@ export function ArtistHubEditor() {
           onChange={markDirty}
           style={{ display: "flex", flexDirection: "column", gap: 16 }}
         >
+          {/* ── Banner Image ── */}
+          <Section title="Banner Image" icon="🖼" index={0}>
+            <BannerUpload bannerUrl={bannerUrl} setBannerUrl={(v) => { setBannerUrl(v); markDirty(); }} setMessage={setMessage} />
+          </Section>
+
           {/* ── Cover Image ── */}
-          <Section title="Cover Image" icon="🖼" index={0}>
+          <Section title="Profile Avatar" icon="🧑" index={1}>
             <AvatarUpload avatarUrl={avatarUrl} setAvatarUrl={(v) => { setAvatarUrl(v); markDirty(); }} setMessage={setMessage} />
           </Section>
 
           {/* ── Basic Info ── */}
-          <Section title="Basic Info" icon="✦" index={1}>
+          <Section title="Basic Info" icon="✦" index={2}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
               <Field label="Artist Name">
                 <Input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Artist name" />
@@ -477,8 +568,26 @@ export function ArtistHubEditor() {
             </div>
           </Section>
 
+          {/* ── Stats Strip ── */}
+          <Section title="Stats Strip" icon="📊" index={3}>
+            <p style={{ margin: "0 0 14px", fontSize: 12, color: "rgba(255,255,255,0.3)", lineHeight: 1.6 }}>
+              These values appear in the three-column strip below the artist name. Keep them short (e.g. 22M+, 4.4B).
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 14 }}>
+              <Field label="Subscribers">
+                <Input value={statSubscribers} onChange={(e) => { setStatSubscribers(e.target.value); markDirty(); }} placeholder="e.g. 22M+" />
+              </Field>
+              <Field label="Total Views">
+                <Input value={statViews} onChange={(e) => { setStatViews(e.target.value); markDirty(); }} placeholder="e.g. 4.4B" />
+              </Field>
+              <Field label="Label / Tag" hint="Displayed in the Label cell. Keep under 16 chars.">
+                <Input value={statLabel} onChange={(e) => { setStatLabel(e.target.value); markDirty(); }} placeholder="e.g. BANTAI RECORDS" maxLength={20} />
+              </Field>
+            </div>
+          </Section>
+
           {/* ── Streaming ── */}
-          <Section title="Streaming Platforms" icon="▶" index={2}>
+          <Section title="Streaming Platforms" icon="▶" index={4}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
               <Field label="Spotify URL">
                 <Input value={spotify} onChange={(e) => setSpotify(e.target.value)} type="url" placeholder="https://open.spotify.com/…" />
@@ -496,7 +605,7 @@ export function ArtistHubEditor() {
           </Section>
 
           {/* ── Socials ── */}
-          <Section title="Official Socials" icon="◎" index={3}>
+          <Section title="Official Socials" icon="◎" index={5}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
               <Field label="Instagram">
                 <Input value={instagram} onChange={(e) => setInstagram(e.target.value)} type="url" placeholder="https://instagram.com/…" />
@@ -508,7 +617,7 @@ export function ArtistHubEditor() {
           </Section>
 
           {/* ── Visibility ── */}
-          <Section title="Visibility Settings" icon="◈" index={4}>
+          <Section title="Visibility Settings" icon="◈" index={6}>
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {[
                 {
@@ -545,7 +654,7 @@ export function ArtistHubEditor() {
         </form>
 
         {/* ── Integrations — outside form, not part of save ── */}
-        <Section title="Integrations & Sync" icon="⟳" index={5}>
+        <Section title="Integrations & Sync" icon="⟳" index={7}>
           <p style={{ margin: "0 0 14px", fontSize: 12, color: "rgba(255,255,255,0.3)", lineHeight: 1.6 }}>
             These actions talk directly to Cloudflare Workers and are independent of the Save button above.
           </p>

@@ -160,85 +160,99 @@ const LoadingSkeleton = ({ count = 3, large = false }) => (
   </div>
 );
 
+const MAX_PREVIEW = 5;
+
 // ── Shared notification list content ───────────────────────────────────────────
-const NotifContent = ({ notifications, unreadCount, isLoading, markRead,
-  markAllRead, remove, onNavigate, large = false, onClose }) => (
-  <>
-    <div className={`flex items-center justify-between border-b border-zinc-800 shrink-0
-                     ${large ? "px-5 py-2.5" : "px-4 py-3"}`}>
-      <div className="flex items-center gap-2">
-        <Bell size={large ? 15 : 12} className="text-muted-foreground" />
-        <span className={`font-semibold text-foreground ${large ? "text-base" : "text-sm"}`}>
-          Notifications
-        </span>
-        {unreadCount > 0 && (
-          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full
-                           bg-rose-650 text-white leading-none">
-            {unreadCount > 99 ? "99+" : `${unreadCount} new`}
+const NotifContent = ({ notifications, totalCount, unreadCount, isLoading, markRead,
+  markAllRead, remove, onNavigate, large = false, onClose }) => {
+  // In the bell popup/sheet, cap the displayed list to MAX_PREVIEW
+  const displayed = notifications.slice(0, MAX_PREVIEW);
+  const hasMore = totalCount > MAX_PREVIEW;
+
+  return (
+    <>
+      <div className={`flex items-center justify-between border-b border-zinc-800 shrink-0
+                       ${large ? "px-5 py-2.5" : "px-4 py-3"}`}>
+        <div className="flex items-center gap-2">
+          <Bell size={large ? 15 : 12} className="text-muted-foreground" />
+          <span className={`font-semibold text-foreground ${large ? "text-base" : "text-sm"}`}>
+            Notifications
           </span>
-        )}
+          {unreadCount > 0 && (
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full
+                             bg-rose-650 text-white leading-none">
+              {unreadCount > 99 ? "99+" : `${unreadCount} new`}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {unreadCount > 0 && (
+            <button onClick={markAllRead}
+              className={`flex items-center gap-1 font-medium
+                         text-muted-foreground hover:text-rose-500 transition-colors
+                         ${large ? "text-xs" : "text-[11px]"}`}>
+              <CheckCheck size={large ? 13 : 11} />
+              Mark all read
+            </button>
+          )}
+          {!large && (
+            <button onClick={onClose}
+              className="w-6 h-6 rounded-full flex items-center justify-center
+                         text-muted-foreground hover:text-foreground hover:bg-zinc-850
+                         transition-colors ml-1">
+              <X size={13} />
+            </button>
+          )}
+        </div>
       </div>
-      <div className="flex items-center gap-2">
-        {unreadCount > 0 && (
-          <button onClick={markAllRead}
-            className={`flex items-center gap-1 font-medium
-                       text-muted-foreground hover:text-rose-500 transition-colors
-                       ${large ? "text-xs" : "text-[11px]"}`}>
-            <CheckCheck size={large ? 13 : 11} />
-            Mark all read
-          </button>
-        )}
-        {!large && (
-          <button onClick={onClose}
-            className="w-6 h-6 rounded-full flex items-center justify-center
-                       text-muted-foreground hover:text-foreground hover:bg-zinc-850
-                       transition-colors ml-1">
-            <X size={13} />
-          </button>
-        )}
-      </div>
-    </div>
 
-    <div
-      className={`overflow-y-auto overscroll-contain divide-y divide-zinc-850/50
-                  ${large ? "flex-1" : "max-h-[400px]"}`}
-      style={{ scrollbarWidth: "none" }}
-    >
-      {isLoading
-        ? <LoadingSkeleton count={large ? 5 : 3} large={large} />
-        : notifications.length === 0
-          ? <EmptyState large={large} />
-          : large
-            ? (
-              <AnimatePresence initial={false}>
-                {notifications.map(notif => (
-                  <NotifItem key={notif.$id} notif={notif} large={large}
-                    onRead={markRead} onDelete={remove} onNavigate={onNavigate} />
-                ))}
-              </AnimatePresence>
-            )
-            : notifications.map(notif => (
-              <NotifItem key={notif.$id} notif={notif}
-                onRead={markRead} onDelete={remove} onNavigate={onNavigate} />
-            ))
-      }
-    </div>
-
-    {notifications.length > 0 && (
-      <div className="border-t border-zinc-800 flex items-center justify-between px-4 py-2.5 shrink-0">
-        <p className="text-[10px] text-muted-foreground/35">
-          {notifications.length} notification{notifications.length !== 1 ? "s" : ""}
-        </p>
-        <button
-          onClick={() => { onClose(); window.location.href = "/dashboard/notifications"; }}
-          className="text-[11px] text-rose-500 hover:underline font-medium"
-        >
-          View all →
-        </button>
+      <div
+        className={`overflow-y-auto overscroll-contain divide-y divide-zinc-850/50
+                    ${large ? "flex-1" : "max-h-[400px]"}`}
+        style={{ scrollbarWidth: "none" }}
+      >
+        {isLoading
+          ? <LoadingSkeleton count={large ? MAX_PREVIEW : 3} large={large} />
+          : displayed.length === 0
+            ? <EmptyState large={large} />
+            : large
+              ? (
+                <AnimatePresence initial={false}>
+                  {displayed.map(notif => (
+                    <NotifItem key={notif.$id} notif={notif} large={large}
+                      onRead={markRead} onDelete={remove} onNavigate={onNavigate} />
+                  ))}
+                </AnimatePresence>
+              )
+              : displayed.map(notif => (
+                <NotifItem key={notif.$id} notif={notif}
+                  onRead={markRead} onDelete={remove} onNavigate={onNavigate} />
+              ))
+        }
       </div>
-    )}
-  </>
-);
+
+      {/* Footer: always shown when there are any notifications */}
+      {(displayed.length > 0 || hasMore) && (
+        <div className="border-t border-zinc-800 flex items-center justify-between px-4 py-2.5 shrink-0">
+          <p className="text-[10px] text-muted-foreground/35">
+            {hasMore
+              ? `Showing ${MAX_PREVIEW} of ${totalCount}`
+              : `${totalCount} notification${totalCount !== 1 ? "s" : ""}`
+            }
+          </p>
+          {hasMore && (
+            <button
+              onClick={() => { onClose(); window.location.href = "/dashboard/notifications"; }}
+              className="text-[11px] text-rose-500 hover:underline font-medium"
+            >
+              View all →
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+};
 
 // ── Bell Button ────────────────────────────────────────────────────────────────
 const BellButton = ({ bellRef, onClick, hasUnread, unreadCount }) => {
@@ -504,6 +518,7 @@ export default function NotificationBell() {
 
   const contentProps = {
     notifications,
+    totalCount: notifications.length,
     unreadCount,
     isLoading,
     markRead,

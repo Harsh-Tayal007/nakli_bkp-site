@@ -11,9 +11,10 @@ import {
 } from "@/services/notification/notificationService";
 import { usePush } from "@/context/PushNotificationContext";
 import { drainNotificationQueue } from "@/utils/notificationQueue";
+import { isChatroomActive } from "@/utils/chatroomPresence";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
-const NOTIF_COL   = import.meta.env.VITE_APPWRITE_COLLECTION_NOTIFICATIONS || "notifications";
+const NOTIF_COL = import.meta.env.VITE_APPWRITE_COLLECTION_NOTIFICATIONS || "notifications";
 
 const TYPE_VERB = {
   reply: "replied to your post",
@@ -34,7 +35,13 @@ export default function useNotifications() {
 
   const userId = user?.$id;
   const registrationDate = user?.registration || profile?.join_date || profile?.$createdAt;
-  const realtimeUnsubRef = useRef(null);
+
+  // Keep sendLocal stable so it never forces the subscription to re-run
+  const sendLocalRef = useRef(sendLocal);
+  useEffect(() => { sendLocalRef.current = sendLocal; }, [sendLocal]);
+
+  // Deduplicate realtime events — guards against duplicate subscriptions
+  const processedIdsRef = useRef(new Set());
 
   // ── Fetch notifications & unread count ───────────────────────────────────
   const fetchAll = useCallback(async (showSpinner = false) => {
@@ -48,7 +55,7 @@ export default function useNotifications() {
       // Trigger background delivery telemetry for undelivered notifications
       const undeliveredIds = docs.filter(d => !d.delivered).map(d => d.$id);
       if (undeliveredIds.length > 0) {
-        markAsDelivered(undeliveredIds).catch(() => {});
+        markAsDelivered(undeliveredIds).catch(() => { });
       }
 
       // 2. Drain IndexedDB offline queue
@@ -104,7 +111,7 @@ export default function useNotifications() {
 
     const channel = `databases.${DATABASE_ID}.collections.${NOTIF_COL}.documents`;
 
-    realtimeUnsubRef.current = client.subscribe(channel, async (response) => {
+    const unsub = client.subscribe(channel, async (response) => {
       const { events, payload } = response;
       if (payload?.recipientId !== userId && payload?.recipientId !== "broadcast") return;
 
@@ -113,19 +120,50 @@ export default function useNotifications() {
       const isDelete = events.some((e) => e.includes(".delete"));
 
       if (isCreate) {
-        // Apply read broadcasts mapping if broadcast notif
+        // Deduplicate — multiple active subscriptions can fire for the same event
+        if (processedIdsRef.current.has(payload.$id)) return;
+        processedIdsRef.current.add(payload.$id);
+        // Prevent unbounded memory growth (keep last 50 IDs)
+        if (processedIdsRef.current.size > 50) {
+          const first = processedIdsRef.current.values().next().value;
+          processedIdsRef.current.delete(first);
+        }
+
+        console.log("[Notif] isCreate", JSON.stringify({
+          isChatroomActive: isChatroomActive(),
+          windowFlag: window.__chatroomActive,
+          threadId: payload.threadId,
+          actionUrl: payload.actionUrl,
+        }));
+
+        const isChatNotif =
+          payload.threadId === "chat" ||
+          payload.actionUrl?.replace(/\/$/, "") === "/chat" ||
+          payload.url?.replace(/\/$/, "") === "/chat";
+
+        // ── GATE 2: Recipient is actively watching /chat ──
+        if (isChatNotif && isChatroomActive()) {
+          // Auto-mark read silently — no unread bump, no local alert
+          markAsRead(payload.$id, userId).catch(() => {});
+          setNotifications((prev) => {
+            if (prev.some(d => d.$id === payload.$id)) return prev;
+            return [{ ...payload, read: true }, ...prev].sort(
+              (a, b) => new Date(b.$createdAt) - new Date(a.$createdAt)
+            );
+          });
+          return; // ← exits before setUnreadCount and sendLocal
+        }
+
         const key = `hb_read_broadcasts_${userId}`;
         const readBroadcasts = JSON.parse(localStorage.getItem(key) || "[]");
-        const payloadRead = payload.recipientId === "broadcast"
+        let payloadRead = payload.recipientId === "broadcast"
           ? readBroadcasts.includes(payload.$id)
           : payload.read;
 
-        const updatedPayload = { ...payload, read: payloadRead };
-
-        // Debounce update to state
+        // Normal path — user is NOT in active chatroom view
         setNotifications((prev) => {
           if (prev.some(d => d.$id === payload.$id)) return prev;
-          return [updatedPayload, ...prev].sort(
+          return [{ ...payload, read: payloadRead }, ...prev].sort(
             (a, b) => new Date(b.$createdAt).getTime() - new Date(a.$createdAt).getTime()
           );
         });
@@ -133,7 +171,6 @@ export default function useNotifications() {
         if (!payloadRead) {
           setUnreadCount((c) => c + 1);
 
-          // Dispatch push alert (via Worker or local API)
           let title = "";
           let body = "";
 
@@ -154,7 +191,8 @@ export default function useNotifications() {
           const url = payload.actionUrl || "/dashboard";
           const tag = `hb-notif-${payload.$id}`;
 
-          sendLocal({ title, body, url, tag });
+          // Use ref — always current, never causes subscription to re-run
+          sendLocalRef.current({ title, body, url, tag });
         }
       }
 
@@ -173,7 +211,6 @@ export default function useNotifications() {
             return n;
           })
         );
-        // Recalculate unread count
         const count = await getUnreadCount(userId);
         setUnreadCount(count);
       }
@@ -185,10 +222,9 @@ export default function useNotifications() {
       }
     });
 
-    return () => {
-      realtimeUnsubRef.current?.();
-    };
-  }, [userId, sendLocal]);
+    // Clean up subscription exactly once — no ref needed
+    return () => unsub();
+  }, [userId]); // ← only userId: subscription created once per user session
 
   // ── Operations ────────────────────────────────────────────────────────────
   const markRead = useCallback(async (notifId) => {

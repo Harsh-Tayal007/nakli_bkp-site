@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, memo, useMemo } from "react";
 import { flushSync, createPortal } from "react-dom";
 import { useNavigate, Link } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
 import { client, databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -13,6 +14,7 @@ import {
   Download, ZoomIn, ChevronLeft, Eye, Edit3, Smile, MoreHorizontal,
   ArrowDown
 } from "lucide-react";
+import { saveImageToDevice } from "@/lib/saveMedia";
 
 const DB = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const CHAT = "chatroom_messages";
@@ -21,6 +23,15 @@ const SEEN = "chatroom_seen";     // optional – gracefully skipped if missing
 const GIPHY_KEY = import.meta.env.VITE_GIPHY_API_KEY || "dc6zaTOxFJmzC";
 
 /* ─── helpers ─────────────────────────────────────────────────── */
+const sortMessages = (list) => {
+  return [...list].sort((a, b) => {
+    const timeA = new Date(a.created_at || a.$createdAt).getTime();
+    const timeB = new Date(b.created_at || b.$createdAt).getTime();
+    if (timeA !== timeB) return timeA - timeB;
+    return (a.$id || "").localeCompare(b.$id || "");
+  });
+};
+
 function stripHtml(html) {
   if (!html) return "";
   return html.replace(/<[^>]*>/g, "").trim();
@@ -195,17 +206,20 @@ function SeenAvatars({ seenBy, currentUserId }) {
 
 /* ─── Image lightbox ──────────────────────────────────────────── */
 function ImageLightbox({ src, onClose }) {
+  const { showSuccess, showError } = useToast();
+  const [saving, setSaving] = useState(false);
+
   const handleSave = useCallback(async () => {
+    if (saving) return;
+    setSaving(true);
     try {
-      const res = await fetch(src);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url; a.download = `chat-${Date.now()}.jpg`;
-      document.body.appendChild(a); a.click();
-      document.body.removeChild(a); URL.revokeObjectURL(url);
-    } catch { window.open(src, "_blank"); }
-  }, [src]);
+      const result = await saveImageToDevice(src, `chat-${Date.now()}.jpg`);
+      if (result.success) showSuccess(result.message || "Saved to gallery");
+      else showError(result.message || "Save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }, [src, saving, showSuccess, showError]);
 
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
@@ -227,8 +241,16 @@ function ImageLightbox({ src, onClose }) {
         <button onClick={onClose} className="flex items-center gap-1.5 text-white/70 hover:text-white text-xs font-medium transition-colors">
           <ChevronLeft className="h-4 w-4" /> Close
         </button>
-        <button onClick={handleSave} className="flex items-center gap-2 bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold px-3.5 py-2 rounded-full transition-all active:scale-95">
-          <Download className="h-3.5 w-3.5" /> Save to device
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className="flex items-center gap-2 bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold px-3.5 py-2 rounded-full transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          {saving ? (
+            <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving...</>
+          ) : (
+            <><Download className="h-3.5 w-3.5" /> Save to device</>
+          )}
         </button>
       </div>
       <motion.img
@@ -1122,6 +1144,8 @@ const compareMessageBubble = (prev, next) => {
   if (prev.msg.$id !== next.msg.$id) return false;
   if (prev.msg.$updatedAt !== next.msg.$updatedAt) return false;
   if (prev.msg.message !== next.msg.message) return false;
+  if (prev.msg.edited !== next.msg.edited) return false;
+  if (prev.msg.is_edited !== next.msg.is_edited) return false;
 
   // Key-based comparisons (avoid looping arrays on render)
   if (prev.reactionsKey !== next.reactionsKey) return false;
@@ -1262,6 +1286,30 @@ export function Chatroom() {
     }
   }, [messageText]);
 
+  const DRAFT_KEY = "nakli_bkp_chat_draft";
+
+  // Restore draft on mount (works on web + Android WebView via localStorage)
+  useEffect(() => {
+    try {
+      const savedDraft = localStorage.getItem(DRAFT_KEY);
+      if (savedDraft) setMessageText(savedDraft);
+    } catch { /* storage unavailable */ }
+  }, []);
+
+  // Persist draft on every keystroke (only when not in edit mode)
+  // Cleared explicitly on send — no appStateChange needed (avoids crash loop in Capacitor)
+  useEffect(() => {
+    if (!editingMessage) {
+      try {
+        if (messageText) {
+          localStorage.setItem(DRAFT_KEY, messageText);
+        } else {
+          localStorage.removeItem(DRAFT_KEY);
+        }
+      } catch { /* storage unavailable */ }
+    }
+  }, [messageText, editingMessage]);
+
   const isManualCloseRef = useRef(false);
   const showGiphyRef = useRef(showGiphy);
   const lightboxSrcRef = useRef(lightboxSrc);
@@ -1273,9 +1321,22 @@ export function Chatroom() {
     requestAnimationFrame(() => requestAnimationFrame(release));
   }, []);
 
-  // Cleanup timers & resources on unmount (B4)
+  // Track active page + broadcast to SW (Gate 4)
   useEffect(() => {
+    const notifySW = (active) => {
+      if (Capacitor.isNativePlatform()) return;
+      navigator.serviceWorker?.ready.then(reg => {
+        reg.active?.postMessage({ type: "CHATROOM_ACTIVE", active });
+      }).catch(() => {});
+    };
+    notifySW(true);
+
+    const handleVisibility = () => notifySW(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", handleVisibility);
+
     return () => {
+      notifySW(false);
+      document.removeEventListener("visibilitychange", handleVisibility);
       if (globalHoldTimerRef.current) clearTimeout(globalHoldTimerRef.current);
       clearTimeout(typingTimerRef.current);
       if (typingDocIdRef.current) {
@@ -1524,7 +1585,7 @@ export function Chatroom() {
         setMessages(prev => {
           const existingIds = new Set(prev.map(m => m.$id));
           const filteredOlder = olderMessages.filter(m => !existingIds.has(m.$id));
-          return [...filteredOlder, ...prev];
+          return sortMessages([...filteredOlder, ...prev]);
         });
       });
 
@@ -1647,7 +1708,7 @@ export function Chatroom() {
         const res = await databases.listDocuments(DB, CHAT, [
           Query.orderDesc("created_at"), Query.limit(limit),
         ]);
-        setMessages([...res.documents].reverse());
+        setMessages(sortMessages(res.documents));
         if (res.documents.length < limit) {
           setHasMore(false);
         }
@@ -1754,7 +1815,10 @@ export function Chatroom() {
       ({ events, payload }) => {
         if (!events?.length) return;
         if (events.some(e => e.endsWith(".create"))) {
-          setMessages(prev => prev.some(m => m.$id === payload.$id) ? prev : [...prev, payload]);
+          setMessages(prev => {
+            if (prev.some(m => m.$id === payload.$id)) return prev;
+            return sortMessages([...prev, payload]);
+          });
           setTimeout(() => {
             if (!scrollContainerRef.current) return;
             const el = scrollContainerRef.current;
@@ -2085,7 +2149,8 @@ export function Chatroom() {
             throw updateErr;
           }
         }
-        setMessageText("");
+        const draft = (() => { try { return localStorage.getItem(DRAFT_KEY) || ""; } catch { return ""; } })();
+        setMessageText(draft);
         setEditingMessage(null);
         setEditingImageSrc(null);
         showSuccess("Message updated.");
@@ -2197,6 +2262,7 @@ export function Chatroom() {
       setPendingImageFile(null);
       setPendingImageUrl("");
       pendingImageUrlRef.current = "";
+      try { localStorage.removeItem(DRAFT_KEY); } catch { }
       setMessageText(""); setReplyingTo(null);
     } catch (err) {
       showError("Could not send: " + err.message);
@@ -2322,7 +2388,7 @@ export function Chatroom() {
       const res = await databases.listDocuments(DB, CHAT, [
         Query.orderDesc("created_at"), Query.limit(limit),
       ]);
-      setMessages([...res.documents].reverse());
+      setMessages(sortMessages(res.documents));
       showError("Failed to delete: " + err.message);
     }
   }, [reactionsMap, seenMap]);
@@ -2861,7 +2927,12 @@ export function Chatroom() {
                 <span className="text-xs font-semibold text-zinc-300">Editing message</span>
                 <button
                   type="button"
-                  onClick={() => { setEditingMessage(null); setEditingImageSrc(null); setMessageText(""); }}
+                  onClick={() => {
+                    setEditingMessage(null);
+                    setEditingImageSrc(null);
+                    const draft = (() => { try { return localStorage.getItem(DRAFT_KEY) || ""; } catch { return ""; } })();
+                    setMessageText(draft);
+                  }}
                   className="text-zinc-500 hover:text-zinc-300 transition-colors shrink-0"
                 >
                   <X className="h-4 w-4" />

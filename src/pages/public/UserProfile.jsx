@@ -21,6 +21,7 @@ import { fetchFlairs } from "@/services/forum/flairService";
 import { getFollowers, getFollowing } from "@/services/user/followService";
 import { useBookmarks } from "@/hooks/forum/useBookmarks";
 import { useToast } from "@/context/ToastContext";
+import { saveImageToDevice } from "@/lib/saveMedia";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
@@ -173,22 +174,23 @@ function SocialButton({ href, icon: Icon, label, activeBg, activeColor, activeBo
 /* ProfileImageModal                                                */
 /* ─────────────────────────────────────────────────────────────── */
 function ProfileImageModal({ src, onClose, title = "Image Preview" }) {
+  const { showSuccess, showError } = useToast();
+  const [saving, setSaving] = useState(false);
+
   const handleSave = useCallback(async () => {
+    if (saving) return;
+    setSaving(true);
     try {
-      const res = await fetch(src);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${title.toLowerCase().replace(/\s+/g, "-")}-${Date.now()}.jpg`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch {
-      window.open(src, "_blank");
+      const result = await saveImageToDevice(
+        src,
+        `${title.toLowerCase().replace(/\s+/g, "-")}-${Date.now()}.jpg`
+      );
+      if (result.success) showSuccess(result.message || "Saved to gallery");
+      else showError(result.message || "Save failed.");
+    } finally {
+      setSaving(false);
     }
-  }, [src, title]);
+  }, [src, title, saving, showSuccess, showError]);
 
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
@@ -216,9 +218,14 @@ function ProfileImageModal({ src, onClose, title = "Image Preview" }) {
         <div className="flex items-center gap-3">
           <button
             onClick={handleSave}
-            className="flex items-center bg-[#D0021B] hover:bg-[#a80015] text-white text-xs font-semibold px-3 py-1.5 rounded-full transition-all active:scale-95 shadow-md shadow-[#D0021B]/20"
+            disabled={saving}
+            className="flex items-center gap-1.5 bg-[#D0021B] hover:bg-[#a80015] text-white text-xs font-semibold px-3 py-1.5 rounded-full transition-all active:scale-95 shadow-md shadow-[#D0021B]/20 disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            Save
+            {saving ? (
+              <><Loader2 size={12} className="animate-spin" /> Saving...</>
+            ) : (
+              "Save"
+            )}
           </button>
           <button
             onClick={onClose}

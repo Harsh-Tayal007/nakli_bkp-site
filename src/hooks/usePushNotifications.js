@@ -2,8 +2,11 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { databases } from "@/lib/appwrite";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Capacitor } from "@capacitor/core";
+import { App } from "@capacitor/app";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { fetchCloudflareWorker, isWorkerUnavailableError } from "@/services/shared/cloudflareWorkerClient";
+import { isChatroomActive } from "@/utils/chatroomPresence";
+import { LocalNotifications } from "@capacitor/local-notifications";
 
 const VAPID_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY || "BMeWkE0M5N4bwyfhIVYLuF5zJ8Es2ThMk0rQEy54MDHb-qCAyINKmrDBVY47N33SSadEnXfE4YM-x4SAb-1Avkk";
 const PUSH_WORKER_URL = (import.meta.env.VITE_PUSH_WORKER_URL || "https://unizuya-push.srking-9211.workers.dev").replace(/\/+$/, "");
@@ -90,7 +93,7 @@ export function usePushNotifications() {
     }
   }, [supported, isLocalhost]);
 
-  // ── Listen for Native Push Actions deep linking ───────────────────────────
+  // ── Listen for Native Push Actions & Foreground Suppression ───────────────
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
 
@@ -98,14 +101,69 @@ export function usePushNotifications() {
       "pushNotificationActionPerformed",
       (action) => {
         const data = action.notification.data;
-        const path = data?.url ?? "/dashboard";
-        // Deep link redirection inside webview
-        window.location.href = path.startsWith("http") ? path : window.location.origin + path;
+        const rawPath = data?.url ?? "/dashboard";
+        // Extract just the pathname in case a full URL was passed
+        const target = rawPath.startsWith("http")
+          ? new URL(rawPath).pathname
+          : rawPath;
+
+        // Store as pending so the router can pick it up even if React hasn't
+        // mounted yet (app started fresh from a killed state).
+        window.__pendingPushPath = target;
+
+        // Also fire a custom event for when the app is already running —
+        // PushNavigationHandler (inside BrowserRouter) will call navigate().
+        // Do NOT use history.pushState or window.location.href here:
+        // both cause a full reload inside Capacitor's WebView → crash.
+        window.dispatchEvent(
+          new CustomEvent("capacitor-push-navigate", { detail: { path: target } })
+        );
+      }
+    );
+
+    const receiveListener = PushNotifications.addListener(
+      "pushNotificationReceived",
+      (notification) => {
+        try {
+          const data = notification.data;
+
+          // With data-only FCM, title and body come through in data{}
+          const title = data?.title || notification.title || "HailBantai";
+          const body = data?.body || notification.body || "";
+
+          const isChat =
+            data?.url?.replace(/\/$/, "") === "/chat" ||
+            data?.type === "reply" ||
+            data?.type === "mention";
+
+          // Suppress if user is actively in chatroom
+          if (isChat && isChatroomActive()) {
+            console.log("[Push] Suppressed chatroom notification — user is active.");
+            return;
+          }
+
+          // App is foregrounded but user is NOT in /chat — show it manually
+          // because data-only messages don't auto-display on Android
+          LocalNotifications.schedule({
+            notifications: [{
+              id: Math.abs(Math.floor(Math.random() * 2147483647)),
+              title,
+              body,
+              extra: { url: data?.url || "/dashboard" },
+              smallIcon: "ic_stat_icon_config_sample",
+              iconColor: "#E11D48",
+            }]
+          }).catch(e => console.warn("[Push] LocalNotification failed:", e));
+
+        } catch (e) {
+          console.warn("[Push] pushNotificationReceived handler error:", e);
+        }
       }
     );
 
     return () => {
       actionListener.then(l => l.remove());
+      receiveListener.then(l => l.remove());
     };
   }, []);
 
@@ -140,11 +198,10 @@ export function usePushNotifications() {
         return { ok: false, reason: "denied" };
       }
 
-      await PushNotifications.register();
-
       return new Promise((resolve) => {
         const regListener = PushNotifications.addListener("registration", async (token) => {
           regListener.remove();
+          errListener.remove();
           const subJson = { type: "fcm", token: token.value };
 
           if (user?.$id) {
@@ -166,9 +223,17 @@ export function usePushNotifications() {
         });
 
         const errListener = PushNotifications.addListener("registrationError", (err) => {
+          regListener.remove();
           errListener.remove();
           setLoading(false);
           resolve({ ok: false, reason: err.error });
+        });
+
+        PushNotifications.register().catch((err) => {
+          regListener.remove();
+          errListener.remove();
+          setLoading(false);
+          resolve({ ok: false, reason: err.message });
         });
       });
     } catch (err) {
@@ -178,16 +243,51 @@ export function usePushNotifications() {
     }
   }, [user]);
 
-  // ── Auto-register on native startup ────────────────────────────────────────
+  // ── Auto-register on native startup & resume ──────────────────────────────
   useEffect(() => {
     if (!Capacitor.isNativePlatform() || !user) return;
-    const optedIn = localStorage.getItem(LS_OPTED_IN_KEY);
-    const denied = localStorage.getItem("hb_push_denied");
-    // Already opted in → just re-register to refresh token
-    // Never shown prompt (optedIn is null and not denied) → auto-request on first launch
-    if (optedIn === "1" || (!optedIn && !denied)) {
-      registerNative();
-    }
+
+    const checkAndRegister = async () => {
+      try {
+        const permStatus = await PushNotifications.checkPermissions();
+        const optedIn = localStorage.getItem(LS_OPTED_IN_KEY);
+        const denied = localStorage.getItem("hb_push_denied");
+
+        if (permStatus.receive === "granted") {
+          // If permission is already granted, ensure we are registered and opted-in
+          if (optedIn !== "1") {
+            registerNative();
+          }
+        } else {
+          // If not granted, only auto-prompt if not opted in and not explicitly denied before
+          if (!optedIn && !denied) {
+            registerNative();
+          }
+        }
+      } catch (err) {
+        console.warn("[Push] Error checking permissions on app state change:", err);
+      }
+    };
+
+    // Run on startup
+    App.getState().then(state => {
+      if (state.isActive) {
+        checkAndRegister();
+      }
+    }).catch(() => {
+      checkAndRegister();
+    });
+
+    // Run on app resume (when user might have changed permission in settings)
+    const handleAppStateChange = App.addListener("appStateChange", (state) => {
+      if (state.isActive) {
+        checkAndRegister();
+      }
+    });
+
+    return () => {
+      handleAppStateChange.then(l => l.remove());
+    };
   }, [user, registerNative]);
 
   // ── Web VAPID Registration ────────────────────────────────────────────────
@@ -285,6 +385,17 @@ export function usePushNotifications() {
   // ── Send via Worker fanning ───────────────────────────────────────────────
   const sendViaWorker = useCallback(async ({ title, body, url, tag, type, subscription }) => {
     if (!PUSH_WORKER_URL) return false;
+
+    const isChatPush = url?.replace(/\/$/, "") === "/chat" ||
+      type === "reply" || type === "mention";
+
+    console.log("[Push] sendViaWorker called", { isChatPush, isChatroomActive: isChatroomActive(), url, type });
+
+    if (isChatPush && isChatroomActive()) {
+      console.log("[Push] sendViaWorker BLOCKED — chatroom active");
+      return false;
+    }
+
     try {
       const sub = subscription ?? JSON.parse(localStorage.getItem(LS_SUB_KEY) ?? "null");
       if (!sub) return false;

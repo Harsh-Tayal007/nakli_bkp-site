@@ -85,7 +85,12 @@ async function createCollection(collectionId, name, permissions = []) {
     console.log(`✅ Collection '${collectionId}' created.`);
   } catch (error) {
     if (error.message.includes("already exists")) {
-      console.log(`   └─ Collection '${collectionId}' already exists. Continuing...`);
+      console.log(`   └─ Collection '${collectionId}' already exists. Updating permissions...`);
+      await api(`/databases/${DATABASE_ID}/collections/${collectionId}`, "PUT", {
+        name,
+        permissions,
+      });
+      console.log(`   └─ Permissions updated successfully.`);
     } else {
       throw error;
     }
@@ -141,12 +146,12 @@ async function run() {
   try {
     console.log("🚀 Starting Chatroom Database Bootstrap...");
 
-    // Permissions structure: allowing "any" user to do Create, Read, Update, Delete for all collections.
+    // Permissions structure: allowing "users" (authenticated) to Create, Update, and Delete, and "any" (everyone) to Read.
     const permissions = [
-      "create(\"any\")",
+      "create(\"users\")",
       "read(\"any\")",
-      "update(\"any\")",
-      "delete(\"any\")"
+      "update(\"users\")",
+      "delete(\"users\")"
     ];
 
     // 1. Create chatroom_messages Collection
@@ -159,6 +164,7 @@ async function run() {
     await createStringAttribute("chatroom_messages", "reply_to_id", 36, false);
     await createStringAttribute("chatroom_messages", "reply_to_user", 50, false);
     await createStringAttribute("chatroom_messages", "reply_to_msg", 1000, false);
+    await createBooleanAttribute("chatroom_messages", "edited", false, false);
 
     // 2. Create chatroom_typing Collection
     await createCollection("chatroom_typing", "Chatroom Typing", permissions);
