@@ -113,7 +113,7 @@ export function ArtistHub() {
   const [shareToast, setShareToast] = useState(""); // "" | "copied" | "shared"
 
   const handleShare = async (artistName) => {
-    const url = window.location.href;
+    const url = "https://hailbantai.vercel.app/hub";
     const shareData = {
       title: artistName,
       text: `Check out ${artistName} on BantaiKiPublic!`,

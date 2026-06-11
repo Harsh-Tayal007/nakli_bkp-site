@@ -273,8 +273,8 @@ export function DashboardSidebar({ onSearchOpen, onAuthRequired }) {
             className="flex flex-col overflow-hidden"
           >
             <span className="font-heading font-black text-base tracking-tight leading-none whitespace-nowrap select-none">
-              <span className="text-primary">HAIL</span>
-              <span className="text-foreground">Bantai</span>
+              <span className="text-primary font-black">HAIL</span>
+              <span className="text-foreground font-black">BANTAI</span>
             </span>
             <span className="text-[9px] font-bold text-muted-foreground uppercase tracking-[0.15em] mt-0.5 whitespace-nowrap">
               My Dashboard

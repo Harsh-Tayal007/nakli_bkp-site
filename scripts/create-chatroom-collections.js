@@ -164,6 +164,7 @@ async function run() {
     await createStringAttribute("chatroom_messages", "reply_to_id", 36, false);
     await createStringAttribute("chatroom_messages", "reply_to_user", 50, false);
     await createStringAttribute("chatroom_messages", "reply_to_msg", 1000, false);
+    await createStringAttribute("chatroom_messages", "reply_to_img", 1000, false);
     await createBooleanAttribute("chatroom_messages", "edited", false, false);
 
     // 2. Create chatroom_typing Collection

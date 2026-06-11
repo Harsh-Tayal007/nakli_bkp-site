@@ -539,12 +539,13 @@ export function GlobalNavbar({ hideLogo = false }) {
                             textDecoration: "none",
                             fontSize: "20px",
                             fontWeight: 900,
+                            fontFamily: '"Space Grotesk", sans-serif',
                             letterSpacing: "-0.5px",
                             lineHeight: 1,
                         }}
                     >
-                        <span style={{ color: "#E11D48" }}>HAIL</span>
-                        <span style={{ color: "#ffffff" }}>Bantai</span>
+                        <span style={{ color: "#E11D48", fontWeight: 900 }}>HAIL</span>
+                        <span style={{ color: "#ffffff", fontWeight: 900 }}>BANTAI</span>
                     </Link>
                 </div>
             </div>

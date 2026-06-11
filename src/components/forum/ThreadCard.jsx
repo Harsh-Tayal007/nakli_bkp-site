@@ -1,8 +1,8 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useThreadVotes } from "@/hooks/forum/useThreadVotes";
 import {
-  ArrowUp, ArrowDown, MessageSquare, Eye, Pin, Lock, User, Calendar, Tag, Bookmark, MoreHorizontal
+  ArrowUp, ArrowDown, MessageSquare, Eye, Pin, Lock, User, Calendar, Tag, Bookmark, MoreHorizontal, Copy
 } from "lucide-react";
 import ConfirmModal from "./ConfirmModal";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -35,6 +35,7 @@ export function ThreadCard({
   onBookmarkToggle = null,
   isAdmin = false,
   onDelete = null,
+  onPinToggle = null,
   isProfileView = false,
   isProfilePinned = false,
   isOwnProfile = false,
@@ -109,7 +110,7 @@ export function ThreadCard({
     }
   };
 
-  const formattedDate = getRelativeTime(thread.$createdAt);
+  const formattedDate = useMemo(() => getRelativeTime(thread.$createdAt), [thread.$createdAt]);
 
   const username = authorProfile?.username || "unknown";
   const avatarUrl = authorProfile?.avatar_url || "";
@@ -125,8 +126,19 @@ export function ThreadCard({
     e.stopPropagation();
     if (!showMenu && buttonRef.current) {
       const rect = buttonRef.current.getBoundingClientRect();
-      const spaceBelow = window.innerHeight - rect.bottom;
-      // If less than 180px space below, open upward!
+      
+      let scrollContainer = null;
+      let cur = buttonRef.current.parentElement;
+      while (cur && cur !== document.documentElement) {
+        const { overflowY } = window.getComputedStyle(cur);
+        if (overflowY === "scroll" || overflowY === "auto") {
+          scrollContainer = cur;
+          break;
+        }
+        cur = cur.parentElement;
+      }
+      
+      const spaceBelow = (scrollContainer?.getBoundingClientRect().bottom ?? window.innerHeight) - rect.bottom;
       setOpenUpward(spaceBelow < 180);
     }
     setShowMenu(!showMenu);
@@ -140,25 +152,20 @@ export function ThreadCard({
     <>
       <div
         onClick={handleCardClick}
-        className={`relative rounded-2xl border transition-all duration-200 group/card bg-zinc-950/60 block overflow-visible cursor-pointer
+        className={`relative transition-all duration-200 group/card cursor-pointer block overflow-visible
+          px-4 py-3.5 border-b border-zinc-900/70 hover:bg-zinc-900/[0.08]
+          sm:rounded-2xl sm:border sm:border-zinc-800/80 sm:hover:border-rose-500/20
+          sm:bg-zinc-950/60 sm:hover:bg-zinc-950/80 sm:p-5 sm:mb-0 sm:border-b-transparent
           ${isProfilePinned
-            ? "border-emerald-500/35 bg-gradient-to-br from-zinc-950/80 to-emerald-500/5 shadow-[0_0_15px_rgba(16,185,129,0.06)]"
+            ? "sm:border-emerald-500/35 sm:shadow-[0_0_15px_rgba(16,185,129,0.06)] border-l-2 border-l-emerald-500/40"
             : isPinned
-              ? "border-amber-500/25 bg-gradient-to-br from-zinc-950/80 to-amber-500/5 shadow-[0_0_15px_rgba(232,184,75,0.06)]"
-              : "border-zinc-800/80 hover:border-rose-500/20 hover:bg-zinc-950/80"}`}
+              ? "sm:border-amber-500/25 border-l-2 border-l-amber-500/40"
+              : "border-zinc-800/80"}`}
       >
-        {/* Pinned badge overlapping border */}
-        {isPinned && (
-          <div className="absolute -top-2.5 left-4 bg-amber-500 text-black px-2.5 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-[0.12em] flex items-center gap-1 z-20 shadow-md">
-            <Pin size={10} className="fill-current rotate-45" />
-            Pinned
-          </div>
-        )}
+        {/* Glow: desktop only */}
+        <div className="hidden sm:block absolute inset-0 rounded-2xl bg-radial-gradient from-rose-500/3 via-transparent to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 pointer-events-none" />
 
-        {/* Background radial glow on card hover */}
-        <div className="absolute inset-0 rounded-2xl bg-radial-gradient from-rose-500/3 via-transparent to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 pointer-events-none" />
-
-        <div className="p-5 flex gap-4 relative">
+        <div className="flex gap-3 relative">
 
           {/* Top-Right Pin Indicator & Options Actions */}
           <div className="absolute right-4 top-4 flex items-center gap-2 z-20">
@@ -228,6 +235,39 @@ export function ThreadCard({
                     </button>
                   )}
 
+                  {/* Copy Link Option */}
+                  <button
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setShowMenu(false);
+                      const url = `${window.location.origin}/forum/${thread.$id}`;
+                      navigator.clipboard.writeText(url)
+                        .then(() => showSuccess("Link copied to clipboard!"))
+                        .catch(() => showError("Failed to copy link."));
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Copy size={12} />
+                    Copy Link
+                  </button>
+
+                  {/* Global Pin/Unpin option (Admin only) */}
+                  {isAdmin && onPinToggle && (
+                    <button
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setShowMenu(false);
+                        onPinToggle(thread.$id, !thread.isPinned);
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer font-semibold"
+                    >
+                      <Pin size={12} className={thread.isPinned ? "text-amber-500 fill-amber-500" : ""} />
+                      {thread.isPinned ? "Unpin Discussion" : "Pin Discussion"}
+                    </button>
+                  )}
+
                   {/* Delete option (Admin only) */}
                   {isAdmin && onDelete && (
                     <button
@@ -251,7 +291,7 @@ export function ThreadCard({
           <Link
             to={`/profile/${username}`}
             onClick={(e) => e.stopPropagation()}
-            className="shrink-0 w-9 h-9 rounded-full overflow-hidden border border-zinc-800 bg-zinc-900/80 flex items-center justify-center text-sm font-bold text-rose-500 select-none hover:opacity-85"
+            className="shrink-0 w-7 h-7 sm:w-9 sm:h-9 rounded-full overflow-hidden border border-zinc-800 bg-zinc-900/80 flex items-center justify-center text-sm font-bold text-rose-500 select-none hover:opacity-85"
           >
             {avatarUrl ? (
               <img src={avatarUrl} alt="" className="w-full h-full object-cover" />
@@ -263,7 +303,13 @@ export function ThreadCard({
           {/* Content Column */}
           <div className="flex-1 min-w-0 space-y-2">
             {/* Metadata Row */}
-            <div className="flex items-center gap-2 flex-wrap text-[10px] font-mono text-zinc-500 tracking-wider pr-16">
+            {isPinned && (
+              <div className="flex items-center gap-1 mb-1.5 text-[9px] font-bold uppercase tracking-[.12em] text-amber-500">
+                <Pin size={9} className="fill-current rotate-45" />
+                Pinned
+              </div>
+            )}
+            <div className="flex items-center gap-2 flex-wrap text-[10px] font-mono text-zinc-500 pr-16">
               <Link
                 to={`/profile/${username}`}
                 onClick={(e) => e.stopPropagation()}
@@ -271,6 +317,8 @@ export function ThreadCard({
               >
                 @{username}
               </Link>
+              <span>·</span>
+              <span>{formattedDate}</span>
               {isLocked && (
                 <>
                   <span>·</span>
@@ -294,7 +342,7 @@ export function ThreadCard({
             )}
 
             {/* Badges & Actions footer */}
-            <div className="flex items-center justify-between gap-4 pt-2 border-t border-zinc-900 flex-wrap">
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-zinc-900 flex-nowrap">
               {/* Left: Dynamic Flair Badge */}
               {flair ? (
                 <span
@@ -303,67 +351,58 @@ export function ThreadCard({
                     color: flairColor,
                     backgroundColor: `${flairColor}08`
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[9px] font-black uppercase tracking-widest"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[9px] font-black uppercase tracking-widest max-w-[100px] truncate"
                 >
-                  <Tag size={10} />
-                  {flair.name}
+                  <Tag size={10} className="shrink-0" />
+                  <span className="truncate">{flair.name}</span>
                 </span>
               ) : (
                 <div /> // Spacer
               )}
 
               {/* Right: Metrics Column */}
-              <div className="flex flex-col items-end gap-2 text-zinc-500 font-mono text-[11px] select-none">
-                {/* Row 1: Upvote/downvote bar, Comments icon, Views icon */}
-                <div className="flex items-center gap-3.5">
-                  {/* Upvote / Downvote system */}
-                  <div
-                    className="flex items-center gap-1 bg-zinc-900/60 border border-zinc-800/80 rounded-xl px-1.5 py-0.5"
-                    onClick={(e) => e.stopPropagation()}
+              <div className="flex items-center gap-2 ml-auto text-zinc-500 font-mono text-[11px] select-none shrink-0 flex-nowrap">
+                {/* Upvote / Downvote system */}
+                <div
+                  className="flex items-center gap-0.5 bg-zinc-900/60 border border-zinc-800/80 rounded-xl px-1 py-0.5 shrink-0"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleVote("up"); }}
+                    className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
+                      ${upvoted
+                        ? "text-rose-500 bg-rose-500/10"
+                        : "text-zinc-500 hover:text-rose-400 hover:bg-rose-500/5"}`}
+                    title="Upvote"
                   >
-                    <button
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleVote("up"); }}
-                      className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
-                        ${upvoted
-                          ? "text-rose-500 bg-rose-500/10"
-                          : "text-zinc-500 hover:text-rose-400 hover:bg-rose-500/5"}`}
-                      title="Upvote"
-                    >
-                      <ArrowUp size={13} className={upvoted ? "stroke-[3px]" : ""} />
-                    </button>
-                    <span className={`px-1 font-bold font-mono text-[10px] text-center min-w-[12px]
-                      ${upvoted ? "text-rose-500" : downvoted ? "text-blue-500" : "text-zinc-400"}`}>
-                      {score}
-                    </span>
-                    <button
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleVote("down"); }}
-                      className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
-                        ${downvoted
-                          ? "text-blue-500 bg-blue-500/10"
-                          : "text-zinc-500 hover:text-blue-400 hover:bg-blue-500/5"}`}
-                      title="Downvote"
-                    >
-                      <ArrowDown size={13} className={downvoted ? "stroke-[3px]" : ""} />
-                    </button>
-                  </div>
-
-                  {/* Replies count */}
-                  <div className="flex items-center gap-1 px-1.5 py-1">
-                    <MessageSquare size={13} />
-                    <span>{thread.repliesCount ?? 0}</span>
-                  </div>
-
-                  {/* Views count */}
-                  <div className="flex items-center gap-1 px-1.5 py-1">
-                    <Eye size={13} />
-                    <span>{thread.viewCount ?? 0}</span>
-                  </div>
+                    <ArrowUp size={11} className={upvoted ? "stroke-[3px]" : ""} />
+                  </button>
+                  <span className={`px-1 font-bold font-mono text-[10px] text-center min-w-[12px]
+                    ${upvoted ? "text-rose-500" : downvoted ? "text-blue-500" : "text-zinc-400"}`}>
+                    {score}
+                  </span>
+                  <button
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleVote("down"); }}
+                    className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
+                      ${downvoted
+                        ? "text-blue-500 bg-blue-500/10"
+                        : "text-zinc-500 hover:text-blue-400 hover:bg-blue-500/5"}`}
+                    title="Downvote"
+                  >
+                    <ArrowDown size={11} className={downvoted ? "stroke-[3px]" : ""} />
+                  </button>
                 </div>
 
-                {/* Row 2: Date */}
-                <div className="flex items-center gap-1.5 py-0.5 whitespace-nowrap shrink-0 text-[10px] text-zinc-500/70">
-                  <Calendar size={12} />
-                  <span>{formattedDate}</span>
+                {/* Replies count */}
+                <div className="flex items-center gap-1 px-1.5 py-1 shrink-0">
+                  <MessageSquare size={12} />
+                  <span>{thread.repliesCount ?? 0}</span>
+                </div>
+
+                {/* Views count - hidden on mobile */}
+                <div className="hidden sm:flex items-center gap-1 px-1.5 py-1 shrink-0">
+                  <Eye size={12} />
+                  <span>{thread.viewCount ?? 0}</span>
                 </div>
               </div>
             </div>

@@ -152,26 +152,24 @@ export function ReplyCard({ reply, authorProfile }) {
   return (
     <div 
       onClick={handleCardClick}
-      className="relative overflow-hidden bg-zinc-950/60 hover:bg-zinc-950/80 border border-zinc-800/80 hover:border-rose-500/20 rounded-2xl p-4 transition-all duration-200 group/card shadow-lg flex flex-col gap-2 w-full max-w-full cursor-pointer"
+      className={`
+        relative overflow-hidden transition-all duration-200 group/card cursor-pointer w-full
+        px-4 py-3 border-b border-zinc-900/70 hover:bg-zinc-900/[0.08]
+        sm:bg-zinc-950/60 sm:hover:bg-zinc-950/80 sm:border sm:border-zinc-800/80
+        sm:hover:border-rose-500/20 sm:rounded-2xl sm:p-4 sm:shadow-lg sm:border-b-transparent
+      `}
     >
       {/* Background radial glow on card hover */}
-      <div className="absolute inset-0 bg-radial-gradient from-rose-500/3 via-transparent to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 pointer-events-none" />
+      <div className="hidden sm:block absolute inset-0 bg-radial-gradient from-rose-500/3 via-transparent to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 pointer-events-none" />
 
       {/* Sleek Thread Header Row (Reddit Style, no community logos) */}
-      <div className="flex items-center gap-1.5 min-w-0 w-full select-none">
-        <MessageSquare size={13} className="text-[#D0021B] shrink-0" />
+      <div className="flex items-center gap-1.5 min-w-0 w-full select-none mb-1">
         {threadLoading ? (
           <span className="h-4 w-40 bg-zinc-900 animate-pulse rounded inline-block"></span>
         ) : (
-          <a
-            href={focusLink}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="font-bold text-zinc-200 hover:text-[#D0021B] transition-colors truncate uppercase tracking-wider text-xs flex-1 min-w-0 no-card-click"
-          >
+          <span className="font-sans font-bold text-[10px] uppercase tracking-[.06em] text-zinc-500 truncate flex-1 min-w-0">
             {thread?.title || "Discussion Thread"}
-          </a>
+          </span>
         )}
       </div>
 
@@ -207,9 +205,9 @@ export function ReplyCard({ reply, authorProfile }) {
         <div className="flex items-center justify-between gap-4 flex-wrap text-zinc-500 text-[11px] font-semibold">
           
           {/* Options: Votes, Reply, Share, More */}
-          <div className="flex flex-wrap items-center gap-3 sm:gap-4 w-full">
+          <div className="flex items-center gap-2 flex-nowrap w-full">
             {/* Interactive Votes */}
-            <div className="flex items-center bg-zinc-900/60 border border-zinc-800 rounded-xl px-1">
+            <div className="flex items-center bg-zinc-900/60 border border-zinc-800 rounded-xl px-1 shrink-0">
               <button
                 onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleVote("up"); }}
                 className={`p-1 rounded-lg transition-all active:scale-75 cursor-pointer
@@ -218,7 +216,7 @@ export function ReplyCard({ reply, authorProfile }) {
                     : "text-zinc-500 hover:text-rose-400 hover:bg-rose-500/5"}`}
                 title="Upvote"
               >
-                <ArrowUp size={13} className={upvoted ? "stroke-[3px]" : ""} />
+                <ArrowUp size={11} className={upvoted ? "stroke-[3px]" : ""} />
               </button>
               <span className={`px-1 font-bold font-mono text-[10px] text-center min-w-[12px]
                 ${upvoted ? "text-[#D0021B]" : downvoted ? "text-blue-500" : "text-zinc-400"}`}>
@@ -232,7 +230,7 @@ export function ReplyCard({ reply, authorProfile }) {
                     : "text-zinc-500 hover:text-blue-400 hover:bg-blue-500/5"}`}
                 title="Downvote"
               >
-                <ArrowDown size={13} className={downvoted ? "stroke-[3px]" : ""} />
+                <ArrowDown size={11} className={downvoted ? "stroke-[3px]" : ""} />
               </button>
             </div>
 
@@ -242,23 +240,23 @@ export function ReplyCard({ reply, authorProfile }) {
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="flex items-center gap-1.5 hover:text-rose-500 transition-colors py-1 cursor-pointer font-bold uppercase tracking-wider text-[10px] no-card-click"
+              className="flex items-center gap-1.5 hover:text-rose-500 transition-colors py-1 cursor-pointer font-bold uppercase tracking-wider text-[10px] no-card-click shrink-0"
             >
-              <MessageSquare size={12} className="text-zinc-500" />
-              <span>Reply</span>
+              <MessageSquare size={11} className="text-zinc-500" />
+              <span className="hidden sm:inline">Reply</span>
             </a>
 
             {/* Share Button */}
             <button
               onClick={handleShareComment}
-              className="flex items-center gap-1.5 hover:text-rose-500 transition-colors py-1 cursor-pointer font-bold uppercase tracking-wider text-[10px] bg-transparent border-none"
+              className="flex items-center gap-1.5 hover:text-rose-500 transition-colors py-1 cursor-pointer font-bold uppercase tracking-wider text-[10px] bg-transparent border-none shrink-0"
             >
-              <Share2 size={12} className="text-zinc-500" />
-              <span>Share</span>
+              <Share2 size={11} className="text-zinc-500" />
+              <span className="hidden sm:inline">Share</span>
             </button>
 
-            {/* Options visual menu */}
-            <button className="p-1 rounded-lg hover:text-zinc-200 transition-colors cursor-pointer bg-transparent border-none">
+            {/* Options visual menu - desktop only */}
+            <button className="hidden sm:flex p-1 rounded-lg hover:text-zinc-200 transition-colors cursor-pointer bg-transparent border-none shrink-0 ml-auto">
               <MoreHorizontal size={13} />
             </button>
           </div>

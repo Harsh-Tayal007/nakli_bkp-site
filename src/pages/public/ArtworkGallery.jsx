@@ -358,7 +358,7 @@ function Lightbox({ items, openId, onClose, onEditClick, currentUserId, isAdmin,
       </button>
 
       {/* Counter */}
-      <div 
+      <div
         className="absolute left-1/2 -translate-x-1/2 z-10 font-display font-700 text-[11px] tracking-widest text-white/40 uppercase"
         style={{ top: "calc(16px + env(safe-area-inset-top, 0px))" }}
       >
@@ -752,7 +752,7 @@ function EditModal({ art, onClose, onSuccess }) {
           <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/6 border border-amber-500/20">
             <AlertCircle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
             <p className="font-body text-[11px] text-zinc-500 font-light leading-relaxed">
-               Saving will set this back to <strong className="text-amber-400 font-500">Pending Review</strong> and hide it from the gallery until approved again.
+              Saving will set this back to <strong className="text-amber-400 font-500">Pending Review</strong> and hide it from the gallery until approved again.
             </p>
           </div>
 
@@ -924,13 +924,13 @@ export function ArtworkGallery() {
         Query.limit(200),
       ]);
       setLikedIds(new Set(res.documents.map(d => d.artwork_id)));
-      
+
       const docMap = {};
       res.documents.forEach(d => {
         docMap[d.artwork_id] = d.$id;
       });
       setLikesDocMap(docMap);
-      
+
       return res.documents;
     },
     { ttl: 5 * 60 * 1000, enabled: !!user }
@@ -1025,7 +1025,7 @@ export function ArtworkGallery() {
           }
         }
         await databases.updateDocument(DB, ART, art.$id, { like_count: newCount });
-        
+
         setLikesDocMap(prev => {
           const next = { ...prev };
           delete next[art.$id];
@@ -1037,7 +1037,7 @@ export function ArtworkGallery() {
           Query.equal("artwork_id", art.$id),
           Query.equal("user_id", user.$id),
         ]);
-        
+
         let newDocId;
         if (existing.documents.length > 0) {
           // If a document somehow already exists, just use it and don't create a new one
@@ -1055,7 +1055,7 @@ export function ArtworkGallery() {
         }
 
         await databases.updateDocument(DB, ART, art.$id, { like_count: newCount });
-        
+
         setLikesDocMap(prev => ({
           ...prev,
           [art.$id]: newDocId
@@ -1108,7 +1108,7 @@ export function ArtworkGallery() {
               Artwork <span className="text-rose-500">Gallery</span>
             </h1>
             <p className="font-body text-sm text-zinc-500 font-light max-w-lg leading-relaxed">
-               Community-made art celebrating Emiway Bantai, featuring original designs with verified creator credits.
+              Community-made art celebrating Emiway Bantai, featuring original designs with verified creator credits.
             </p>
           </div>
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, Link } from "react-router-dom";
 import { databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
@@ -49,6 +49,26 @@ function findScrollContainer(el) {
   return null;
 }
 
+/* Calculate account age like Reddit (e.g., 0d, 2d, 1m, 2y) */
+function getAccountAge(dateStr) {
+  if (!dateStr) return "0d";
+  try {
+    const diffMs = Date.now() - new Date(dateStr).getTime();
+    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    if (diffDays < 30) {
+      return `${Math.max(0, diffDays)}d`;
+    }
+    const diffMonths = Math.floor(diffDays / 30.4375);
+    if (diffMonths < 12) {
+      return `${diffMonths}m`;
+    }
+    const diffYears = Math.floor(diffDays / 365.25);
+    return `${diffYears}y`;
+  } catch {
+    return "0d";
+  }
+}
+
 /* ─────────────────────────────────────────────────────────────── */
 /* SVG Icons                                                        */
 /* ─────────────────────────────────────────────────────────────── */
@@ -84,25 +104,31 @@ function useScrollStuck(headerRef) {
 /* ─────────────────────────────────────────────────────────────── */
 /* useInfiniteScroll — IntersectionObserver on sentinel div        */
 /* ─────────────────────────────────────────────────────────────── */
-function useInfiniteScroll(onIntersect, enabled) {
-  const ref = useRef(null);
+function useInfiniteScroll(onIntersect) {
   // Keep a stable ref to the callback so the observer never needs to re-attach
   const cbRef = useRef(onIntersect);
   useEffect(() => { cbRef.current = onIntersect; }, [onIntersect]);
 
-  useEffect(() => {
-    if (!enabled) return;
-    const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver(
-      ([entry]) => { if (entry.isIntersecting) cbRef.current(); },
-      { threshold: 0, rootMargin: "120px" } // start loading 120px before edge
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [enabled]);          // only re-attach when enabled flips
+  const observerRef = useRef(null);
 
-  return ref;
+  // Callback ref: React calls this whenever the sentinel el mounts or unmounts.
+  // This re-attaches the IO correctly even after AnimatePresence remounts the feed.
+  const callbackRef = useCallback((el) => {
+    if (observerRef.current) {
+      observerRef.current.disconnect();
+      observerRef.current = null;
+    }
+    if (el) {
+      const io = new IntersectionObserver(
+        ([entry]) => { if (entry.isIntersecting) cbRef.current(); },
+        { threshold: 0, rootMargin: "120px" } // start loading 120px before edge
+      );
+      io.observe(el);
+      observerRef.current = io;
+    }
+  }, []); // stable — never recreated
+
+  return callbackRef;
 }
 
 /* ─────────────────────────────────────────────────────────────── */
@@ -269,19 +295,35 @@ const STYLES = `
   .up-wrap * { box-sizing: border-box; }
   .up-no-select { user-select: none; }
 
+  .up-main-container { padding: 0 !important; }
+  @media(min-width:768px){
+    .up-main-container { padding: 14px 14px 0 !important; }
+  }
+
   /* Header card */
   .up-header-card {
-    background: #151515; border: 1px solid #272727;
-    border-radius: 20px; overflow: hidden;
-    box-shadow: 0 8px 28px rgba(0,0,0,.55);
+    background: #151515; border: none; border-bottom: 1px solid #1f1f1f;
+    border-radius: 0; overflow: hidden;
+    box-shadow: none;
   }
-  .up-cover { width:100%; height:100px; background:linear-gradient(135deg,#1c1c1c,#0c0c0c); overflow:hidden; cursor:pointer; }
+  @media(min-width:768px){
+    .up-header-card {
+      border: 1px solid #272727;
+      border-radius: 20px;
+      box-shadow: 0 8px 28px rgba(0,0,0,.55);
+      overflow: hidden;
+    }
+  }
+  .up-cover { width:100%; height:110px; background:linear-gradient(135deg,#1c1c1c,#0c0c0c); overflow:hidden; cursor:pointer; }
   @media(min-width:768px){ .up-cover { height:148px; } }
   .up-cover img { width:100%; height:100%; object-fit:cover; display:block; transition:opacity .2s; }
   .up-cover:hover img { opacity: 0.88; }
 
-  .up-avatar-wrap { margin-top:-38px; position:relative; z-index:10; cursor:pointer; }
-  @media(min-width:768px){ .up-avatar-wrap { margin-top:-46px; } }
+  .up-header-inner { padding: 0 0 14px 0; }
+  @media(min-width:768px){ .up-header-inner { padding: 0 16px 16px 16px; } }
+
+  .up-avatar-wrap { margin-top:-36px; margin-left:16px; display:inline-block; position:relative; z-index:10; cursor:pointer; }
+  @media(min-width:768px){ .up-avatar-wrap { margin-top:-46px; margin-left:0; } }
   .up-avatar-ring { border-radius:50%; padding:3px; display:inline-flex; background:#151515; border:3px solid #272727; box-shadow:0 4px 14px rgba(0,0,0,.55); transition:transform .2s, border-color .2s; }
   .up-avatar-wrap:hover .up-avatar-ring { transform:scale(1.04); border-color: rgba(208,2,27,.35); }
   .up-avatar-img  { width:68px; height:68px; border-radius:50%; object-fit:cover; display:block; }
@@ -295,30 +337,31 @@ const STYLES = `
 
   /*
    * TAB BAR — position:sticky, top injected as inline style by JS.
-   * The JS measures whether scroll is window-based or div-based
-   * and sets the correct pixel value directly on the element.
-   * This is more reliable than CSS custom properties which can
-   * be blocked by specificity or inheritance.
    */
   .up-tabs-bar {
     position: sticky;
-    /* top is set via inline style in JSX — see tabsBarStyle below */
     z-index: 30;
     background: #0c0c0c;
-    padding: 8px 0;
-    border-bottom: 1px solid transparent;
-    transition: border-color .2s, box-shadow .2s;
+    padding: 0;
+    transition: box-shadow .2s;
   }
   .up-tabs-bar.stuck {
-    border-bottom-color: #272727;
     box-shadow: 0 6px 24px rgba(0,0,0,.55);
   }
 
-  .up-tabs-pill { display:inline-flex; background:#0f0f0f; border:1px solid #1f1f1f; padding:4px; border-radius:12px; gap:3px; box-shadow:0 2px 10px rgba(0,0,0,.35); overflow-x:auto; scrollbar-width:none; }
+  .up-tabs-pill { display:inline-flex; background:transparent; border:none; padding:0; border-radius:0; gap:16px; box-shadow:none; overflow-x:auto; scrollbar-width:none; }
   .up-tabs-pill::-webkit-scrollbar { display:none; }
-  .up-tab-btn { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:#888; padding:7px 16px; border:none; background:transparent; cursor:pointer; border-radius:9px; transition:all .18s; white-space:nowrap; }
-  .up-tab-btn:hover { color:#f0f0f0; background:rgba(255,255,255,.03); }
-  .up-tab-btn.active { color:#fff; background:#D0021B; box-shadow:0 3px 10px rgba(208,2,27,.3); }
+  .up-tab-btn { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:#888; padding:8px 4px; border:none; background:transparent; cursor:pointer; border-radius:0; border-bottom:2px solid transparent; transition:all .15s; white-space:nowrap; margin-bottom:-1px; }
+  .up-tab-btn:hover { color:#f0f0f0; }
+  .up-tab-btn.active { color:#fff; background:transparent; border-bottom-color:transparent !important; box-shadow:none; }
+
+  /* Stat Strip for Mobile */
+  .up-stat-strip { display:flex; border-top:1px solid #1f1f1f; border-bottom:1px solid #1f1f1f; }
+  @media(min-width:992px){ .up-stat-strip { display:none; } }
+  .up-stat-cell { display:flex; flex-direction:column; align-items:center; gap:3px; flex:1; padding:10px 0; text-align:center; }
+  .up-stat-cell:not(:last-child){ border-right:1px solid #1f1f1f; }
+  .up-stat-num { font-family:'Barlow Condensed',sans-serif; font-weight:800; font-size:15px; display:flex; align-items:center; gap:3px; color:#f0f0f0; }
+  .up-stat-lbl { font-size:9px; font-weight:600; color:#888; text-transform:uppercase; letter-spacing:.06em; }
 
   /* SIDEBAR — position:sticky, top injected as inline style by JS */
   .up-sidebar-col { display:none; }
@@ -328,7 +371,6 @@ const STYLES = `
     display:flex; flex-direction:column; gap:16px;
     box-shadow:0 6px 22px rgba(0,0,0,.42);
     position:sticky;
-    /* top is set via inline style in JSX */
     overflow-y:auto; scrollbar-width:thin; scrollbar-color:#2a2a2a transparent;
   }
   .up-sidebar-card::-webkit-scrollbar { width:3px; }
@@ -337,7 +379,6 @@ const STYLES = `
   /* Sidebar internals */
   .up-stat-row { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,.03); padding-bottom:9px; }
   .up-stat-row:last-child { border-bottom:none; padding-bottom:0; }
-  .up-stat-lbl { font-size:10px; font-weight:600; color:#888; text-transform:uppercase; letter-spacing:.06em; }
   .up-stat-val { font-family:'Barlow Condensed',sans-serif; font-weight:900; font-size:18px; color:#f0f0f0; display:flex; align-items:center; gap:4px; }
   .up-sec-head { font-family:'Barlow Condensed',sans-serif; font-weight:800; font-size:10px; color:#555; text-transform:uppercase; letter-spacing:.12em; text-align:center; margin-bottom:9px; }
 
@@ -373,15 +414,15 @@ const STYLES = `
   .up-sort-item.active { color:#e11d48; font-weight:700; background:rgba(208,2,27,.05); }
 
   /* Feed */
-  .up-feed { display:flex; flex-direction:column; gap:10px; padding-bottom:80px; }
+  .up-feed { display:flex; flex-direction:column; gap:0; padding-bottom:80px; }
+  @media(min-width:768px){ .up-feed { gap:10px; } }
   .up-empty { padding:44px 20px; text-align:center; border:1px solid #272727; background:#151515; border-radius:14px; }
   .up-sentinel { height:1px; width:100%; }
   .up-loader { display:flex; justify-content:center; padding:16px 0; }
   .up-all-done { text-align:center; font-size:11px; color:#777; padding:4px 0 8px; }
 
   /* Mobile about */
-  .up-mobile-about { display:block; }
-  @media(min-width:992px){ .up-mobile-about { display:none; } }
+  .up-mobile-about { display:none !important; }
 
   /* Error */
   .up-err-icon { width:52px; height:52px; border-radius:12px; background:rgba(208,2,27,.08); border:1px solid rgba(208,2,27,.2); display:flex; align-items:center; justify-content:center; }
@@ -389,26 +430,69 @@ const STYLES = `
   @keyframes up-spin { to { transform:rotate(360deg); } }
   .up-spin { animation:up-spin .85s linear infinite; }
 
+  @media(min-width:768px){
+    .up-tab-about { display: none !important; }
+  }
+
   @media(max-width:480px){
-    .up-tabs-pill { padding: 3px; gap: 2px; }
-    .up-tab-btn { padding: 6px 10px; font-size: 11px; }
+    .up-tabs-pill { gap: 12px; }
+    .up-tab-btn { padding: 8px 2px; font-size: 12px; }
     .up-sort-btn { padding: 6px 8px; font-size: 10px; gap: 3.5px; }
     .up-sort-label { display: none; }
     .up-sort-value { text-transform: capitalize; font-weight: 800; }
     .up-sort-menu { width: 110px; }
     .up-sort-item { padding: 6px 10px; font-size: 11px; }
   }
+
+  /* Swipe container — allow native vertical scroll, capture horizontal gestures */
+  .up-swipe-container {
+    position: relative;
+    overflow: hidden;
+    touch-action: pan-y;
+  }
+
+  /* Feed motion wrapper — use GPU layer for smooth transforms */
+  .up-feed-motion {
+    will-change: transform;
+  }
+
 `;
 
 let stylesInjected = false;
 function injectStyles() {
-  if (stylesInjected || document.getElementById("up-profile-styles")) { stylesInjected = true; return; }
+  if (stylesInjected || document.getElementById("up-profile-styles-v4")) { stylesInjected = true; return; }
+  document.getElementById("up-profile-styles")?.remove();
+  document.getElementById("up-profile-styles-v2")?.remove();
+  document.getElementById("up-profile-styles-v3")?.remove();
   const el = document.createElement("style");
-  el.id = "up-profile-styles";
+  el.id = "up-profile-styles-v4";
   el.textContent = STYLES;
   document.head.appendChild(el);
   stylesInjected = true;
 }
+
+const slideVariants = {
+  enter: (dir) => ({
+    x: dir > 0 ? '55%' : '-55%',
+    opacity: 0,
+  }),
+  center: {
+    x: 0,
+    opacity: 1,
+    transition: {
+      x: { type: 'spring', stiffness: 380, damping: 36, mass: 0.7 },
+      opacity: { duration: 0.15, ease: 'easeOut' },
+    },
+  },
+  exit: (dir) => ({
+    x: dir > 0 ? '-30%' : '30%',  // shorter exit travel — user watches enter, not exit
+    opacity: 0,
+    transition: {
+      x: { duration: 0.16, ease: [0.4, 0, 1, 1] },  // accelerate out (ease-in)
+      opacity: { duration: 0.1 },
+    },
+  }),
+};
 
 /* ─────────────────────────────────────────────────────────────── */
 /* Main component                                                   */
@@ -416,6 +500,34 @@ function injectStyles() {
 export function UserProfile() {
   // Inject styles once on mount
   useEffect(() => { injectStyles(); }, []);
+
+  const touchStartX = useRef(0);
+  const touchStartY = useRef(0);
+  const touchStartTime = useRef(0);
+  const gestureLockedRef = useRef(null); // 'horizontal' | 'vertical' | null
+  const swipeContainerRef = useRef(null);
+
+  useEffect(() => {
+    const el = swipeContainerRef.current;
+    if (!el) return;
+    const onTouchMove = (e) => {
+      if (gestureLockedRef.current === 'vertical') return;
+      const dx = e.touches[0].clientX - touchStartX.current;
+      const dy = e.touches[0].clientY - touchStartY.current;
+      if (gestureLockedRef.current === null) {
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
+          gestureLockedRef.current = 'horizontal';
+          e.preventDefault();
+        } else if (Math.abs(dy) > 6) {
+          gestureLockedRef.current = 'vertical';
+        }
+      } else if (gestureLockedRef.current === 'horizontal') {
+        e.preventDefault(); // keep preventing scroll during horizontal drag
+      }
+    };
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => el.removeEventListener('touchmove', onTouchMove);
+  }, []);
 
   const { username } = useParams();
   const { user: currentUser } = useAuthStore();
@@ -425,6 +537,8 @@ export function UserProfile() {
   const [activeTab, setActiveTab] = useState("posts");
   const [isAboutExpanded, setIsAboutExpanded] = useState(false);
   const [lightboxImage, setLightboxImage] = useState(null);
+  const [slideDir, setSlideDir] = useState(0); // -1 = going left, +1 = going right
+  const [indicatorStyle, setIndicatorStyle] = useState({ left: 0, width: 0 });
 
   /* ── Sort filters ── */
   const [postsFilter, setPostsFilter] = useState("new");
@@ -456,6 +570,7 @@ export function UserProfile() {
   const headerCardRef = useRef(null);
   const tabsBarRef = useRef(null);
   const sidebarRef = useRef(null);
+  const tabButtonRefs = useRef([]);
 
   /* ── Sticky top values (set after mount by measuring the DOM) ── */
   const [tabsTop, setTabsTop] = useState(0);
@@ -543,9 +658,25 @@ export function UserProfile() {
   if (flairDocs) flairDocs.forEach(f => { flairsMap[f.$id] = f; });
 
   const isOwnProfile = currentUser?.$id === profile?.user_id;
-  const { bookmarks, loading: bookmarksLoading, toggle: handleBookmarkToggle, isBookmarked } = useBookmarks(
+  const { bookmarks = [], loading: bookmarksLoading, toggle: handleBookmarkToggle, isBookmarked } = useBookmarks(
     isOwnProfile ? currentUser?.$id : null
   );
+
+  const TAB_ORDER = useMemo(() => ["posts", "comments", ...(isOwnProfile ? ["saved"] : []), "about"], [isOwnProfile]);
+  const activeTabIndex = TAB_ORDER.indexOf(activeTab);
+
+  useEffect(() => {
+    const idx = TAB_ORDER.indexOf(activeTab);
+    const btn = tabButtonRefs.current[idx];
+    if (!btn) return;
+    setIndicatorStyle({ left: btn.offsetLeft, width: btn.offsetWidth });
+  }, [activeTab, TAB_ORDER]);
+
+  const switchTab = useCallback((newTab) => {
+    const newIdx = TAB_ORDER.indexOf(newTab);
+    setSlideDir(newIdx > activeTabIndex ? 1 : -1);
+    setActiveTab(newTab);
+  }, [TAB_ORDER, activeTabIndex]);
 
   const [bookmarkAuthorsMap, setBookmarkAuthorsMap] = useState({});
   useEffect(() => {
@@ -597,12 +728,16 @@ export function UserProfile() {
     setActiveTab("posts");
   }, [username, profile?.user_id]);
 
-  /* Scroll to top when switching tabs */
+  /* Revert 'about' tab to 'posts' if resized to desktop */
   useEffect(() => {
-    const header = headerCardRef.current;
-    if (!header) return;
-    const scrollContainer = findScrollContainer(header) || window;
-    scrollContainer.scrollTo({ top: 0, behavior: "smooth" });
+    function handleResize() {
+      if (window.innerWidth >= 768 && activeTab === "about") {
+        setSlideDir(-1); // about is last, going back = right-to-left
+        setActiveTab("posts");
+      }
+    }
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
   }, [activeTab]);
 
   /* Scroll to top of feed when sorting changes */
@@ -619,15 +754,6 @@ export function UserProfile() {
   }, [postsFilter, commentsFilter]);
 
   /* ─────────────────────────── Fetch fns ─────────────── */
-  /*
-   * DUPLICATE KEY FIX:
-   * The console showed duplicate keys because when `reset=false`
-   * we were appending but `threadsOff` was stale inside the
-   * callback closure. We fix this by using functional setState
-   * for offset tracking and passing offset explicitly.
-   *
-   * We also deduplicate by $id before setting state to be safe.
-   */
   const fetchThreads = useCallback(async (reset = false, currentOffset = 0) => {
     if (loadingTRef.current) return;
     if (!profile?.user_id) return;
@@ -706,11 +832,6 @@ export function UserProfile() {
   }, [activeTab, profile?.user_id]);
 
   /* ─── Infinite scroll sentinels ─── */
-  /*
-   * We pass threadsOff/commentsOff as captured values through
-   * a ref so the sentinel callback always has the latest offset
-   * without needing to re-create the IntersectionObserver.
-   */
   const threadsOffRef = useRef(0);
   const commentsOffRef = useRef(0);
   useEffect(() => { threadsOffRef.current = threadsOff; }, [threadsOff]);
@@ -719,8 +840,8 @@ export function UserProfile() {
   const onThreadsSentinel = useCallback(() => fetchThreads(false, threadsOffRef.current), [fetchThreads]);
   const onCommentsSentinel = useCallback(() => fetchComments(false, commentsOffRef.current), [fetchComments]);
 
-  const threadsSentinelRef = useInfiniteScroll(onThreadsSentinel, activeTab === "posts" && moreThreads && !loadingT);
-  const commentsSentinelRef = useInfiniteScroll(onCommentsSentinel, activeTab === "comments" && moreComments && !loadingC);
+  const threadsSentinelRef = useInfiniteScroll(onThreadsSentinel);
+  const commentsSentinelRef = useInfiniteScroll(onCommentsSentinel);
 
   /* ── Follow handlers ── */
   const handleOpenFollowers = async () => {
@@ -782,6 +903,10 @@ export function UserProfile() {
             </span>
           </div>
         )}
+        <div className="up-stat-row">
+          <span className="up-stat-lbl">Account Age</span>
+          <span className="up-stat-val" style={{ color: "#0ea5e9" }}><Clock size={13} style={{ color: "#0ea5e9" }} />{getAccountAge(profile.join_date || profile.$createdAt)}</span>
+        </div>
       </div>
 
       <div style={{ borderTop: "1px solid #1e1e1e", paddingTop: 14 }}>
@@ -813,14 +938,14 @@ export function UserProfile() {
 
   /* ── Render ── */
   return (
-    <div className="up-wrap" style={{ padding: "14px 14px 0" }}>
+    <div className="up-wrap up-main-container">
       {/* Ambient glow */}
       <div style={{ position: "fixed", top: 0, left: "50%", transform: "translateX(-50%)", width: "min(480px,100vw)", height: "200px", background: `radial-gradient(ellipse, ${roleConfig.accentColor}0d 0%, transparent 70%)`, pointerEvents: "none", zIndex: 0 }} />
 
       <div style={{ width: "100%", maxWidth: "1020px", margin: "0 auto", position: "relative", zIndex: 1 }}>
 
         {/* Back */}
-        <div style={{ marginBottom: 10 }}>
+        <div className="px-4 sm:px-0" style={{ marginBottom: 10 }}>
           <Link to="/" className="up-back"><ArrowLeft size={13} /> Back</Link>
         </div>
 
@@ -830,83 +955,71 @@ export function UserProfile() {
             {profile.cover_url ? <img src={profile.cover_url} alt="" /> : null}
           </div>
 
-          <div style={{ padding: "14px 16px 16px" }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-
-              {/* Avatar + name + action row */}
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
-                <div style={{ display: "flex", alignItems: "flex-end", gap: 14 }}>
-                  <div
-                    className="up-avatar-wrap up-no-select"
-                    style={{ flexShrink: 0 }}
-                    onClick={() => profile.avatar_url && setLightboxImage({ src: profile.avatar_url, title: `@${profile.username}'s Avatar` })}
-                  >
-                    <div className="up-avatar-ring">
-                      {profile.avatar_url
-                        ? <img src={profile.avatar_url} alt="" className="up-avatar-img" />
-                        : <div className="up-avatar-ph"><User size={30} color="#444" /></div>
-                      }
-                    </div>
-                  </div>
-                  <div style={{ paddingBottom: 2 }}>
-                    <h1 style={{ fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 800, fontSize: "clamp(16px,3.5vw,21px)", textTransform: "uppercase", letterSpacing: ".05em", color: "#fff", lineHeight: 1, margin: 0 }}>
-                      @{profile.username}
-                    </h1>
-                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 7 }}>
-                      <span className="up-role-badge" style={{ background: roleConfig.bg, borderColor: roleConfig.border, color: roleConfig.color }}>
-                        {roleConfig.icon} {roleConfig.label}
-                      </span>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#555", fontWeight: 600, letterSpacing: ".04em", textTransform: "uppercase" }}>
-                        <button className="up-stat-btn" onClick={handleOpenFollowers}>
-                          <strong style={{ color: "#f0f0f0", fontSize: 13 }}>{profile.follower_count ?? 0}</strong> followers
-                        </button>
-                        <span style={{ color: "#222" }}>•</span>
-                        <button className="up-stat-btn" onClick={handleOpenFollowing}>
-                          <strong style={{ color: "#f0f0f0", fontSize: 13 }}>{profile.following_count ?? 0}</strong> following
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="up-no-select" style={{ flexShrink: 0 }}>
-                  {isOwnProfile
-                    ? <Link to="/dashboard/settings" className="up-edit-btn"><Settings size={13} style={{ color: "#D0021B" }} />Edit Profile</Link>
-                    : <FollowButton targetUserId={profile.user_id} size="md" />
+          <div className="up-header-inner">
+            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+              <div
+                className="up-avatar-wrap up-no-select"
+                onClick={() => profile.avatar_url && setLightboxImage({ src: profile.avatar_url, title: `@${profile.username}'s Avatar` })}
+              >
+                <div className="up-avatar-ring">
+                  {profile.avatar_url
+                    ? <img src={profile.avatar_url} alt="" className="up-avatar-img" />
+                    : <div className="up-avatar-ph"><User size={30} color="#444" /></div>
                   }
                 </div>
               </div>
-
-              {/* Bio — selectable */}
-              {profile.bio && (
-                <p style={{ margin: 0, fontSize: 12.5, color: "#666", lineHeight: 1.65, borderTop: "1px solid #1a1a1a", paddingTop: 10, userSelect: "text" }}>
-                  {profile.bio.replace(/^["']|["']$/g, "")}
-                </p>
-              )}
-
-              {/* Mobile collapsible about */}
-              <div className="up-mobile-about" style={{ borderTop: "1px solid #1a1a1a", paddingTop: 12 }}>
-                <button
-                  onClick={() => setIsAboutExpanded(v => !v)}
-                  style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", background: "none", border: "none", cursor: "pointer", color: "#555", fontFamily: "'Barlow Condensed',sans-serif", fontWeight: 800, fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", userSelect: "none" }}
-                >
-                  <span>Stats &amp; Memories</span>
-                  {isAboutExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
-                <AnimatePresence>
-                  {isAboutExpanded && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }} transition={{ duration: .22, ease: "easeOut" }}
-                      style={{ overflow: "hidden" }}
-                    >
-                      <div style={{ paddingTop: 14, display: "flex", flexDirection: "column", gap: 16 }}>
-                        <AboutContent />
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+              <div className="pr-4 md:pr-0" style={{ paddingBottom: 6 }}>
+                {isOwnProfile
+                  ? <Link to="/dashboard/settings" className="up-edit-btn"><Settings size={13} style={{ color: "#D0021B" }} />Edit Profile</Link>
+                  : <FollowButton targetUserId={profile.user_id} size="md" />
+                }
               </div>
+            </div>
 
+            <div className="px-4 md:px-0" style={{ marginTop: 8 }}>
+              <h1 style={{ fontFamily: "'Barlow Condensed'", fontWeight: 800, fontSize: 'clamp(20px,5vw,26px)', textTransform: 'uppercase', letterSpacing: '.05em', color: '#fff', lineHeight: 1, margin: 0 }}>
+                @{profile.username}
+              </h1>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                <span className="up-role-badge" style={{ background: roleConfig.bg, borderColor: roleConfig.border, color: roleConfig.color }}>
+                  {roleConfig.icon} {roleConfig.label}
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: '#555', fontWeight: 600, letterSpacing: '.04em', textTransform: 'uppercase' }}>
+                  <button className="up-stat-btn" onClick={handleOpenFollowers}>
+                    <strong style={{ color: '#f0f0f0', fontSize: 13 }}>{profile.follower_count ?? 0}</strong> followers
+                  </button>
+                  <span style={{ color: '#222' }}>•</span>
+                  <button className="up-stat-btn" onClick={handleOpenFollowing}>
+                    <strong style={{ color: '#f0f0f0', fontSize: 13 }}>{profile.following_count ?? 0}</strong> following
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {profile.bio && (
+              <p className="px-4 md:px-0" style={{ margin: '10px 0 0', fontSize: 12.5, color: '#666', lineHeight: 1.65, borderTop: '1px solid #1a1a1a', paddingTop: 10, userSelect: 'text' }}>
+                {profile.bio.replace(/^["']|["']$/g, '')}
+              </p>
+            )}
+          </div>
+
+          {/* Stat strip — OUTSIDE up-header-inner, full-width flush */}
+          <div className="up-stat-strip">
+            <div className="up-stat-cell">
+              <span className="up-stat-num"><Zap size={12} style={{ color: '#D0021B', fill: '#D0021B' }} />{(profile.karma ?? 0).toLocaleString()}</span>
+              <span className="up-stat-lbl">Karma</span>
+            </div>
+            <div className="up-stat-cell">
+              <span className="up-stat-num" style={{ color: '#ff7b00' }}><Flame size={12} style={{ color: '#ff7b00', fill: '#ff7b00' }} />{profile.streak_days ?? 0}d</span>
+              <span className="up-stat-lbl">Streak</span>
+            </div>
+            <div className="up-stat-cell">
+              <span className="up-stat-num" style={{ color: '#fbbf24' }}><Award size={12} style={{ color: '#fbbf24' }} />{(profile.xp ?? 0).toLocaleString()}</span>
+              <span className="up-stat-lbl">XP</span>
+            </div>
+            <div className="up-stat-cell">
+              <span className="up-stat-num" style={{ color: '#0ea5e9' }}><Clock size={12} style={{ color: '#0ea5e9' }} />{getAccountAge(profile.join_date || profile.$createdAt)}</span>
+              <span className="up-stat-lbl">Age</span>
             </div>
           </div>
         </div>
@@ -924,14 +1037,27 @@ export function UserProfile() {
               className={`up-tabs-bar${isTabsStuck ? " stuck" : ""}`}
               style={{ top: `${tabsTop}px` }}
             >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
-                <div className="up-tabs-pill up-no-select">
-                  {["posts", "comments", ...(isOwnProfile ? ["saved"] : [])].map(tab => (
-                    <button key={tab} className={`up-tab-btn${activeTab === tab ? " active" : ""}`}
-                      onClick={() => setActiveTab(tab)}>
+              <div className="px-4 sm:px-0" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px", borderBottom: "1px solid #1f1f1f" }}>
+                <div className="up-tabs-pill up-no-select" style={{ position: "relative" }}>
+                  {TAB_ORDER.map((tab, idx) => (
+                    <button
+                      key={tab}
+                      ref={el => tabButtonRefs.current[idx] = el}
+                      className={`up-tab-btn${activeTab === tab ? " active" : ""}${tab === "about" ? " up-tab-about" : ""}`}
+                      style={{
+                        color: activeTab === tab ? "#fff" : undefined,
+                        borderBottom: "none"
+                      }}
+                      onClick={() => switchTab(tab)}
+                    >
                       {tab.charAt(0).toUpperCase() + tab.slice(1)}
                     </button>
                   ))}
+                  <motion.div
+                    animate={{ left: indicatorStyle.left, width: indicatorStyle.width }}
+                    transition={{ type: "spring", stiffness: 400, damping: 35 }}
+                    style={{ position: "absolute", bottom: 0, height: 2, background: "#D0021B", borderRadius: 1 }}
+                  />
                 </div>
                 {activeTab === "posts" && <SortDropdown value={postsFilter} onChange={setPostsFilter} open={showPostsSort} setOpen={setShowPostsSort} />}
                 {activeTab === "comments" && <SortDropdown value={commentsFilter} onChange={setCommentsFilter} open={showCommentsSort} setOpen={setShowCommentsSort} />}
@@ -939,78 +1065,176 @@ export function UserProfile() {
             </div>
 
             {/* ── Feed ── */}
-            <div className="up-feed" style={{ marginTop: 10 }}>
+            <div
+              ref={swipeContainerRef}
+              className="up-swipe-container"
+              onTouchStart={(e) => {
+                touchStartX.current = e.touches[0].clientX;
+                touchStartY.current = e.touches[0].clientY;
+                touchStartTime.current = Date.now();
+                gestureLockedRef.current = null;
+              }}
+              onTouchEnd={(e) => {
+                if (gestureLockedRef.current !== 'horizontal') return;
+                const dx = e.changedTouches[0].clientX - touchStartX.current;
+                const dt = Date.now() - touchStartTime.current;
+                const velocity = Math.abs(dx) / dt;
+                const DIST = 48;
+                const VEL = 0.35;
+                const isLeft = dx < -DIST || (velocity > VEL && dx < 0);
+                const isRight = dx > DIST || (velocity > VEL && dx > 0);
+                if (isLeft && activeTabIndex < TAB_ORDER.length - 1) {
+                  switchTab(TAB_ORDER[activeTabIndex + 1]);
+                } else if (isRight && activeTabIndex > 0) {
+                  switchTab(TAB_ORDER[activeTabIndex - 1]);
+                }
+              }}
+            >
+              <AnimatePresence initial={false} mode="wait" custom={slideDir}>
+                <motion.div
+                  key={activeTab}
+                  custom={slideDir}
+                  variants={slideVariants}
+                  initial="enter"
+                  animate="center"
+                  exit="exit"
+                  className="up-feed up-feed-motion"
+                  style={{ marginTop: 10 }}
+                >
+                  {/* POSTS */}
+                  {activeTab === "posts" && (
+                    <>
+                      {pinnedThread && (
+                        <ThreadCard
+                          key={`pinned-${pinnedThread.$id}`}
+                          thread={pinnedThread} authorProfile={profile}
+                          flair={flairsMap[pinnedThread.flairId]} currentUserId={currentUser?.$id}
+                          isProfileView isProfilePinned isOwnProfile={isOwnProfile}
+                          onProfilePinToggle={handleProfilePinToggle}
+                        />
+                      )}
+                      {filteredThreads.length === 0 && !pinnedThread && !loadingT
+                        ? <div className="up-empty"><p style={{ fontSize: 13, color: "#777", margin: 0 }}>No discussions started yet.</p></div>
+                        : filteredThreads.map(thread => (
+                          <ThreadCard
+                            key={thread.$id} thread={thread}
+                            authorProfile={profile} flair={flairsMap[thread.flairId]}
+                            currentUserId={currentUser?.$id}
+                            isProfileView isProfilePinned={false} isOwnProfile={isOwnProfile}
+                            onProfilePinToggle={handleProfilePinToggle}
+                            onBookmarkToggle={handleBookmarkToggle}
+                            isBookmarked={isBookmarked(thread.$id)}
+                          />
+                        ))
+                      }
+                    </>
+                  )}
 
-              {/* POSTS */}
+                  {/* COMMENTS */}
+                  {activeTab === "comments" && (
+                    <>
+                      {comments.length === 0 && !loadingC
+                        ? <div className="up-empty"><p style={{ fontSize: 13, color: "#777", margin: 0 }}>No comments posted yet.</p></div>
+                        : comments.map(reply => (
+                          <ReplyCard key={reply.$id} reply={reply} authorProfile={profile} />
+                        ))
+                      }
+                    </>
+                  )}
+
+                  {/* SAVED */}
+                  {activeTab === "saved" && isOwnProfile && (
+                    <>
+                      {bookmarksLoading
+                        ? <div className="up-loader"><Loader2 size={18} className="up-spin" style={{ color: "#D0021B" }} /></div>
+                        : bookmarks.length === 0
+                          ? <div className="up-empty"><p style={{ fontSize: 13, color: "#777", margin: 0 }}>No bookmarks yet.</p></div>
+                          : bookmarks.map(thread => (
+                            <ThreadCard
+                              key={thread.$id} thread={thread}
+                              authorProfile={bookmarkAuthorsMap[thread.authorId]}
+                              flair={flairsMap[thread.flairId]} currentUserId={currentUser?.$id}
+                              isProfileView isProfilePinned={profile.pinned_thread_id === thread.$id}
+                              isOwnProfile={isOwnProfile}
+                              onProfilePinToggle={handleProfilePinToggle}
+                              onBookmarkToggle={handleBookmarkToggle}
+                              isBookmarked={isBookmarked(thread.$id)}
+                            />
+                          ))
+                      }
+                    </>
+                  )}
+
+                  {/* ABOUT (Mobile only) */}
+                  {activeTab === "about" && (
+                    <div className="up-mobile-about-tab px-4 py-6" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+
+                      {/* Account Age details */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        {formattedJoin && (
+                          <div className="up-stat-row" style={{ borderBottom: "1px solid #1a1a1a", paddingBottom: 10 }}>
+                            <span className="up-stat-lbl">Cake Day</span>
+                            <span style={{ fontSize: 12, color: "#f0f0f0", display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
+                              <Calendar size={13} style={{ color: "#666" }} />{formattedJoin}
+                            </span>
+                          </div>
+                        )}
+                        <div className="up-stat-row" style={{ borderBottom: "1px solid #1a1a1a", paddingBottom: 10 }}>
+                          <span className="up-stat-lbl">Account Age</span>
+                          <span style={{ fontSize: 12, color: "#f0f0f0", display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
+                            <Clock size={13} style={{ color: "#666" }} />
+                            {getAccountAge(profile.join_date || profile.$createdAt)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Social Channels */}
+                      <div>
+                        <div className="up-sec-head" style={{ marginBottom: 12, textAlign: "left" }}>Social Channels</div>
+                        <div style={{ display: "flex", justifyContent: "flex-start", gap: 12 }}>
+                          <SocialButton href={profile.instagram_link} icon={InstagramIcon} label="Instagram" activeBg="rgba(225,48,108,.08)" activeColor="#e1306c" activeBorder="rgba(225,48,108,.22)" />
+                          <SocialButton href={profile.twitter_link} icon={TwitterIcon} label="Twitter" activeBg="rgba(29,161,242,.08)" activeColor="#1da1f2" activeBorder="rgba(29,161,242,.22)" />
+                          <SocialButton href={profile.discord_link} icon={DiscordIcon} label="Discord" activeBg="rgba(88,101,242,.08)" activeColor="#5865f2" activeBorder="rgba(88,101,242,.22)" />
+                          <SocialButton href={profile.reddit_link} icon={RedditIcon} label="Reddit" activeBg="rgba(255,69,0,.08)" activeColor="#ff4500" activeBorder="rgba(255,69,0,.22)" />
+                        </div>
+                        {!hasSocials && <p style={{ fontSize: 12, color: "#555", marginTop: 8 }}>No socials connected.</p>}
+                      </div>
+
+                      {/* Concert Memories */}
+                      {badges?.length > 0 && (
+                        <div style={{ borderTop: "1px solid #1f1f1f", paddingTop: 16 }}>
+                          <div className="up-sec-head" style={{ marginBottom: 12, textAlign: "left" }}>Concert Memories ({badges.length})</div>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                            {badges.map(b => (
+                              <div key={b.$id} className="up-concert-badge" style={{ justifyContent: "center" }} title={`Verified: ${b.show_name}`}>
+                                <div className="up-concert-dot" />
+                                <span style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.show_name}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </motion.div>
+              </AnimatePresence>
+
+              {/* Sentinels and loaders OUTSIDE AnimatePresence so they
+                  survive tab-switch remounts and the IO stays attached */}
               {activeTab === "posts" && (
                 <>
-                  {pinnedThread && (
-                    <ThreadCard
-                      key={`pinned-${pinnedThread.$id}`}
-                      thread={pinnedThread} authorProfile={profile}
-                      flair={flairsMap[pinnedThread.flairId]} currentUserId={currentUser?.$id}
-                      isProfileView isProfilePinned isOwnProfile={isOwnProfile}
-                      onProfilePinToggle={handleProfilePinToggle}
-                    />
-                  )}
-                  {filteredThreads.length === 0 && !pinnedThread && !loadingT
-                    ? <div className="up-empty"><p style={{ fontSize: 13, color: "#777", margin: 0 }}>No discussions started yet.</p></div>
-                    : filteredThreads.map(thread => (
-                      <ThreadCard
-                        key={thread.$id} thread={thread}
-                        authorProfile={profile} flair={flairsMap[thread.flairId]}
-                        currentUserId={currentUser?.$id}
-                        isProfileView isProfilePinned={false} isOwnProfile={isOwnProfile}
-                        onProfilePinToggle={handleProfilePinToggle}
-                        onBookmarkToggle={handleBookmarkToggle}
-                        isBookmarked={isBookmarked(thread.$id)}
-                      />
-                    ))
-                  }
                   {moreThreads && <div ref={threadsSentinelRef} className="up-sentinel" />}
                   {loadingT && <div className="up-loader"><Loader2 size={18} className="up-spin" style={{ color: "#D0021B" }} /></div>}
                   {!moreThreads && filteredThreads.length > 0 && <p className="up-all-done" style={{ color: "#777" }}>All posts loaded</p>}
                 </>
               )}
-
-              {/* COMMENTS */}
               {activeTab === "comments" && (
                 <>
-                  {comments.length === 0 && !loadingC
-                    ? <div className="up-empty"><p style={{ fontSize: 13, color: "#777", margin: 0 }}>No comments posted yet.</p></div>
-                    : comments.map(reply => (
-                      <ReplyCard key={reply.$id} reply={reply} authorProfile={profile} />
-                    ))
-                  }
                   {moreComments && <div ref={commentsSentinelRef} className="up-sentinel" />}
                   {loadingC && <div className="up-loader"><Loader2 size={18} className="up-spin" style={{ color: "#D0021B" }} /></div>}
                   {!moreComments && comments.length > 0 && <p className="up-all-done" style={{ color: "#777" }}>All comments loaded</p>}
                 </>
               )}
-
-              {/* SAVED */}
-              {activeTab === "saved" && isOwnProfile && (
-                <>
-                  {bookmarksLoading
-                    ? <div className="up-loader"><Loader2 size={18} className="up-spin" style={{ color: "#D0021B" }} /></div>
-                    : bookmarks.length === 0
-                      ? <div className="up-empty"><p style={{ fontSize: 13, color: "#777", margin: 0 }}>No bookmarks yet.</p></div>
-                      : bookmarks.map(thread => (
-                        <ThreadCard
-                          key={thread.$id} thread={thread}
-                          authorProfile={bookmarkAuthorsMap[thread.authorId]}
-                          flair={flairsMap[thread.flairId]} currentUserId={currentUser?.$id}
-                          isProfileView isProfilePinned={profile.pinned_thread_id === thread.$id}
-                          isOwnProfile={isOwnProfile}
-                          onProfilePinToggle={handleProfilePinToggle}
-                          onBookmarkToggle={handleBookmarkToggle}
-                          isBookmarked={isBookmarked(thread.$id)}
-                        />
-                      ))
-                  }
-                </>
-              )}
-
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useCallback } from "react";
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from "react";
 import { BrowserRouter, Routes, Route, Navigate, Link, Outlet, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { PageSpinner } from "@/components/ui/PageSpinner";
 import { markAsRead } from "@/services/notification/notificationService";
@@ -586,9 +586,24 @@ function StatPill({ icon: Icon, iconBg, iconColor, label, value, valueColor, val
 ═══════════════════════════════════════════════════════════════ */
 export function UserDashboardHome() {
   const { user, profile } = useAuthStore();
+  const location = useLocation();
+  const navigate = useNavigate();
 
-  /* XP drawer state */
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  /* XP drawer state driven by hash */
+  const drawerOpen = location.hash === "#xp-history";
+  const setDrawerOpen = useCallback((open) => {
+    if (open) {
+      navigate("#xp-history");
+    } else {
+      if (location.hash === "#xp-history") {
+        if (window.history.state && window.history.state.idx > 0) {
+          navigate(-1);
+        } else {
+          navigate("/dashboard", { replace: true });
+        }
+      }
+    }
+  }, [location.hash, navigate]);
 
   /* Dashboard data */
   const [featuredQuiz, setFeaturedQuiz] = useState(null);
@@ -972,19 +987,59 @@ function CapacitorBackButtonHandler() {
   const navigate = useNavigate();
   const location = useLocation();
 
+  /* Keep a ref pointing to the latest location so the Capacitor
+     listener (registered once) can always read the current pathname/hash
+     without going stale.                                                  */
+  const locationRef = useRef(location);
+  useEffect(() => { locationRef.current = location; }, [location]);
+
+  const navigateRef = useRef(navigate);
+  useEffect(() => { navigateRef.current = navigate; }, [navigate]);
+
+  /* Double-tap exit state */
+  const [showExitToast, setShowExitToast] = useState(false);
+  const lastPressTimeRef = useRef(0);
+  const exitToastTimerRef = useRef(null);
+
+  /* Expose the exit toast setter so the Capacitor listener (a closure
+     registered once on mount) can update React state.                     */
+  const showExitToastRef = useRef(null);
+  showExitToastRef.current = setShowExitToast;
+
   useEffect(() => {
     let activeListenerPromise = null;
     try {
-      activeListenerPromise = App.addListener('backButton', (data) => {
-        if (
-          (location.pathname === "/" ||
-           location.pathname === "/dashboard" ||
-           location.pathname === "/login") &&
-          !location.hash
-        ) {
-          App.minimizeApp();
+      activeListenerPromise = App.addListener('backButton', () => {
+        const loc = locationRef.current;
+        const nav = navigateRef.current;
+
+        const isRootRoute =
+          (loc.pathname === "/" ||
+           loc.pathname === "/dashboard" ||
+           loc.pathname === "/login") &&
+          !loc.hash;
+
+        if (isRootRoute) {
+          const now = Date.now();
+          const DOUBLE_TAP_WINDOW = 2000;
+
+          if (now - lastPressTimeRef.current < DOUBLE_TAP_WINDOW) {
+            /* Second press within window — exit */
+            clearTimeout(exitToastTimerRef.current);
+            showExitToastRef.current(false);
+            App.minimizeApp();
+          } else {
+            /* First press — show the toast */
+            lastPressTimeRef.current = now;
+            showExitToastRef.current(true);
+            clearTimeout(exitToastTimerRef.current);
+            exitToastTimerRef.current = setTimeout(() => {
+              showExitToastRef.current(false);
+              lastPressTimeRef.current = 0;
+            }, DOUBLE_TAP_WINDOW);
+          }
         } else {
-          navigate(-1);
+          nav(-1);
         }
       });
     } catch (err) {
@@ -992,6 +1047,7 @@ function CapacitorBackButtonHandler() {
     }
 
     return () => {
+      clearTimeout(exitToastTimerRef.current);
       if (activeListenerPromise) {
         activeListenerPromise.then((handle) => {
           if (handle && typeof handle.remove === 'function') {
@@ -1002,10 +1058,73 @@ function CapacitorBackButtonHandler() {
         });
       }
     };
-  }, [location, navigate]);
+  /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, []); /* ← intentionally empty: listener registered once on mount */
 
-  return null;
+  return (
+    <AnimatePresence>
+      {showExitToast && (
+        /* Full-width fixed strip at the bottom for centering —
+           the motion.div animates only the pill, not the centering wrapper. */
+        <div
+          key="exit-toast-wrap"
+          style={{
+            position: "fixed",
+            bottom: "calc(env(safe-area-inset-bottom, 0px) + 88px)",
+            left: 0,
+            right: 0,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            zIndex: 99999,
+            pointerEvents: "none",
+          }}
+        >
+          <motion.div
+            key="exit-toast"
+            initial={{ opacity: 0, y: 20, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.95 }}
+            transition={{ type: "spring", stiffness: 420, damping: 32 }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "10px",
+              padding: "11px 22px",
+              borderRadius: "999px",
+              background: "rgba(14,14,16,0.93)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              boxShadow: "0 8px 32px rgba(0,0,0,0.6), 0 0 0 1px rgba(232,184,75,0.08)",
+              backdropFilter: "blur(16px)",
+              WebkitBackdropFilter: "blur(16px)",
+              fontSize: "13px",
+              fontWeight: 600,
+              color: "rgba(255,255,255,0.88)",
+              fontFamily: "'Inter', sans-serif",
+              letterSpacing: "0.01em",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span
+              style={{
+                display: "inline-block",
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                background: "#E8B84B",
+                flexShrink: 0,
+                boxShadow: "0 0 6px #E8B84B88",
+              }}
+            />
+            Tap again to exit
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
 }
+
+
 
 /**
  * Handles navigation triggered by a tapped push notification.

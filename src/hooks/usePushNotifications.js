@@ -102,10 +102,16 @@ export function usePushNotifications() {
       (action) => {
         const data = action.notification.data;
         const rawPath = data?.url ?? "/dashboard";
-        // Extract just the pathname in case a full URL was passed
-        const target = rawPath.startsWith("http")
-          ? new URL(rawPath).pathname
-          : rawPath;
+        
+        let target = "/dashboard";
+        try {
+          target = rawPath.startsWith("http")
+            ? new URL(rawPath).pathname
+            : rawPath;
+        } catch (urlErr) {
+          console.warn("[Push] Failed to parse push notification URL:", urlErr);
+          target = rawPath;
+        }
 
         // Store as pending so the router can pick it up even if React hasn't
         // mounted yet (app started fresh from a killed state).
@@ -161,9 +167,35 @@ export function usePushNotifications() {
       }
     );
 
+    const localNotifActionListener = LocalNotifications.addListener(
+      "localNotificationActionPerformed",
+      (action) => {
+        try {
+          const rawPath = action.notification.extra?.url ?? "/dashboard";
+          
+          let target = "/dashboard";
+          try {
+            target = rawPath.startsWith("http")
+              ? new URL(rawPath).pathname
+              : rawPath;
+          } catch (urlErr) {
+            target = rawPath;
+          }
+
+          window.__pendingPushPath = target;
+          window.dispatchEvent(
+            new CustomEvent("capacitor-push-navigate", { detail: { path: target } })
+          );
+        } catch (e) {
+          console.warn("[Push] localNotificationActionPerformed handler error:", e);
+        }
+      }
+    );
+
     return () => {
       actionListener.then(l => l.remove());
       receiveListener.then(l => l.remove());
+      localNotifActionListener.then(l => l.remove());
     };
   }, []);
 
@@ -422,7 +454,6 @@ export function usePushNotifications() {
     if (localStorage.getItem(LS_OPTED_IN_KEY) !== "1") return;
     if (Notification.permission !== "granted") return;
 
-    const absoluteUrl = url.startsWith("http") ? url : window.location.origin + url;
     const n = new Notification(title, {
       body,
       icon: "/logo.png",
@@ -433,7 +464,20 @@ export function usePushNotifications() {
     n.onclick = (e) => {
       e.preventDefault();
       window.focus();
-      window.location.href = absoluteUrl;
+      
+      let target = "/dashboard";
+      try {
+        target = url.startsWith("http")
+          ? new URL(url).pathname
+          : url;
+      } catch (urlErr) {
+        target = url;
+      }
+
+      // Dispatch custom event for smooth client-side React Router navigation
+      window.dispatchEvent(
+        new CustomEvent("capacitor-push-navigate", { detail: { path: target } })
+      );
     };
   }, []);
 
