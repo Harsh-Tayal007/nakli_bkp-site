@@ -2,7 +2,7 @@ import React, { useState, useRef, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useThreadVotes } from "@/hooks/forum/useThreadVotes";
 import {
-  ArrowUp, ArrowDown, MessageSquare, Eye, Pin, Lock, User, Calendar, Tag, Bookmark, MoreHorizontal, Copy
+  ArrowUp, ArrowDown, MessageSquare, Eye, Pin, Lock, User, Calendar, Tag, Bookmark, MoreHorizontal, Copy, Share2
 } from "lucide-react";
 import ConfirmModal from "./ConfirmModal";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -49,8 +49,8 @@ export function ThreadCard({
   const { score, upvoted, downvoted, handleVote } = useThreadVotes(thread.$id, currentUserId, thread.upvotes || 0, thread.authorId ?? null);
 
   // Compute profile pin status dynamically
-  const isPostPinnedToProfile = authorProfile?.pinned_thread_id === thread.$id || 
-                                (currentUserProfile?.user_id === thread.authorId && currentUserProfile?.pinned_thread_id === thread.$id);
+  const isPostPinnedToProfile = authorProfile?.pinned_thread_id === thread.$id ||
+    (currentUserProfile?.user_id === thread.authorId && currentUserProfile?.pinned_thread_id === thread.$id);
 
   const isCurrentlyPinned = currentUserProfile?.pinned_thread_id === thread.$id;
 
@@ -127,7 +127,7 @@ export function ThreadCard({
     e.stopPropagation();
     if (!showMenu && buttonRef.current) {
       const rect = buttonRef.current.getBoundingClientRect();
-      
+
       let scrollContainer = null;
       let cur = buttonRef.current.parentElement;
       while (cur && cur !== document.documentElement) {
@@ -138,7 +138,7 @@ export function ThreadCard({
         }
         cur = cur.parentElement;
       }
-      
+
       const spaceBelow = (scrollContainer?.getBoundingClientRect().bottom ?? window.innerHeight) - rect.bottom;
       setOpenUpward(spaceBelow < 180);
     }
@@ -243,14 +243,14 @@ export function ThreadCard({
                       e.stopPropagation();
                       setShowMenu(false);
                       const url = `${getSiteUrl()}/forum/${thread.$id}`;
-                      navigator.clipboard.writeText(url)
-                        .then(() => showSuccess("Link copied to clipboard!"))
-                        .catch(() => showError("Failed to copy link."));
+                      window.dispatchEvent(new CustomEvent("trigger-share-modal", {
+                        detail: { url, title: thread.title, type: "forum" }
+                      }));
                     }}
                     className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
                   >
-                    <Copy size={12} />
-                    Copy Link
+                    <Share2 size={12} className="text-zinc-500" />
+                    Share Post
                   </button>
 
                   {/* Global Pin/Unpin option (Admin only) */}

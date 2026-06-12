@@ -694,7 +694,7 @@ export function Chatroom() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/75 z-[45] cursor-pointer"
+              className="absolute inset-0 bg-black/75 z-[49] cursor-pointer"
               onPointerDown={() => setDraggedMsgId(null)}
               onTouchStart={() => setDraggedMsgId(null)}
             />

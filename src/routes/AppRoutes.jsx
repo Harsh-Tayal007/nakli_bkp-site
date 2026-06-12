@@ -40,6 +40,7 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { N8nWorkflowBlock } from "@/components/admin/N8nWorkflowBlock";
 import { StreakCountdownWidget } from "@/components/dashboard/StreakCountdownWidget";
+import { ShareModal } from "@/components/common/ShareModal";
 
 
 /* ─── Critical public pages (loaded immediately for LCP) ─── */
@@ -1305,6 +1306,7 @@ export function AppRoutes() {
         <PushNotificationNavigationHandler />
         <UrlNotificationMarkReadHandler />
         <StreakTracker />
+        <ShareModal />
         <Routes>
           {/* Public Pages Layout (No Sidebar, Top Navbar) */}
           <Route element={<GlobalLayout />}>

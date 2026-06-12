@@ -76,6 +76,77 @@ function StepCard({ number, title, children, isExpanded, onToggle }) {
   );
 }
 
+const DETAILED_CHANGELOGS = {
+  "1.7.0": [
+    "In-App APK Installer",
+    "Real-Time Download Progress Indicator",
+    "Automatic Update Recovery System",
+    "Smart Link Embedding in Chatrooms",
+    "Spotify Track Previews",
+    "YouTube Video Previews",
+    "Forum Thread Preview Cards",
+    "Fan Gallery Artwork Preview Cards",
+    "Gesture-Safe Embedded Cards",
+    "Unified Share Modal Across the Platform",
+    "Shared Artwork Auto-Focus & Lightbox Opening",
+    "Footer Navigation Redirect to About Page"
+  ],
+  "1.6.0": [
+    "Save images from live chat, user profiles, and art gallery to device gallery",
+    "Notification suppression fixed — no alerts when you're actively in chat",
+    "Artist Hub redesigned with full-bleed banner, stats strip, and share button",
+    "ArtistHub editor: upload/edit hero banner and stats strip",
+    "Notification bell now shows max 5 previews",
+    "Updates page UI overhauled with spacious timeline layout",
+    "Message overlap issue fixed in chatroom",
+    "Draft message improvements",
+    "Push Service Worker chatroom gate improved"
+  ],
+  "1.5.0": [
+    "Critical GPU rendering optimizations for fluid scroll animations",
+    "Update stability enhancements for background download resume",
+    "Notification system logic integration"
+  ]
+};
+
+function renderChangelog(rel) {
+  const versionKey = rel.version?.replace(/^v/i, "").trim();
+  const customList = DETAILED_CHANGELOGS[versionKey];
+
+  if (customList) {
+    return (
+      <ul className="list-disc pl-4 space-y-1 text-xs text-zinc-400 mb-3 font-medium">
+        {customList.map((item, idx) => (
+          <li key={idx} className="leading-relaxed">{item}</li>
+        ))}
+      </ul>
+    );
+  }
+
+  const rawNotes = (rel.releaseNotes || "").replace(/^\[MANDATORY\]\s*/i, "").trim();
+  if (!rawNotes) return null;
+
+  const lines = rawNotes.split("\n").map(l => l.trim()).filter(Boolean);
+  const isBulleted = lines.some(l => l.startsWith("•") || l.startsWith("-") || l.startsWith("*"));
+
+  if (isBulleted) {
+    return (
+      <ul className="list-disc pl-4 space-y-1 text-xs text-zinc-400 mb-3 font-medium">
+        {lines.map((line, idx) => {
+          const cleanLine = line.replace(/^[•\-*]\s*/, "");
+          return <li key={idx} className="leading-relaxed">{cleanLine}</li>;
+        })}
+      </ul>
+    );
+  }
+
+  return (
+    <p className="text-xs text-zinc-400 leading-relaxed mb-3 font-medium">
+      {rawNotes}
+    </p>
+  );
+}
+
 /* ─── Past Releases Drawer ─── */
 function PastReleasesDrawer({ open, onClose, releases, onDownload, downloadingFileId, onDownloadApk }) {
   const [mounted, setMounted] = useState(false);
@@ -118,11 +189,7 @@ function PastReleasesDrawer({ open, onClose, releases, onDownload, downloadingFi
                       {rel.uploadedAt ? new Date(rel.uploadedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Beta"}
                     </span>
                   </div>
-                  {rel.releaseNotes && (
-                    <p className="text-xs text-zinc-400 leading-relaxed mb-3 whitespace-pre-line">
-                      {rel.releaseNotes.replace(/^\[MANDATORY\]\s*/i, "").trim()}
-                    </p>
-                  )}
+                  {renderChangelog(rel)}
                   <div className="flex items-center justify-between border-t border-white/5 pt-3">
                     <span className="text-[9px] text-zinc-500 font-mono">Size: {rel.fileSize || "14MB"}</span>
                     <button

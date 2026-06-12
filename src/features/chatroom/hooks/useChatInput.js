@@ -34,7 +34,15 @@ async function compressImage(file, maxPx = 1800, quality = 0.88) {
     const img = new Image();
     let objectUrl = null;
 
-    img.onload = () => {
+    img.onload = async () => {
+      try {
+        if (typeof img.decode === "function") {
+          await img.decode();
+        }
+      } catch (err) {
+        console.warn("[compressImage] img.decode() failed:", err);
+      }
+
       // ✅ Do NOT revoke here — canvas.toBlob reads the image data
       //    asynchronously. Revoking before toBlob finishes gives a blank file.
       const { naturalWidth: w, naturalHeight: h } = img;
@@ -43,6 +51,12 @@ async function compressImage(file, maxPx = 1800, quality = 0.88) {
       canvas.width = Math.round(w * scale);
       canvas.height = Math.round(h * scale);
       const ctx = canvas.getContext("2d");
+
+      // Pre-fill canvas with solid white background to avoid alpha-channel transparency
+      // rendering as black or entirely blank when outputting to image/jpeg in WebViews
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);

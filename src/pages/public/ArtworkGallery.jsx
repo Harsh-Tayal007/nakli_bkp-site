@@ -14,7 +14,7 @@
  */
 
 import { useState, useCallback, useEffect, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
@@ -71,15 +71,11 @@ const downloadImage = async (imageUrl, title, onSuccess, onError) => {
   }
 };
 
-const shareArtwork = async (art, onSuccess, onError) => {
+const shareArtwork = async (art) => {
   const url = `${getSiteUrl()}/gallery?search=${encodeURIComponent(art.title)}`;
-  const data = { title: `BKP Fan Art: ${art.title}`, text: `Check out "${art.title}" by @${art.username} on HailBantai! 🔥`, url };
-  if (navigator.share && navigator.canShare?.(data)) {
-    try { await navigator.share(data); onSuccess?.("Shared!"); return; }
-    catch (e) { if (e.name === "AbortError") return; }
-  }
-  try { await navigator.clipboard.writeText(url); onSuccess?.("Link copied!"); }
-  catch { onError?.("Could not copy link."); }
+  window.dispatchEvent(new CustomEvent("trigger-share-modal", {
+    detail: { url, title: art.title, type: "artwork" }
+  }));
 };
 
 /* ─── Global CSS ─────────────────────────────────────────────── */
@@ -467,7 +463,7 @@ function Lightbox({ items, openId, onClose, onEditClick, currentUserId, isAdmin,
                 <><Download className="h-3.5 w-3.5" /> Save</>
               )}
             </button>
-            <button className="lightbox-btn" onClick={() => shareArtwork(art, showSuccess, showError)}>
+            <button className="lightbox-btn" onClick={(e) => { e.stopPropagation(); shareArtwork(art); }}>
               <Share2 className="h-3.5 w-3.5" /> Share
             </button>
           </div>
@@ -807,7 +803,7 @@ function ArtworkCard({ art, onOpen, onEditClick, likedIds, onLike, isLiking, cur
               <Download className="h-3 w-3" />
             </button>
             <button
-              onClick={e => { e.stopPropagation(); shareArtwork(art, showSuccess, showError); }}
+              onClick={e => { e.stopPropagation(); shareArtwork(art); }}
               className="w-7 h-7 rounded-lg bg-black/60 hover:bg-black flex items-center justify-center text-white/70 hover:text-white border border-white/10 transition-all"
               title="Share"
             >
@@ -877,11 +873,13 @@ function ArtworkCard({ art, onOpen, onEditClick, likedIds, onLike, isLiking, cur
 export function ArtworkGallery() {
   const { user, profile } = useAuthStore();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const querySearch = searchParams.get("search") || "";
 
   const [showSubmit, setShowSubmit] = useState(false);
   const [editingArt, setEditingArt] = useState(null);
   const [lightboxId, setLightboxId] = useState(null); // art.$id, not array index
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(querySearch);
   const [activeTag, setActiveTag] = useState("All");
   const [view, setView] = useState("all"); // "all" | "folders" | "folder:{username}"
   const [likingIds, setLikingIds] = useState(new Set()); // set of art.$ids being liked
@@ -906,6 +904,21 @@ export function ArtworkGallery() {
     { ttl: 5 * 60 * 1000 }
   );
   const artworks = artworksRaw ?? [];
+
+  // Auto-open artwork from search query param (shared links)
+  useEffect(() => {
+    if (querySearch) {
+      setSearch(querySearch);
+    }
+    if (artworks.length > 0 && querySearch) {
+      const match = artworks.find(
+        a => a.title?.toLowerCase() === querySearch.toLowerCase() || a.$id === querySearch
+      );
+      if (match) {
+        setLightboxId(match.$id);
+      }
+    }
+  }, [artworks, querySearch]);
 
   // Reset likes on logout
   useEffect(() => {

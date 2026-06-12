@@ -473,10 +473,10 @@ function ThreadRow({
   const handleShare = useCallback((e) => {
     e.stopPropagation();
     const url = `${getSiteUrl()}/forum/${thread.$id}`;
-    navigator.clipboard?.writeText(url)
-      .then(() => showSuccess("Link copied to clipboard!"))
-      .catch(() => showError("Failed to copy link."));
-  }, [thread.$id, showSuccess, showError]);
+    window.dispatchEvent(new CustomEvent("trigger-share-modal", {
+      detail: { url, title: thread.title, type: "forum" }
+    }));
+  }, [thread.$id, thread.title]);
 
   const handleBookmark = useCallback((e) => {
     e.stopPropagation();
@@ -578,7 +578,7 @@ function ThreadRow({
                   className="w-full text-left px-3 py-2 hover:bg-zinc-900 hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Share2 size={12} className="text-zinc-500" />
-                  Copy Link
+                  Share Post
                 </button>
 
                 {/* Bookmark Toggle option */}

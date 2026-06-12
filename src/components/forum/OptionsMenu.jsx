@@ -130,8 +130,9 @@ export function OptionsMenu({
 
   const handleShareComment = () => {
     const link = `${getSiteUrl()}/forum/${threadId}?focus=${reply?.$id}`;
-    navigator.clipboard.writeText(link);
-    showSuccess("Share link copied to clipboard!");
+    window.dispatchEvent(new CustomEvent("trigger-share-modal", {
+      detail: { url: link, title: `Comment by @${authorName || reply?.username || "Anonymous"}`, type: "forum-reply" }
+    }));
     onClose?.();
   };
 

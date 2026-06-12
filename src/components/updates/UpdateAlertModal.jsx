@@ -10,8 +10,10 @@ export function UpdateAlertModal({
   mandatory = false,
   onUpdate,
   onCancel,
+  progress = null,
 }) {
   const [updating, setUpdating] = useState(false);
+  const isCurrentlyUpdating = updating || progress !== null;
 
   const handleUpdate = async () => {
     setUpdating(true);
@@ -176,39 +178,57 @@ export function UpdateAlertModal({
             >
               <button
                 onClick={handleUpdate}
-                disabled={updating}
+                disabled={isCurrentlyUpdating}
                 style={{
+                  position: "relative",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
                   gap: "8px",
                   height: "48px",
                   width: "100%",
-                  background: updating ? "rgba(232, 184, 75, 0.3)" : "#E8B84B",
-                  border: "none",
+                  background: isCurrentlyUpdating ? "rgba(232, 184, 75, 0.2)" : "#E8B84B",
+                  border: isCurrentlyUpdating ? "1.5px solid rgba(232, 184, 75, 0.3)" : "none",
                   borderRadius: "14px",
-                  color: "#111113",
+                  color: isCurrentlyUpdating ? "#fff" : "#111113",
                   fontWeight: 700,
                   fontSize: "14px",
-                  cursor: updating ? "not-allowed" : "pointer",
+                  cursor: isCurrentlyUpdating ? "not-allowed" : "pointer",
                   transition: "all 0.2s ease",
-                  boxShadow: updating ? "none" : "0 4px 20px rgba(232, 184, 75, 0.15)",
+                  boxShadow: isCurrentlyUpdating ? "none" : "0 4px 20px rgba(232, 184, 75, 0.15)",
+                  overflow: "hidden",
                 }}
               >
-                {updating ? (
-                  <>
-                    <RefreshCw style={{ width: "16px", height: "16px", animation: "spin 1s linear infinite" }} />
-                    Applying Update...
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw style={{ width: "16px", height: "16px" }} />
-                    Update Now
-                  </>
+                {isCurrentlyUpdating && progress !== null && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: `${Math.max(progress, 3)}%`,
+                      background: "rgba(232, 184, 75, 0.3)",
+                      transition: "width 0.1s linear",
+                      zIndex: 0,
+                    }}
+                  />
                 )}
+                <span style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: "8px" }}>
+                  {isCurrentlyUpdating ? (
+                    <>
+                      <RefreshCw style={{ width: "16px", height: "16px", animation: "spin 1s linear infinite" }} />
+                      {progress !== null ? `Downloading... ${progress}%` : "Applying Update..."}
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw style={{ width: "16px", height: "16px" }} />
+                      Update Now
+                    </>
+                  )}
+                </span>
               </button>
 
-              {!mandatory && !updating && (
+              {!mandatory && !isCurrentlyUpdating && (
                 <button
                   onClick={onCancel}
                   style={{

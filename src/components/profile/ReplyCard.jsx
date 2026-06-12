@@ -137,8 +137,9 @@ export function ReplyCard({ reply, authorProfile }) {
   const handleShareComment = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    navigator.clipboard.writeText(fullFocusLink);
-    showSuccess("Comment link copied to clipboard!");
+    window.dispatchEvent(new CustomEvent("trigger-share-modal", {
+      detail: { url: fullFocusLink, title: thread?.title || "Forum Comment", type: "forum-reply" }
+    }));
   };
 
   // Click handler to redirect on whole card selection

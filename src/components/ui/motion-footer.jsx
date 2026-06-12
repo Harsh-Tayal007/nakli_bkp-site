@@ -263,8 +263,8 @@ export function CinematicFooter({ config = {}, onDownloadApk, latestApkVersion, 
               <MagneticButton as={Link} to="/updates" className="footer-glass-pill px-6 py-3 rounded-full text-muted-foreground font-semibold text-xs md:text-sm hover:text-white flex items-center justify-center">
                 Updates
               </MagneticButton>
-              <MagneticButton as={Link} to="/privacy" className="footer-glass-pill px-6 py-3 rounded-full text-muted-foreground font-semibold text-xs md:text-sm hover:text-white flex items-center justify-center">
-                Privacy Policy
+              <MagneticButton as={Link} to="/about" className="footer-glass-pill px-6 py-3 rounded-full text-muted-foreground font-semibold text-xs md:text-sm hover:text-white flex items-center justify-center">
+                About
               </MagneticButton>
               
               {/* Dynamic Social Links */}

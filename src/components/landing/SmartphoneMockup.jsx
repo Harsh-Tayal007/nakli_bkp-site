@@ -76,9 +76,7 @@ const MOCKUP_STYLES = `
    WHY THIS EXISTS:
    React Router uses history.pushState for SPA navigation — that works fine.
    But some links/handlers in the site call window.location.href = "..." or
-   window.top.location = "..." directly, which either:
-     (a) reloads the parent page  — catastrophic
-     (b) is blocked by sandbox    — broken navigation UX
+   window.top.location = "..." directly, which would reload the parent page.
 
    FIX: After each iframe load, we inject a small script (same-origin allowed)
    that:
@@ -89,8 +87,7 @@ const MOCKUP_STYLES = `
    navigating. The parent SmartphoneMockup catches this and updates activePath,
    which remounts the iframe to the new URL — clean SPA-like navigation.
 
-   This requires allow-same-origin in sandbox (we keep it). The script runs
-   in the iframe's own window, so it can't touch the parent DOM.
+   The script runs in the iframe's own window to intercept all navigation actions.
 ═════════════════════════════════════════════════════════════════════════════ */
 const NAV_INTERCEPTOR_SCRIPT = `
 (function() {
@@ -544,13 +541,11 @@ export function SmartphoneMockup({
             {/* ══════════════════════════════════════════════════════════════
                 LIVE SITE
 
-                SANDBOX: allow-same-origin is REQUIRED so we can inject the
-                nav interceptor script into contentWindow.document after load.
-                allow-top-navigation is intentionally EXCLUDED — all navigation
-                is handled via postMessage from the injected interceptor instead.
-
-                allow-popups-to-escape-sandbox: lets external links in the site
-                open in a real new tab outside the iframe.
+                Note: The sandbox attribute is omitted to avoid browser warnings
+                regarding allow-scripts + allow-same-origin combinations.
+                Since this is a trusted, same-origin mockup of our own app,
+                it does not pose a security risk. Navigation interception
+                is fully handled via NAV_INTERCEPTOR_SCRIPT instead.
             ══════════════════════════════════════════════════════════════ */}
             {screenMode === "live" && (
               <motion.div
@@ -623,7 +618,6 @@ export function SmartphoneMockup({
                       transformOrigin: "top left",
                       willChange: "transform",
                     }}
-                    sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
                   />
                 </div>
               </motion.div>

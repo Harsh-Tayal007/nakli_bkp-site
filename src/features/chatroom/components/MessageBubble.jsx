@@ -10,6 +10,8 @@ import { SeenAvatars } from "./SeenAvatars";
 import { stripHtml, isEmojiOnlyText, getImagesFromMessage } from "../helpers";
 import { renderMessageText } from "../utils/renderMessageText";
 import { getQuickEmojis, trackEmojiUsage } from "../utils/emojiUtils";
+import { MessageEmbeds } from "./MessageEmbeds";
+import { extractFirstUrl } from "../hooks/useLinkMetadata";
 
 export const MessageBubble = memo(function MessageBubble({
   msg,
@@ -94,6 +96,12 @@ export const MessageBubble = memo(function MessageBubble({
   const isEdited = msg.edited === true || msg.is_edited === true;
   const rawText = imgMatches.length === 0 ? stripHtml(msg.message) : "";
   const isEmojiOnly = imgMatches.length === 0 && isEmojiOnlyText(rawText);
+
+  // True when the entire message text is just a URL with no other content
+  const isUrlOnly =
+    !imgSrc &&
+    !!extractFirstUrl(rawText) &&
+    rawText.trim().replace(/(https?:\/\/|www\.)[^\s]+/gi, "").trim().length === 0;
 
   // Track isThisDragged changes to record exact timestamps
   useEffect(() => {
@@ -363,13 +371,27 @@ export const MessageBubble = memo(function MessageBubble({
                     position: "fixed",
                     inset: 0,
                     zIndex: 99999,
-                    pointerEvents: "none",
+                    pointerEvents: "auto",
                     transform: "translate3d(0, 0, 0)",
                     WebkitTransform: "translate3d(0, 0, 0)",
                   }}
+                  onPointerDown={(e) => {
+                    if (e.target === e.currentTarget) {
+                      e.stopPropagation();
+                      if (!dragLockRef?.current) onExitDrag();
+                    }
+                  }}
+                  onTouchStart={(e) => {
+                    if (e.target === e.currentTarget) {
+                      e.stopPropagation();
+                      if (!dragLockRef?.current) onExitDrag();
+                    }
+                  }}
                   onClick={(e) => {
-                    e.stopPropagation();
-                    if (!dragLockRef?.current) onExitDrag();
+                    if (e.target === e.currentTarget) {
+                      e.stopPropagation();
+                      if (!dragLockRef?.current) onExitDrag();
+                    }
                   }}
                 >
                   {/* ── LAYER 1: Reaction bar OR full picker ── */}
@@ -504,9 +526,13 @@ export const MessageBubble = memo(function MessageBubble({
                     : isEmojiOnly
                     ? "p-1 bg-transparent border-0"
                     : isMe
-                    ? `px-3 pt-2 ${
-                        reactions.length > 0 ? "pb-4" : "pb-2"
-                      } bg-primary border border-primary/30 text-primary-foreground rounded-2xl rounded-br-sm overflow-hidden`
+                    ? isUrlOnly
+                      ? "p-0 bg-transparent border-0 rounded-2xl rounded-br-sm overflow-hidden"
+                      : `px-3 pt-2 ${
+                          reactions.length > 0 ? "pb-4" : "pb-2"
+                        } bg-primary border border-primary/30 text-primary-foreground rounded-2xl rounded-br-sm overflow-hidden`
+                    : isUrlOnly
+                    ? "p-0 bg-transparent border-0 rounded-2xl rounded-bl-sm overflow-hidden"
                     : `px-3 pt-2 ${
                         reactions.length > 0 ? "pb-4" : "pb-2"
                       } bg-white/[0.07] border border-white/[0.06] text-white rounded-2xl rounded-bl-sm overflow-hidden`
@@ -781,7 +807,7 @@ export const MessageBubble = memo(function MessageBubble({
                         </p>
                       );
                     })()
-                  ) : (
+                  ) : isUrlOnly ? null : (
                     <p className="text-xs leading-relaxed whitespace-pre-wrap break-words">
                       {renderMessageText(msg.message)}
                     </p>
@@ -792,6 +818,8 @@ export const MessageBubble = memo(function MessageBubble({
                     {renderMessageText(stripHtml(msg.message.replace(/<p><img[^>]*><\/p>/g, "")).trim())}
                   </p>
                 )}
+
+                {!imgSrc && <MessageEmbeds text={msg.message} />}
               </motion.div>
 
               {/* Reactions overlay badge */}

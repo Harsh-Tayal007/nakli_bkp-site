@@ -1,19 +1,21 @@
 import { useState, useEffect, useCallback } from "react";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
+import { App } from "@capacitor/app";
 import { LiveUpdate } from "@capawesome/capacitor-live-update";
 import { Browser } from "@capacitor/browser";
 import { apkService } from "@/services/updates/apkService";
 import { updateLogsService } from "@/services/updates/updateLogsService";
+import { getSiteUrl } from "@/utils/url";
+
+const ApkUpdaterPlugin = registerPlugin("ApkUpdaterPlugin");
 
 export function useApkUpdater() {
   const [apkUpdateAvailable, setApkUpdateAvailable] = useState(null);
   const [whatsNewApkRelease, setWhatsNewApkRelease] = useState(null);
   const [isApkAlertOpen, setIsApkAlertOpen] = useState(false);
   const [isWhatsNewApkOpen, setIsWhatsNewApkOpen] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState(null);
 
-  const getSiteUrl = useCallback(() => {
-    return "https://hailbantai.vercel.app";
-  }, []);
 
   const checkForApkUpdates = useCallback(async () => {
     if (!Capacitor.isNativePlatform()) return;
@@ -98,18 +100,56 @@ export function useApkUpdater() {
   }, []);
 
   const applyApkUpdate = useCallback(async () => {
-    if (!apkUpdateAvailable?.isMandatory) {
-      setIsApkAlertOpen(false);
+    if (!apkUpdateAvailable) return;
+
+    if (Capacitor.isNativePlatform()) {
+      const downloadUrl = apkService.getDownloadUrl(apkUpdateAvailable.fileId);
+      if (!downloadUrl) {
+        console.error("[APK Updater] No direct APK download URL found.");
+        return;
+      }
+
+      setDownloadProgress(0);
+      let progressListener = null;
+      let errorListener = null;
+
+      try {
+        progressListener = await ApkUpdaterPlugin.addListener("downloadProgress", (data) => {
+          setDownloadProgress(data.progress);
+        });
+
+        errorListener = await ApkUpdaterPlugin.addListener("downloadError", (data) => {
+          console.error("[APK Updater] Native APK download error:", data.error);
+          setDownloadProgress(null);
+          setIsApkAlertOpen(false);
+        });
+
+        await ApkUpdaterPlugin.downloadAndInstall({ url: downloadUrl });
+        
+        // Mark as 100% complete once native triggers successfully
+        setDownloadProgress(100);
+      } catch (err) {
+        console.error("[APK Updater] Programmatic APK download/install failed:", err);
+        setDownloadProgress(null);
+        setIsApkAlertOpen(false);
+      } finally {
+        if (progressListener) progressListener.remove();
+        if (errorListener) errorListener.remove();
+      }
+    } else {
+      if (!apkUpdateAvailable.isMandatory) {
+        setIsApkAlertOpen(false);
+      }
+      const downloadUrl = `${getSiteUrl()}/#download`;
+      try {
+        console.log(`[APK Updater] Launching external browser for URL: ${downloadUrl}`);
+        await Browser.open({ url: downloadUrl });
+      } catch (err) {
+        console.error("[APK Updater] Browser.open failed, falling back to window.open:", err);
+        window.open(downloadUrl, "_blank");
+      }
     }
-    const downloadUrl = `${getSiteUrl()}/#download`;
-    try {
-      console.log(`[APK Updater] Launching external browser for URL: ${downloadUrl}`);
-      await Browser.open({ url: downloadUrl });
-    } catch (err) {
-      console.error("[APK Updater] Browser.open failed, falling back to window.open:", err);
-      window.open(downloadUrl, "_blank");
-    }
-  }, [getSiteUrl, apkUpdateAvailable]);
+  }, [apkUpdateAvailable]);
 
   const postponeApkUpdate = useCallback(() => {
     setIsApkAlertOpen(false);
@@ -135,6 +175,24 @@ export function useApkUpdater() {
     checkForApkUpdates();
   }, [checkForApkUpdates]);
 
+  // Reset progress and check status when returning to app from installer setting gates
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let active = true;
+    const sub = App.addListener("appStateChange", (state) => {
+      if (state.isActive && active) {
+        checkForApkUpdates();
+        setDownloadProgress(null);
+      }
+    });
+
+    return () => {
+      active = false;
+      sub.then(s => s.remove());
+    };
+  }, [checkForApkUpdates]);
+
   return {
     apkUpdateAvailable,
     whatsNewApkRelease,
@@ -143,5 +201,6 @@ export function useApkUpdater() {
     applyApkUpdate,
     postponeApkUpdate,
     dismissWhatsNewApk,
+    downloadProgress,
   };
 }

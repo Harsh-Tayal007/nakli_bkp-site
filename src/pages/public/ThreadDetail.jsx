@@ -103,11 +103,11 @@ export function ThreadDetail() {
     handleBookmarkToggle(t);
   };
 
-  const { showSuccess, showError } = useToast();
   const handleShare = () => {
     const link = `${getSiteUrl()}/forum/${threadId}`;
-    navigator.clipboard.writeText(link);
-    showSuccess("Discussion link copied to clipboard!");
+    window.dispatchEvent(new CustomEvent("trigger-share-modal", {
+      detail: { url: link, title: thread?.title || "Forum Post", type: "forum" }
+    }));
   };
 
   // State & Ref for unified options menu

@@ -30,7 +30,6 @@ function App() {
     dismissWhatsNew,
   } = useOtaUpdater();
 
-  // Invoke global APK check and management hook
   const {
     apkUpdateAvailable,
     whatsNewApkRelease,
@@ -39,6 +38,7 @@ function App() {
     applyApkUpdate,
     postponeApkUpdate,
     dismissWhatsNewApk,
+    downloadProgress,
   } = useApkUpdater();
 
   // Fade out the app startup loader once mounted
@@ -128,6 +128,7 @@ function App() {
             mandatory={apkUpdateAvailable?.isMandatory || false}
             onUpdate={applyApkUpdate}
             onCancel={postponeApkUpdate}
+            progress={downloadProgress}
           />
 
           <WhatsNewModal
