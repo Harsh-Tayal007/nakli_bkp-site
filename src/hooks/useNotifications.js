@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { client } from "@/lib/appwrite";
+import { Capacitor } from "@capacitor/core";
 import {
   getNotifications,
   getUnreadCount,
@@ -114,6 +115,9 @@ export default function useNotifications() {
     const unsub = client.subscribe(channel, async (response) => {
       const { events, payload } = response;
       if (payload?.recipientId !== userId && payload?.recipientId !== "broadcast") return;
+
+      // On web (non-native), ignore app OTA updates (actionUrl === "/updates")
+      if (!Capacitor.isNativePlatform() && payload?.actionUrl === "/updates") return;
 
       const isCreate = events.some((e) => e.includes(".create"));
       const isUpdate = events.some((e) => e.includes(".update"));

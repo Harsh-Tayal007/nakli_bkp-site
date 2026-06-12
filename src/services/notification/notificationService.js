@@ -1,5 +1,6 @@
 import { databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
+import { Capacitor } from "@capacitor/core";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const NOTIF_COL = import.meta.env.VITE_APPWRITE_COLLECTION_NOTIFICATIONS || "notifications";
@@ -197,8 +198,14 @@ export async function getNotifications(recipientId, { limit = 30, offset = 0, us
 
   const [privateRes, broadcastRes] = await Promise.all([privatePromise, broadcastPromise]);
 
+  let broadcastDocs = broadcastRes.documents;
+  // On web (non-native), filter out app OTA update notifications pointing to /updates
+  if (!Capacitor.isNativePlatform()) {
+    broadcastDocs = broadcastDocs.filter(doc => doc.actionUrl !== "/updates");
+  }
+
   // Merge, sort, and slice for pagination
-  const merged = [...privateRes.documents, ...broadcastRes.documents]
+  const merged = [...privateRes.documents, ...broadcastDocs]
     .sort((a, b) => new Date(b.$createdAt).getTime() - new Date(a.$createdAt).getTime());
 
   return merged.slice(offset, offset + limit);
@@ -234,7 +241,13 @@ export async function getUnreadCount(recipientId, userRegistrationDate = null) {
     readBroadcasts = JSON.parse(localStorage.getItem(`hb_read_broadcasts_${recipientId}`) || "[]");
   } catch { /* ignore */ }
 
-  const unreadBroadcastsCount = broadcastRes.documents.filter(doc => !readBroadcasts.includes(doc.$id)).length;
+  let broadcastDocs = broadcastRes.documents;
+  // On web (non-native), filter out app OTA update notifications pointing to /updates
+  if (!Capacitor.isNativePlatform()) {
+    broadcastDocs = broadcastDocs.filter(doc => doc.actionUrl !== "/updates");
+  }
+
+  const unreadBroadcastsCount = broadcastDocs.filter(doc => !readBroadcasts.includes(doc.$id)).length;
 
   return privateRes.total + unreadBroadcastsCount;
 }
