@@ -19,7 +19,7 @@ export const mockupService = {
   getConfig: async () => {
     try {
       const doc = await databases.getDocument(DATABASE_ID, COLLECTION_ID, DOC_ID);
-      
+
       // Parse serialized slide strings back to JSON objects
       let slides = [];
       if (doc?.slides) {
@@ -66,12 +66,12 @@ export const mockupService = {
       } else {
         console.warn("mockupService.getConfig: failed, using default (HTML JSX mock fallback).", err);
       }
-      
+
       // Attempt to load from localStorage cache if present
       try {
         const local = localStorage.getItem("hb_mockup_config");
         if (local) return JSON.parse(local);
-      } catch {}
+      } catch { }
 
       return DEFAULT_CONFIG;
     }

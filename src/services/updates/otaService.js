@@ -39,7 +39,7 @@ export const otaService = {
    */
   async create({ version, title, shortMessage, changelog, file, checksum, minSupportedVersion, maxSupportedVersion, mandatory, alertUser, rolloutPercent, targetGroup, onProgress }) {
     if (!file) throw new Error("A bundle ZIP file is required for OTA release.");
-    
+
     const extension = file.name.split(".").pop().toLowerCase();
     if (extension !== "zip") {
       throw new Error(`Invalid file type ".${extension}". Only .zip web bundle packages are allowed. Use the "Select Build Folder" mode to auto-zip your dist/ folder.`);

@@ -119,7 +119,7 @@ export const apkService = {
           const found = MOCK_RELEASES.find(r => r.$id === parsed.activeReleaseId);
           if (found) return found;
         }
-      } catch {}
+      } catch { }
       return MOCK_RELEASES[0] || null;
     }
   },
@@ -130,11 +130,11 @@ export const apkService = {
     const extension = file.name.split(".").pop().toLowerCase();
     const isValidExtension = extension === "apk";
     const isValidMime = file.type === "application/vnd.android.package-archive" || file.type === ""; // Android package types are sometimes empty on desktop browsers
-    
+
     if (!isValidExtension) {
       throw new Error("Invalid file type. Only .apk files are allowed.");
     }
-    
+
     // 2. Upload APK to Storage (simulated progress tracking to prevent permissions array issues)
     // Force the correct Android package mime type. Desktop browsers often recognize APKs as ZIP files,
     // or leave their type empty, causing Appwrite to serve them with a MIME type like application/zip or application/octet-stream.

@@ -9,10 +9,8 @@ export function ProtectedRoute({ children }) {
 
   // Always attempt to restore the session when this guard mounts
   useEffect(() => {
-    if (!sessionChecked) {
-      checkSession();
-    }
-  }, [sessionChecked, checkSession]);
+    checkSession();
+  }, [checkSession]);
 
   // Show spinner while:
   // 1. The session check is still in flight (isLoading) OR

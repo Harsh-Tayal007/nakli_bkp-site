@@ -974,8 +974,13 @@ export function UserDashboardHome() {
 
 /* Guard to ensure only admins can access /admin routes */
 function AdminRoute({ children }) {
-  const { profile, isLoading } = useAuthStore();
-  if (isLoading) return <PageSpinner />;
+  const { profile, isLoading, sessionChecked, checkSession } = useAuthStore();
+
+  useEffect(() => {
+    checkSession();
+  }, [checkSession]);
+
+  if (!sessionChecked || isLoading) return <PageSpinner />;
 
   const isAdmin = profile?.role === "admin" || profile?.role === "super_admin" || profile?.role === "moderator";
   if (!isAdmin) return <Navigate to="/dashboard" replace />;
@@ -1284,6 +1289,12 @@ function ChatroomPresenceSync() {
 }
 
 export function AppRoutes() {
+  const { checkSession } = useAuthStore();
+
+  useEffect(() => {
+    checkSession();
+  }, [checkSession]);
+
   return (
     <BrowserRouter>
       <ScrollToTop />
