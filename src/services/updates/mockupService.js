@@ -1,4 +1,5 @@
 import { databases, storage, ID } from "@/lib/appwrite";
+import { Permission, Role } from "appwrite";
 
 const DATABASE_ID = "nakli_bkp_db";
 const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_MOCKUP_CONFIG || "mockup_config";
@@ -127,7 +128,8 @@ export const mockupService = {
       uploadedFile = await storage.createFile(
         BUCKET_ID,
         ID.unique(),
-        file
+        file,
+        [Permission.read(Role.any())]
       );
       if (progressTracker) progressTracker.stop();
     } catch (err) {

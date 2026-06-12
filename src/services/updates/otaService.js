@@ -1,5 +1,5 @@
 import { databases, storage, ID } from "@/lib/appwrite";
-import { Query } from "appwrite";
+import { Query, Permission, Role } from "appwrite";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_OTA_RELEASES || "ota_releases";
@@ -61,7 +61,9 @@ export const otaService = {
       const zipFileWithMime = new File([file], file.name, {
         type: "application/zip"
       });
-      uploadedFile = await storage.createFile(BUCKET_ID, ID.unique(), zipFileWithMime);
+      uploadedFile = await storage.createFile(BUCKET_ID, ID.unique(), zipFileWithMime, [
+        Permission.read(Role.any())
+      ]);
       if (progressInterval) {
         clearInterval(progressInterval);
         onProgress({ progress: 100 });

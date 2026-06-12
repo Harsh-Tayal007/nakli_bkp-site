@@ -1,5 +1,5 @@
 import { databases, storage, ID } from "@/lib/appwrite";
-import { Query } from "appwrite";
+import { Query, Permission, Role } from "appwrite";
 
 const DATABASE_ID = "nakli_bkp_db";
 const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_APK_RELEASES || "apk_releases";
@@ -167,7 +167,8 @@ export const apkService = {
       uploadedFile = await storage.createFile(
         BUCKET_ID,
         ID.unique(),
-        apkFileWithCorrectMime
+        apkFileWithCorrectMime,
+        [Permission.read(Role.any())]
       );
       if (progressTracker) progressTracker.stop();
     } catch (err) {
