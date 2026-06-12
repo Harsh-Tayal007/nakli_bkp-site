@@ -8,6 +8,7 @@ import { useThreadVotes } from "@/hooks/forum/useThreadVotes";
 import { useToast } from "@/context/ToastContext";
 import ConfirmModal from "@/components/forum/ConfirmModal";
 import { createThread } from "@/services/forum/threadService";
+import { getSiteUrl } from "@/utils/url";
 import {
   Plus, Search, MessageSquare, Sparkles, Loader2,
   Tag, ChevronDown, X, Check, LayoutList, Pin,
@@ -471,7 +472,7 @@ function ThreadRow({
 
   const handleShare = useCallback((e) => {
     e.stopPropagation();
-    const url = `${window.location.origin}/forum/${thread.$id}`;
+    const url = `${getSiteUrl()}/forum/${thread.$id}`;
     navigator.clipboard?.writeText(url)
       .then(() => showSuccess("Link copied to clipboard!"))
       .catch(() => showError("Failed to copy link."));

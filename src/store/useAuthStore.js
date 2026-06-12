@@ -3,6 +3,7 @@ import { account, databases, ID } from "@/lib/appwrite";
 import { Permission, Role, Query } from "appwrite";
 import { Capacitor } from "@capacitor/core";
 import { Browser } from "@capacitor/browser";
+import { getSiteUrl } from "@/utils/url";
 
 const DATABASE_ID   = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
@@ -277,7 +278,7 @@ export const useAuthStore = create((set, get) => ({
       // iOS Safari cookie-block workaround:
       // If createVerification fails but local session fallback exists, bypass rollback
       try {
-        await account.createVerification(window.location.origin + "/verify-email");
+        await account.createVerification(getSiteUrl() + "/verify-email");
       } catch (verifErr) {
         const fallback = localStorage.getItem("cookieFallback");
         if (fallback) {

@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { account } from "@/lib/appwrite";
 import { useAuthStore } from "@/store/useAuthStore";
+import { getSiteUrl } from "@/utils/url";
 import { Button } from "@/components/ui/button";
 import { Shield, Mail, CheckCircle, AlertTriangle, Loader2 } from "lucide-react";
 import { motion } from "framer-motion";
@@ -122,7 +123,7 @@ export function VerifyEmail() {
   const handleResend = async () => {
     try {
       setResending(true);
-      await account.createVerification(window.location.origin + "/verify-email");
+      await account.createVerification(getSiteUrl() + "/verify-email");
       showSuccess("Verification email resent! Check your inbox (and spam folder).");
     } catch (error) {
       showError("Failed to resend: " + error.message);

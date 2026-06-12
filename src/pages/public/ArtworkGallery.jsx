@@ -22,6 +22,7 @@ import { useQuery } from "@/hooks/useQuery";
 import { cacheKey, clearCache, setCache } from "@/lib/queryCache";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
+import { getSiteUrl } from "@/utils/url";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Upload, X, Search, Palette, Loader2,
@@ -71,7 +72,7 @@ const downloadImage = async (imageUrl, title, onSuccess, onError) => {
 };
 
 const shareArtwork = async (art, onSuccess, onError) => {
-  const url = `${window.location.origin}/gallery?search=${encodeURIComponent(art.title)}`;
+  const url = `${getSiteUrl()}/gallery?search=${encodeURIComponent(art.title)}`;
   const data = { title: `BKP Fan Art: ${art.title}`, text: `Check out "${art.title}" by @${art.username} on HailBantai! 🔥`, url };
   if (navigator.share && navigator.canShare?.(data)) {
     try { await navigator.share(data); onSuccess?.("Shared!"); return; }

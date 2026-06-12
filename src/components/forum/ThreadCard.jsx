@@ -8,6 +8,7 @@ import ConfirmModal from "./ConfirmModal";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
 import { databases } from "@/lib/appwrite";
+import { getSiteUrl } from "@/utils/url";
 
 /**
  * Premium glassmorphic ThreadCard aligned with nakli_bkp-site aesthetics
@@ -241,7 +242,7 @@ export function ThreadCard({
                       e.preventDefault();
                       e.stopPropagation();
                       setShowMenu(false);
-                      const url = `${window.location.origin}/forum/${thread.$id}`;
+                      const url = `${getSiteUrl()}/forum/${thread.$id}`;
                       navigator.clipboard.writeText(url)
                         .then(() => showSuccess("Link copied to clipboard!"))
                         .catch(() => showError("Failed to copy link."));

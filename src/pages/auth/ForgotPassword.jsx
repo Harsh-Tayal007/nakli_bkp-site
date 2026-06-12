@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { functions, account } from "@/lib/appwrite";
+import { getSiteUrl } from "@/utils/url";
 import { motion } from "framer-motion";
 import { Mail, ArrowLeft, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,7 @@ export function ForgotPassword() {
       if (!succeeded) {
         await account.createRecovery(
           email.trim(),
-          window.location.origin + "/reset-password"
+          getSiteUrl() + "/reset-password"
         );
       }
 

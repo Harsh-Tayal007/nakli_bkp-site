@@ -5,6 +5,7 @@ import { fetchThreadById, incrementViewCount, deleteThread } from "@/services/fo
 import { useThreadVotes } from "@/hooks/forum/useThreadVotes";
 import { useFlairs } from "@/hooks/forum/useFlairs";
 import { useBookmarks } from "@/hooks/forum/useBookmarks";
+import { getSiteUrl } from "@/utils/url";
 import { RepliesProvider, RepliesSection, ConfirmModal, ReportModal } from "@/components/forum";
 import {
   ArrowLeft, ArrowUp, ArrowDown, MessageSquare, Eye,
@@ -104,7 +105,7 @@ export function ThreadDetail() {
 
   const { showSuccess, showError } = useToast();
   const handleShare = () => {
-    const link = `${window.location.origin}/forum/${threadId}`;
+    const link = `${getSiteUrl()}/forum/${threadId}`;
     navigator.clipboard.writeText(link);
     showSuccess("Discussion link copied to clipboard!");
   };

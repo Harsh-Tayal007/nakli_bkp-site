@@ -8,6 +8,7 @@ import { Query } from "appwrite";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useVote } from "@/hooks/forum/useVote";
 import { useToast } from "@/context/ToastContext";
+import { getSiteUrl } from "@/utils/url";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const VOTES_COL = import.meta.env.VITE_APPWRITE_COLLECTION_FORUM_VOTES || "forum_votes";
@@ -131,7 +132,7 @@ export function ReplyCard({ reply, authorProfile }) {
   const parentUsername = parentProfile?.username || "unknown";
   const isOP = thread && thread.authorId === reply.authorId;
   const focusLink = `/forum/${reply.threadId}?focus=${reply.$id}`;
-  const fullFocusLink = `${window.location.origin}${focusLink}`;
+  const fullFocusLink = `${getSiteUrl()}${focusLink}`;
 
   const handleShareComment = (e) => {
     e.preventDefault();

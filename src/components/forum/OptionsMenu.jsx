@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Edit2, Trash2, Pin, PinOff, AlertTriangle, ChevronsDownUp, Copy, Link, Flag, Shield } from "lucide-react";
 import { useToast } from "@/context/ToastContext";
+import { getSiteUrl } from "@/utils/url";
 
 /**
  * Minimal options dropdown for replies — Unizuya dark charcoal aesthetic
@@ -128,7 +129,7 @@ export function OptionsMenu({
   };
 
   const handleShareComment = () => {
-    const link = `${window.location.origin}/forum/${threadId}?focus=${reply?.$id}`;
+    const link = `${getSiteUrl()}/forum/${threadId}?focus=${reply?.$id}`;
     navigator.clipboard.writeText(link);
     showSuccess("Share link copied to clipboard!");
     onClose?.();
