@@ -41,6 +41,8 @@ export const MessageBubble = memo(function MessageBubble({
   onLockDrag,
   dragLockRef,
   programmaticScrollRef,
+  messagesEndRef,
+  scrollContainerRef,
 }) {
   const startX = useRef(0);
   const startY = useRef(0);
@@ -92,6 +94,24 @@ export const MessageBubble = memo(function MessageBubble({
   const hasReply = !!msg.reply_to_id;
   const imgMatches = getImagesFromMessage(msg.message);
   const imgSrc = imgMatches.length > 0 ? imgMatches[0] : null;
+  const aspectW = (() => {
+    if (!imgSrc) return null;
+    try {
+      const urlObj = new URL(imgSrc);
+      return urlObj.searchParams.get("w");
+    } catch {
+      return null;
+    }
+  })();
+  const aspectH = (() => {
+    if (!imgSrc) return null;
+    try {
+      const urlObj = new URL(imgSrc);
+      return urlObj.searchParams.get("h");
+    } catch {
+      return null;
+    }
+  })();
   const isImgOnly = imgMatches.length > 0 && (msg.message.startsWith("[MEDIA]") || stripHtml(msg.message).length === 0);
   const isEdited = msg.edited === true || msg.is_edited === true;
   const rawText = imgMatches.length === 0 ? stripHtml(msg.message) : "";
@@ -312,11 +332,10 @@ export const MessageBubble = memo(function MessageBubble({
     <div
       id={`msg-${msg.$id}`}
       style={{ transition: "opacity 0.22s, transform 0.22s" }}
-      className={`group flex gap-2 max-w-full
+      className={`group flex gap-2 max-w-full pb-3
         ${isMe ? "ml-auto flex-row-reverse" : "mr-auto"}
         ${lifted ? "z-50 relative lifted-msg" : ""}
         ${isHighlighted ? "scale-[1.01]" : ""}
-        ${reactions.length > 0 ? "pb-3" : ""}
       `}
     >
       {/* Avatar (Other people only - matching Instagram layout) */}
@@ -528,14 +547,10 @@ export const MessageBubble = memo(function MessageBubble({
                     : isMe
                     ? isUrlOnly
                       ? "p-0 bg-transparent border-0 rounded-2xl rounded-br-sm overflow-hidden"
-                      : `px-3 pt-2 ${
-                          reactions.length > 0 ? "pb-4" : "pb-2"
-                        } bg-primary border border-primary/30 text-primary-foreground rounded-2xl rounded-br-sm overflow-hidden`
+                      : `px-3 pt-2 pb-3 bg-primary border border-primary/30 text-primary-foreground rounded-2xl rounded-br-sm overflow-hidden`
                     : isUrlOnly
                     ? "p-0 bg-transparent border-0 rounded-2xl rounded-bl-sm overflow-hidden"
-                    : `px-3 pt-2 ${
-                        reactions.length > 0 ? "pb-4" : "pb-2"
-                      } bg-white/[0.07] border border-white/[0.06] text-white rounded-2xl rounded-bl-sm overflow-hidden`
+                    : `px-3 pt-2 pb-3 bg-white/[0.07] border border-white/[0.06] text-white rounded-2xl rounded-bl-sm overflow-hidden`
                 }
                 ${isHighlighted ? "ring-2 ring-primary/60 ring-offset-1 ring-offset-black rounded-2xl" : ""}
               `}
@@ -745,16 +760,41 @@ export const MessageBubble = memo(function MessageBubble({
                       }}
                       className="relative group/img block rounded-xl overflow-hidden"
                     >
-                      <img
-                        src={imgSrc}
-                        alt="Shared"
-                        className={`max-w-[220px] max-h-[280px] w-auto h-auto object-cover rounded-xl block select-none pointer-events-none transition-opacity duration-300 ${
-                          msg.sending ? "opacity-60" : "opacity-100"
-                        }`}
-                        loading="lazy"
-                        draggable={false}
-                        style={{ WebkitUserDrag: "none", WebkitTouchCallout: "none", userSelect: "none" }}
-                      />
+                      <div style={{
+                        aspectRatio: (aspectW && aspectH) ? `${aspectW}/${aspectH}` : "4 / 3",
+                        maxHeight: 280,
+                        maxWidth: 220,
+                        width: 220,
+                        background: "rgba(255,255,255,0.05)",
+                        borderRadius: 12,
+                        overflow: "hidden"
+                      }}>
+                        <img
+                          src={imgSrc}
+                          alt="Shared"
+                          className="w-full h-full object-cover block select-none pointer-events-none transition-opacity duration-300"
+                          style={{
+                            opacity: msg.sending ? 0.6 : 1,
+                            WebkitUserDrag: "none",
+                            WebkitTouchCallout: "none",
+                            userSelect: "none"
+                          }}
+                          loading="lazy"
+                          draggable={false}
+                          onLoad={() => {
+                            const container = scrollContainerRef?.current;
+                            if (container) {
+                              const { scrollTop, scrollHeight, clientHeight } = container;
+                              const isNearBottom = scrollHeight - scrollTop - clientHeight < 150;
+                              if (isNearBottom) {
+                                requestAnimationFrame(() => {
+                                  messagesEndRef?.current?.scrollIntoView({ behavior: "instant", block: "end" });
+                                });
+                              }
+                            }
+                          }}
+                        />
+                      </div>
 
                       {/* Sending overlay — spinner in bottom-right corner like Instagram */}
                       {msg.sending && (

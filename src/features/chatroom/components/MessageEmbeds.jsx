@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { Browser } from "@capacitor/browser";
 import { client } from "@/lib/appwrite";
-import { useLinkMetadata } from "../hooks/useLinkMetadata";
+import { useLinkMetadata, detectUrlType, extractFirstUrl } from "../hooks/useLinkMetadata";
 import {
   Play, Music, Globe, MessageSquare, ArrowUp,
   ExternalLink, AlertCircle, Palette, Eye, Sparkles
@@ -11,6 +11,20 @@ import {
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const THREADS_COLL = import.meta.env.VITE_APPWRITE_COLLECTION_FORUM_THREADS || "forum_threads";
+
+// ── Central Heights Map ────────────────────────────────────────────────────────
+
+export const EMBED_HEIGHTS = {
+  youtube: 210,
+  spotify: 180,
+  instagram: 180,
+  twitter: 180,
+  reddit: 180,
+  forum: 250,
+  "forum-reply": 250,
+  artwork: 180,
+  generic: 180,
+};
 
 // ── Branded SVG Icons ──────────────────────────────────────────────────────────
 
@@ -73,28 +87,176 @@ const block = {
   onClick: (e) => e.stopPropagation(),
 };
 
-// ── Skeleton ───────────────────────────────────────────────────────────────────
+// ── Specialized Skeletons ────────────────────────────────────────────────────────
 
-function EmbedSkeleton({ type }) {
-  const ring =
-    type === "spotify" ? "border-[#1db954]/15" :
-      type === "youtube" ? "border-red-500/15" :
-        type === "artwork" ? "border-rose-500/15" :
-          type === "forum" || type === "forum-reply" ? "border-blue-500/15" :
-            "border-white/[0.07]";
+function YouTubeSkeleton() {
   return (
-    <div className={`mt-2 rounded-xl border ${ring} bg-zinc-950 p-3 flex items-center gap-3`} {...block}>
-      <div className="w-10 h-10 rounded-lg bg-white/[0.06] animate-pulse shrink-0" />
-      <div className="flex-1 space-y-2 min-w-0">
-        <div className="h-2.5 w-2/3 rounded-full bg-white/[0.08] animate-pulse" />
-        <div className="h-2 w-1/2 rounded-full bg-white/[0.05] animate-pulse" />
+    <div className="rounded-xl border border-red-500/15 bg-zinc-950 overflow-hidden flex flex-col h-[210px] w-full" {...block}>
+      <div className="relative w-full h-[140px] bg-zinc-900/60 animate-pulse flex items-center justify-center">
+        <Play className="w-10 h-10 text-white/5" />
+      </div>
+      <div className="px-3 py-2 flex items-center gap-2 flex-1">
+        <Play className="w-3 h-3 text-red-500/30 shrink-0 animate-pulse" />
+        <div className="flex-1 space-y-1.5 min-w-0">
+          <div className="h-3 w-3/4 rounded-full bg-white/[0.08] animate-pulse" />
+          <div className="h-2 w-1/4 rounded-full bg-white/[0.05] animate-pulse" />
+        </div>
       </div>
     </div>
   );
 }
 
-// ── Shared thumbnail container — compact fixed height, not full square ─────────
-// 140px on mobile feels like an Instagram mini-card without dominating the chat
+function SpotifySkeleton() {
+  return (
+    <div className="rounded-xl border border-[#1db954]/15 bg-zinc-950 overflow-hidden flex flex-col h-[180px] w-full" {...block}>
+      <div className="w-full h-[140px] bg-zinc-900/60 animate-pulse flex items-center justify-center">
+        <Music className="w-10 h-10 text-white/5" />
+      </div>
+      <div className="px-3 py-2 flex items-center gap-2 flex-1">
+        <Music className="w-3 h-3 text-[#1db954]/30 shrink-0 animate-pulse" />
+        <div className="flex-1 space-y-1.5 min-w-0">
+          <div className="h-3 w-2/3 rounded-full bg-white/[0.08] animate-pulse" />
+          <div className="h-2 w-1/3 rounded-full bg-white/[0.05] animate-pulse" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ForumSkeleton() {
+  return (
+    <div className="rounded-xl border border-blue-500/15 bg-zinc-950 overflow-hidden flex flex-col h-[250px] w-full p-3 justify-between" {...block}>
+      <div className="flex items-center gap-2">
+        <div className="w-5 h-5 rounded-full bg-white/[0.06] animate-pulse shrink-0" />
+        <div className="h-2 w-16 rounded-full bg-white/[0.08] animate-pulse" />
+      </div>
+      <div className="space-y-2 flex-1 mt-2.5">
+        <div className="h-3.5 w-5/6 rounded-full bg-white/[0.08] animate-pulse" />
+        <div className="h-2.5 w-1/2 rounded-full bg-white/[0.05] animate-pulse" />
+      </div>
+      <div className="flex items-center gap-3 pt-2">
+        <div className="h-2 w-6 rounded-full bg-white/[0.04] animate-pulse" />
+        <div className="h-2 w-6 rounded-full bg-white/[0.04] animate-pulse" />
+      </div>
+    </div>
+  );
+}
+
+function ForumReplySkeleton() {
+  return (
+    <div className="rounded-xl border border-indigo-500/15 bg-zinc-950 overflow-hidden flex flex-col h-[250px] w-full p-3 justify-between" {...block}>
+      <div className="flex items-center gap-2">
+        <div className="w-5 h-5 rounded-full bg-white/[0.06] animate-pulse shrink-0" />
+        <div className="h-2 w-16 rounded-full bg-white/[0.08] animate-pulse" />
+      </div>
+      <div className="space-y-2 flex-1 mt-2.5">
+        <div className="h-2.5 w-2/3 rounded-full bg-white/[0.06] animate-pulse" />
+        <div className="h-3 w-5/6 rounded-full bg-white/[0.08] animate-pulse" />
+      </div>
+      <div className="h-2 w-8 rounded-full bg-white/[0.04] animate-pulse mt-1" />
+    </div>
+  );
+}
+
+function InstagramSkeleton() {
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden flex flex-col h-[180px] w-full" {...block}>
+      <div className="w-full h-[140px] bg-zinc-900/60 animate-pulse flex items-center justify-center">
+        <InstagramIcon className="w-10 h-10 text-white/5" />
+      </div>
+      <div className="px-3 py-2 flex items-center gap-2 flex-1">
+        <InstagramIcon className="w-3.5 h-3.5 text-white/[0.15] shrink-0" />
+        <div className="flex-1 space-y-1.5 min-w-0">
+          <div className="h-3 w-3/4 rounded-full bg-white/[0.08] animate-pulse" />
+          <div className="h-2 w-1/2 rounded-full bg-white/[0.05] animate-pulse" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TwitterSkeleton() {
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden flex flex-col h-[180px] w-full" {...block}>
+      <div className="w-full h-[140px] bg-zinc-900/60 animate-pulse flex items-center justify-center">
+        <TwitterIcon className="w-10 h-10 text-white/5" />
+      </div>
+      <div className="px-3 py-2 flex items-center gap-2 flex-1">
+        <TwitterIcon className="w-3.5 h-3.5 text-white/[0.15] shrink-0" />
+        <div className="flex-1 space-y-1.5 min-w-0">
+          <div className="h-3 w-5/6 rounded-full bg-white/[0.08] animate-pulse" />
+          <div className="h-2 w-1/3 rounded-full bg-white/[0.05] animate-pulse" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RedditSkeleton() {
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden flex flex-col h-[180px] w-full" {...block}>
+      <div className="w-full h-[140px] bg-zinc-900/60 animate-pulse flex items-center justify-center">
+        <RedditIcon className="w-10 h-10 text-white/5" />
+      </div>
+      <div className="px-3 py-2 flex items-center gap-2 flex-1">
+        <RedditIcon className="w-3.5 h-3.5 text-white/[0.15] shrink-0" />
+        <div className="flex-1 space-y-1.5 min-w-0">
+          <div className="h-3 w-3/4 rounded-full bg-white/[0.08] animate-pulse" />
+          <div className="h-2 w-1/4 rounded-full bg-white/[0.05] animate-pulse" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ArtworkSkeleton() {
+  return (
+    <div className="rounded-xl border border-rose-500/15 bg-zinc-950 overflow-hidden flex flex-col h-[180px] w-full" {...block}>
+      <div className="w-full h-[140px] bg-zinc-900/60 animate-pulse flex items-center justify-center">
+        <Palette className="w-10 h-10 text-white/5" />
+      </div>
+      <div className="px-3 py-2 flex items-center gap-2 flex-1">
+        <Palette className="w-3 h-3 text-rose-500/30 shrink-0 animate-pulse" />
+        <div className="flex-1 space-y-1.5 min-w-0">
+          <div className="h-3.5 w-2/3 rounded-full bg-white/[0.08] animate-pulse" />
+          <div className="h-2 w-1/4 rounded-full bg-white/[0.05] animate-pulse" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GenericSkeleton() {
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden flex flex-col h-[180px] w-full" {...block}>
+      <div className="w-full h-[140px] bg-zinc-900/60 animate-pulse flex items-center justify-center">
+        <Globe className="w-10 h-10 text-white/5" />
+      </div>
+      <div className="px-3 py-2 flex items-center gap-2 flex-1">
+        <div className="w-5 h-5 rounded bg-white/[0.06] animate-pulse shrink-0" />
+        <div className="flex-1 space-y-1.5 min-w-0">
+          <div className="h-3 w-4/5 rounded-full bg-white/[0.08] animate-pulse" />
+          <div className="h-2 w-1/3 rounded-full bg-white/[0.05] animate-pulse" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function EmbedSkeleton({ type }) {
+  if (type === "youtube") return <YouTubeSkeleton />;
+  if (type === "spotify") return <SpotifySkeleton />;
+  if (type === "forum") return <ForumSkeleton />;
+  if (type === "forum-reply") return <ForumReplySkeleton />;
+  if (type === "instagram") return <InstagramSkeleton />;
+  if (type === "twitter") return <TwitterSkeleton />;
+  if (type === "reddit") return <RedditSkeleton />;
+  if (type === "artwork") return <ArtworkSkeleton />;
+  return <GenericSkeleton />;
+}
+
+// ── Shared thumbnail container ───────────────────────────────────────────────
+
 function Thumb({ src, alt, children }) {
   return (
     <div className="relative w-full overflow-hidden bg-zinc-900" style={{ height: 140 }}>
@@ -111,11 +273,11 @@ function Thumb({ src, alt, children }) {
   );
 }
 
-// ── Main component ─────────────────────────────────────────────────────────────
+// ── Loaded Preview Inner Component ───────────────────────────────────────────
 
-export function MessageEmbeds({ text }) {
+function MessageEmbedsInner({ text, type, resolvedUrl }) {
   const navigate = useNavigate();
-  const { data, loading, error, type, resolvedUrl } = useLinkMetadata(text);
+  const { data, error, loading } = useLinkMetadata(text);
   const [youtubePlaying, setYoutubePlaying] = useState(false);
   const [realtimeMetrics, setRealtimeMetrics] = useState(null);
   const [realtimeReplyUpvotes, setRealtimeReplyUpvotes] = useState(null);
@@ -136,19 +298,18 @@ export function MessageEmbeds({ text }) {
     return () => unsub();
   }, [type, data?.id]);
 
-  if (!resolvedUrl) return null;
   if (loading) return <EmbedSkeleton type={type} />;
 
   // ── Error fallback ─────────────────────────────────────────────────────────
   if (error || !data) {
     return (
-      <div className="mt-2 rounded-xl border border-white/[0.07] bg-zinc-950 p-2.5 flex items-center gap-2" {...block}>
-        <AlertCircle className="w-3.5 h-3.5 text-amber-500/70 shrink-0" />
+      <div className="w-full h-full rounded-xl border border-white/[0.07] bg-zinc-950 p-3 flex flex-col justify-center items-center gap-2 text-center" {...block}>
+        <AlertCircle className="w-6 h-6 text-amber-500/70" />
         <button
-          className="text-[10px] text-blue-400 hover:underline inline-flex items-center gap-1 break-all text-left"
+          className="text-[10px] text-blue-400 hover:underline inline-flex items-center gap-1 break-all justify-center max-w-full px-2"
           onClick={() => openExternalLink(resolvedUrl)}
         >
-          <span className="line-clamp-1">{resolvedUrl}</span>
+          <span className="truncate max-w-[180px]">{resolvedUrl}</span>
           <ExternalLink className="w-2.5 h-2.5 shrink-0" />
         </button>
       </div>
@@ -160,7 +321,7 @@ export function MessageEmbeds({ text }) {
     const vid = getYouTubeId(resolvedUrl);
     if (vid) {
       return (
-        <div className="mt-2 rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden" {...block}>
+        <div className="w-full h-full rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden flex flex-col" {...block}>
           <div className="relative w-full overflow-hidden bg-black" style={{ height: 140 }}>
             {youtubePlaying ? (
               <iframe
@@ -187,7 +348,7 @@ export function MessageEmbeds({ text }) {
             )}
           </div>
           <button
-            className="w-full px-3 py-2 flex items-center gap-2 text-left hover:bg-white/[0.03] transition-colors"
+            className="w-full px-3 py-2 flex items-center gap-2 text-left hover:bg-white/[0.03] transition-colors flex-1"
             onClick={() => openExternalLink(resolvedUrl)}
           >
             <Play className="w-3 h-3 text-red-500 fill-current shrink-0" />
@@ -206,7 +367,7 @@ export function MessageEmbeds({ text }) {
   if (type === "spotify") {
     return (
       <div
-        className="mt-2 rounded-xl border border-[#1db954]/15 bg-zinc-950 overflow-hidden cursor-pointer group"
+        className="w-full h-full rounded-xl border border-[#1db954]/15 bg-zinc-950 overflow-hidden cursor-pointer group flex flex-col"
         {...block}
         onClick={() => openExternalLink(resolvedUrl)}
       >
@@ -222,7 +383,7 @@ export function MessageEmbeds({ text }) {
             </div>
           )}
         </Thumb>
-        <div className="px-3 py-2 flex items-center gap-2">
+        <div className="px-3 py-2 flex items-center gap-2 flex-1">
           <Music className="w-3 h-3 text-[#1db954] shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold text-zinc-100 truncate group-hover:text-[#1db954] transition-colors">
@@ -244,7 +405,7 @@ export function MessageEmbeds({ text }) {
   if (type === "artwork") {
     return (
       <div
-        className="mt-2 rounded-xl border border-rose-500/15 bg-zinc-950 overflow-hidden cursor-pointer group"
+        className="w-full h-full rounded-xl border border-rose-500/15 bg-zinc-950 overflow-hidden cursor-pointer group flex flex-col"
         {...block}
         onClick={() => navigate(`/gallery?search=${encodeURIComponent(data.title)}`)}
       >
@@ -254,7 +415,7 @@ export function MessageEmbeds({ text }) {
             <span className="text-[8px] font-bold uppercase tracking-widest text-rose-400">Fan Art</span>
           </div>
         </Thumb>
-        <div className="px-3 py-2 flex items-center gap-2">
+        <div className="px-3 py-2 flex items-center gap-2 flex-1">
           <Sparkles className="w-3 h-3 text-rose-400 shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-bold uppercase tracking-tight text-zinc-100 truncate group-hover:text-rose-400 transition-colors">
@@ -276,7 +437,7 @@ export function MessageEmbeds({ text }) {
     };
     return (
       <div
-        className="mt-2 rounded-xl border border-blue-500/15 bg-zinc-950 overflow-hidden cursor-pointer group"
+        className="w-full h-full rounded-xl border border-blue-500/15 bg-zinc-950 overflow-hidden cursor-pointer group flex flex-col justify-between"
         {...block}
         onClick={() => navigate(`/forum/${data.id}`)}
       >
@@ -294,7 +455,7 @@ export function MessageEmbeds({ text }) {
           <span className="text-[8px] uppercase tracking-widest text-blue-400/60 font-bold">Forum</span>
         </div>
         {/* Content */}
-        <div className="px-3 py-2 space-y-1">
+        <div className="px-3 py-2 space-y-1 flex-1 flex flex-col justify-center">
           <p className="text-[11px] font-bold text-zinc-100 group-hover:text-blue-400 transition-colors line-clamp-2 leading-snug">
             {data.title}
           </p>
@@ -319,7 +480,7 @@ export function MessageEmbeds({ text }) {
     const upvotes = realtimeReplyUpvotes !== null ? realtimeReplyUpvotes : data.upvotes || 0;
     return (
       <div
-        className="mt-2 rounded-xl border border-indigo-500/15 bg-zinc-950 overflow-hidden cursor-pointer group"
+        className="w-full h-full rounded-xl border border-indigo-500/15 bg-zinc-950 overflow-hidden cursor-pointer group flex flex-col justify-between"
         {...block}
         onClick={() => navigate(`/forum/${data.threadId}?focus=${data.id}`)}
       >
@@ -334,20 +495,20 @@ export function MessageEmbeds({ text }) {
             @{data.authorName}
           </span>
           <MessageSquare className="w-2.5 h-2.5 text-indigo-400/60 shrink-0" />
-          <span className="text-[8px] uppercase tracking-widest text-indigo-400/60 font-bold font-sans">Reply</span>
+          <span className="text-[8px] uppercase tracking-widest text-indigo-400/60 font-bold">Reply</span>
         </div>
         {/* Content */}
-        <div className="px-3 py-2 space-y-1.5">
+        <div className="px-3 py-2 space-y-1.5 flex-1 flex flex-col justify-center">
           <p className="text-[9px] text-zinc-500 font-medium truncate">
             Replied to: <span className="text-zinc-400 font-semibold group-hover:text-indigo-400 transition-colors">"{data.threadTitle}"</span>
           </p>
           {data.content && (
-            <p className="text-[11px] text-zinc-200 line-clamp-3 leading-snug break-words">
+            <p className="text-[10px] text-zinc-200 line-clamp-2 leading-snug break-words">
               {data.content}
             </p>
           )}
           {(data.imageUrl || data.gifUrl) && (
-            <div className="relative rounded-lg overflow-hidden border border-white/5 bg-zinc-900 my-1" style={{ height: 100 }}>
+            <div className="relative rounded-lg overflow-hidden border border-white/5 bg-zinc-900 my-0.5 shrink-0" style={{ height: 50 }}>
               <img
                 src={data.imageUrl || data.gifUrl}
                 alt="Reply media"
@@ -358,7 +519,7 @@ export function MessageEmbeds({ text }) {
           )}
         </div>
         {/* Metrics */}
-        <div className="px-3 pb-2.5 flex items-center gap-2.5 text-[9px] font-mono text-zinc-600 select-none">
+        <div className="px-3 pb-2 flex items-center gap-2.5 text-[9px] font-mono text-zinc-600 select-none">
           <span className="flex items-center gap-1">
             <ArrowUp className="w-2.5 h-2.5 text-rose-500" />
             {upvotes}
@@ -372,12 +533,12 @@ export function MessageEmbeds({ text }) {
   if (type === "instagram") {
     return (
       <div
-        className="mt-2 rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden cursor-pointer group"
+        className="w-full h-full rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden cursor-pointer group flex flex-col"
         {...block}
         onClick={() => openExternalLink(resolvedUrl)}
       >
         <Thumb src={data.image} alt="" />
-        <div className="px-3 py-2 flex items-center gap-2">
+        <div className="px-3 py-2 flex items-center gap-2 flex-1">
           <InstagramIcon className="w-3.5 h-3.5 text-pink-500 shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold text-zinc-100 truncate">{data.title}</p>
@@ -393,12 +554,12 @@ export function MessageEmbeds({ text }) {
   if (type === "twitter") {
     return (
       <div
-        className="mt-2 rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden cursor-pointer group"
+        className="w-full h-full rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden cursor-pointer group flex flex-col"
         {...block}
         onClick={() => openExternalLink(resolvedUrl)}
       >
         {data.image && <Thumb src={data.image} alt="" />}
-        <div className="px-3 py-2 flex items-center gap-2">
+        <div className="px-3 py-2 flex items-center gap-2 flex-1">
           <TwitterIcon className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold text-zinc-100 line-clamp-2 leading-snug">{data.title}</p>
@@ -414,12 +575,12 @@ export function MessageEmbeds({ text }) {
   if (type === "reddit") {
     return (
       <div
-        className="mt-2 rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden cursor-pointer group"
+        className="w-full h-full rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden cursor-pointer group flex flex-col"
         {...block}
         onClick={() => openExternalLink(resolvedUrl)}
       >
         {data.image && <Thumb src={data.image} alt="" />}
-        <div className="px-3 py-2 flex items-center gap-2">
+        <div className="px-3 py-2 flex items-center gap-2 flex-1">
           <RedditIcon className="w-3.5 h-3.5 text-orange-500 shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold text-zinc-100 line-clamp-2 leading-snug">{data.title}</p>
@@ -437,11 +598,11 @@ export function MessageEmbeds({ text }) {
 
   return (
     <div
-      className="mt-2 rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden cursor-pointer group"
+      className="w-full h-full rounded-xl border border-white/[0.07] bg-zinc-950 overflow-hidden cursor-pointer group flex flex-col justify-between"
       {...block}
       onClick={() => openExternalLink(resolvedUrl)}
     >
-      {thumb && (
+      {thumb ? (
         <Thumb src={thumb} alt="">
           <img
             src={thumb}
@@ -451,8 +612,12 @@ export function MessageEmbeds({ text }) {
             onError={(e) => { e.currentTarget.closest("[style]").style.display = "none"; }}
           />
         </Thumb>
+      ) : (
+        <div className="flex-1 bg-zinc-900/30 flex items-center justify-center border-b border-white/[0.04] select-none">
+          <Globe className="w-8 h-8 text-white/10" />
+        </div>
       )}
-      <div className="px-3 py-2 flex items-center gap-2">
+      <div className="px-3 py-2 flex items-center gap-2 h-[40px] shrink-0">
         <div className="w-5 h-5 rounded bg-zinc-800 flex items-center justify-center shrink-0 overflow-hidden border border-white/[0.05]">
           <img
             src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`}
@@ -462,11 +627,59 @@ export function MessageEmbeds({ text }) {
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-semibold text-zinc-100 truncate">{data.title || domain}</p>
-          {data.description && <p className="text-[9px] text-zinc-500 line-clamp-1 mt-0.5">{data.description}</p>}
           <p className="text-[8px] font-mono text-zinc-600 mt-0.5">{domain}</p>
         </div>
         <ExternalLink className="w-3 h-3 text-zinc-600 shrink-0" />
       </div>
+    </div>
+  );
+}
+
+// ── Lazy-Load Wrapper Component with IntersectionObserver ───────────────────
+
+export function MessageEmbeds({ text }) {
+  const url = extractFirstUrl(text);
+  if (!url) return null;
+
+  const { type } = detectUrlType(url);
+  const [visible, setVisible] = useState(false);
+  const ref = useRef(null);
+
+  const height = EMBED_HEIGHTS[type] || EMBED_HEIGHTS.generic;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      style={{
+        minHeight: height,
+        height: height,
+        overflow: "hidden"
+      }}
+      className="mt-2 w-full"
+    >
+      {visible ? (
+        <MessageEmbedsInner text={text} type={type} resolvedUrl={url} />
+      ) : (
+        <EmbedSkeleton type={type} />
+      )}
     </div>
   );
 }

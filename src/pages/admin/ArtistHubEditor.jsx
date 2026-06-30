@@ -365,6 +365,7 @@ export function ArtistHubEditor() {
   const [instagram, setInstagram] = useState("");
   const [twitter, setTwitter] = useState("");
   const [showUpcomingShows, setShowUpcomingShows] = useState(false);
+  const [showMerch, setShowMerch] = useState(true);
   const [carouselAutoPlay, setCarouselAutoPlay] = useState(true);
 
   const [loading, setLoading] = useState(true);
@@ -384,6 +385,7 @@ export function ArtistHubEditor() {
         setAvatarUrl(doc.avatar_url || "");
         setBannerUrl(doc.banner_url || "");
         setShowUpcomingShows(doc.show_upcoming_shows === true);
+        setShowMerch(doc.show_merch !== false);
         setCarouselAutoPlay(doc.carousel_autoplay === false ? false : true);
         if (doc.streaming_links) {
           try { const s = JSON.parse(doc.streaming_links); setSpotify(s.spotify || ""); setYoutube(s.youtube || ""); setAppleMusic(s.apple_music || ""); setJioSaavn(s.jio_saavn || ""); } catch { }
@@ -416,6 +418,7 @@ export function ArtistHubEditor() {
       social_links: JSON.stringify({ instagram: instagram.trim(), twitter: twitter.trim() }),
       stats: JSON.stringify({ subscribers: statSubscribers.trim(), views: statViews.trim(), label: statLabel.trim() }),
       show_upcoming_shows: Boolean(showUpcomingShows),
+      show_merch: Boolean(showMerch),
       carousel_autoplay: Boolean(carouselAutoPlay),
     };
     try {
@@ -626,6 +629,13 @@ export function ArtistHubEditor() {
                   desc: "Display the upcoming shows carousel on the Artist Hub.",
                   checked: showUpcomingShows,
                   onChange: (e) => { setShowUpcomingShows(e.target.checked); markDirty(); },
+                },
+                {
+                  id: "toggle-merch",
+                  label: "Merchandise Carousels",
+                  desc: "Display the EB Merchandise and DRVN carousels on the Artist Hub.",
+                  checked: showMerch,
+                  onChange: (e) => { setShowMerch(e.target.checked); markDirty(); },
                 },
                 {
                   id: "toggle-autoplay",

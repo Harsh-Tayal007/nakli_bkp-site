@@ -1,6 +1,7 @@
-import { lazy, Suspense, useState, useEffect, useCallback, useRef } from "react";
+import React, { lazy, Suspense, useState, useEffect, useCallback, useRef } from "react";
 import { BrowserRouter, Routes, Route, Navigate, Link, Outlet, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { PageSpinner } from "@/components/ui/PageSpinner";
+import { lockScroll, unlockScroll } from "@/utils/scrollLock";
 import { markAsRead } from "@/services/notification/notificationService";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
@@ -14,7 +15,7 @@ import {
   RefreshCw, Loader2, ShieldAlert, Flame, Trophy, Award,
   History, PlayCircle, Sparkles, Calendar, MessageSquare, Image, Check, Bookmark, ChevronRight, ArrowLeft, X, ExternalLink
 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { m, AnimatePresence } from "framer-motion";
 import { useToast } from "@/context/ToastContext";
 import { client, databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
@@ -40,7 +41,6 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { N8nWorkflowBlock } from "@/components/admin/N8nWorkflowBlock";
 import { StreakCountdownWidget } from "@/components/dashboard/StreakCountdownWidget";
-import { ShareModal } from "@/components/common/ShareModal";
 
 
 /* ─── Critical public pages (loaded immediately for LCP) ─── */
@@ -66,6 +66,7 @@ const UpdatesPage = lazy(() => import("@/pages/updates/UpdatesPage").then(m => (
 const About = lazy(() => import("@/pages/public/About").then(m => ({ default: m.About })));
 const Forum = lazy(() => import("@/pages/public/Forum").then(m => ({ default: m.Forum })));
 const ThreadDetail = lazy(() => import("@/pages/public/ThreadDetail").then(m => ({ default: m.ThreadDetail })));
+const ShareModal = lazy(() => import("@/components/common/ShareModal").then(m => ({ default: m.ShareModal })));
 
 /* Auth Lazy Routes */
 const Login = lazy(() => import("@/pages/auth/Login").then(m => ({ default: m.Login })));
@@ -93,6 +94,7 @@ const AboutEditor = lazy(() => import("@/pages/admin/AboutEditor").then(m => ({ 
 const AdminForum = lazy(() => import("@/pages/admin/AdminForum").then(m => ({ default: m.AdminForum })));
 const NotificationsPage = lazy(() => import("@/pages/admin/NotificationsPage").then(m => ({ default: m.NotificationsPage })));
 const NotificationDetail = lazy(() => import("@/pages/public/NotificationDetail").then(m => ({ default: m.NotificationDetail })));
+const AdminStats = lazy(() => import("@/pages/admin/AdminStats").then(m => ({ default: m.AdminStats })));
 
 /* Admin Dashboard Home (Only for Admins) */
 function AdminDashboardHome() {
@@ -396,15 +398,16 @@ function fmtDate(ts) {
 function XpDrawer({ open, onClose, userId }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
   const PER_PAGE = 20;
+  const pageRef = useRef(0);
 
   const load = useCallback(async (reset = false) => {
     if (!userId) return;
     setLoading(true);
     try {
-      const offset = reset ? 0 : page * PER_PAGE;
+      if (reset) pageRef.current = 0;
+      const offset = pageRef.current * PER_PAGE;
       const res = await databases.listDocuments(DATABASE_ID, "xp_history", [
         Query.equal("user_id", userId),
         Query.orderDesc("timestamp"),
@@ -414,33 +417,33 @@ function XpDrawer({ open, onClose, userId }) {
       const docs = res.documents;
       setItems(prev => reset ? docs : [...prev, ...docs]);
       setHasMore(docs.length === PER_PAGE);
-      if (!reset) setPage(p => p + 1);
+      if (!reset) pageRef.current += 1;
     } catch (e) {
       console.error(e);
     } finally {
       setLoading(false);
     }
-  }, [userId, page]);
+  }, [userId]);
 
   useEffect(() => {
-    if (open) { setPage(0); load(true); }
+    if (open) { load(true); }
   }, [open, userId]);
 
   /* lock body scroll while open */
   useEffect(() => {
-    if (open) document.body.style.overflow = "hidden";
-    else document.body.style.overflow = "";
-    return () => { document.body.style.overflow = ""; };
+    if (open) lockScroll();
+    else unlockScroll();
+    return () => unlockScroll();
   }, [open]);
 
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
+        <m.div
           key="xp-drawer-container"
           className="fixed inset-0 z-[70] pointer-events-none"
         >
-          <motion.div
+          <m.div
             key="xp-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -450,12 +453,12 @@ function XpDrawer({ open, onClose, userId }) {
             className="fixed inset-0 bg-black/60 backdrop-blur-sm pointer-events-auto"
           />
 
-          <motion.div
+          <m.div
             key="xp-panel"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={{ type: "spring", stiffness: 340, damping: 36 }}
+            transition={{ type: "spring", stiffness: 260, damping: 28 }}
             className="
               fixed inset-y-0 right-0 z-[80]
               w-full sm:w-[420px]
@@ -507,11 +510,8 @@ function XpDrawer({ open, onClose, userId }) {
               ) : (
                 <div className="divide-y divide-white/5">
                   {items.map((item, i) => (
-                    <motion.div
+                    <div
                       key={item.$id}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: i < 10 ? i * 0.03 : 0 }}
                       className="flex items-center gap-3.5 px-5 py-3.5 hover:bg-white/[0.02] transition-colors"
                     >
                       <div className="w-8 h-8 rounded-xl bg-white/5 flex items-center justify-center shrink-0 text-white/40">
@@ -527,7 +527,7 @@ function XpDrawer({ open, onClose, userId }) {
                       <span className="text-xs font-black font-mono text-[#E8B84B] shrink-0">
                         +{item.amount}
                       </span>
-                    </motion.div>
+                    </div>
                   ))}
 
                   {/* Load more */}
@@ -551,8 +551,8 @@ function XpDrawer({ open, onClose, userId }) {
                 </div>
               )}
             </div>
-          </motion.div>
-        </motion.div>
+          </m.div>
+        </m.div>
       )}
     </AnimatePresence>
   );
@@ -585,7 +585,7 @@ function StatPill({ icon: Icon, iconBg, iconColor, label, value, valueColor, val
 /* ══════════════════════════════════════════════════════════════
    MAIN COMPONENT
 ═══════════════════════════════════════════════════════════════ */
-export function UserDashboardHome() {
+export const UserDashboardHome = React.memo(function UserDashboardHome() {
   const { user, profile } = useAuthStore();
   const location = useLocation();
   const navigate = useNavigate();
@@ -619,12 +619,21 @@ export function UserDashboardHome() {
     if (!user) return;
     if (showLoading) setLoadingDash(true);
     try {
-      /* Featured quiz / daily question */
-      const quizzesRes = await databases.listDocuments(DATABASE_ID, QUIZ_COLL, [
-        Query.equal("is_active", true),
+      // Fire quiz + xp_history in parallel immediately
+      const [quizzesRes, histRes] = await Promise.all([
+        databases.listDocuments(DATABASE_ID, QUIZ_COLL, [
+          Query.equal("is_active", true),
+        ]),
+        databases.listDocuments(DATABASE_ID, "xp_history", [
+          Query.equal("user_id", user.$id),
+          Query.orderDesc("timestamp"),
+          Query.limit(3),
+        ]),
       ]);
+
       let active = quizzesRes.documents.find(q => !q.archived_at && q.is_featured && isQuizActive(q));
 
+      // Only fetch daily questions if no active quiz found
       if (!active) {
         try {
           const dqRes = await databases.listDocuments(DATABASE_ID, DAILY_Q_COLL, [
@@ -635,7 +644,9 @@ export function UserDashboardHome() {
       }
 
       setFeaturedQuiz(active || null);
+      setXpPreview(histRes.documents);
 
+      // Only fetch results if active quiz exists
       if (active) {
         const r = await databases.listDocuments(DATABASE_ID, RESULTS_COLL, [
           Query.equal("user_id", user.$id),
@@ -645,14 +656,6 @@ export function UserDashboardHome() {
       } else {
         setHasCompletedFeatured(false);
       }
-
-      /* XP preview — last 3 */
-      const hist = await databases.listDocuments(DATABASE_ID, "xp_history", [
-        Query.equal("user_id", user.$id),
-        Query.orderDesc("timestamp"),
-        Query.limit(3),
-      ]);
-      setXpPreview(hist.documents);
     } catch (e) {
       console.error("Dashboard load error:", e);
     } finally {
@@ -670,7 +673,12 @@ export function UserDashboardHome() {
       `databases.${DATABASE_ID}.collections.${RESULTS_COLL}.documents`,
       `databases.${DATABASE_ID}.collections.xp_history.documents`,
     ];
-    const unsub = client.subscribe(channels, () => fetchDash(false));
+    const unsub = client.subscribe(channels, (event) => {
+      const isWrite = event.events?.some((e) =>
+        e.includes(".create") || e.includes(".update") || e.includes(".delete")
+      );
+      if (isWrite) fetchDash(false);
+    });
     return () => unsub();
   }, [user]);
 
@@ -735,11 +743,12 @@ export function UserDashboardHome() {
 
               {/* Bar */}
               <div className="h-1.5 bg-white/8 rounded-full overflow-hidden">
-                <motion.div
-                  initial={{ width: 0 }}
-                  animate={{ width: `${progress}%` }}
+                <m.div
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: progress / 100 }}
                   transition={{ duration: 0.8, ease: "easeOut" }}
-                  className="h-full bg-[#E8B84B] rounded-full"
+                  style={{ transformOrigin: "left center" }}
+                  className="h-full w-full bg-[#E8B84B] rounded-full"
                 />
               </div>
 
@@ -971,7 +980,7 @@ export function UserDashboardHome() {
       </div>
     </>
   );
-}
+});
 
 /* Guard to ensure only admins can access /admin routes */
 function AdminRoute({ children }) {
@@ -1068,65 +1077,58 @@ function CapacitorBackButtonHandler() {
   }, []); /* ← intentionally empty: listener registered once on mount */
 
   return (
-    <AnimatePresence>
-      {showExitToast && (
-        /* Full-width fixed strip at the bottom for centering —
-           the motion.div animates only the pill, not the centering wrapper. */
-        <div
-          key="exit-toast-wrap"
+    <div
+      style={{
+        position: "fixed",
+        bottom: "calc(env(safe-area-inset-bottom, 0px) + 88px)",
+        left: 0,
+        right: 0,
+        display: "flex",
+        justifyContent: "center",
+        alignItems: "center",
+        zIndex: 99999,
+        pointerEvents: "none",
+        opacity: showExitToast ? 1 : 0,
+        transform: showExitToast
+          ? "translateY(0) scale(1)"
+          : "translateY(20px) scale(0.95)",
+        transition: "opacity 0.2s ease, transform 0.2s ease",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          padding: "11px 22px",
+          borderRadius: "999px",
+          background: "rgba(14,14,16,0.93)",
+          border: "1px solid rgba(255,255,255,0.12)",
+          boxShadow: "0 8px 32px rgba(0,0,0,0.6), 0 0 0 1px rgba(232,184,75,0.08)",
+          backdropFilter: "blur(16px)",
+          WebkitBackdropFilter: "blur(16px)",
+          fontSize: "13px",
+          fontWeight: 600,
+          color: "rgba(255,255,255,0.88)",
+          fontFamily: "'Inter', sans-serif",
+          letterSpacing: "0.01em",
+          whiteSpace: "nowrap",
+        }}
+      >
+        <span
           style={{
-            position: "fixed",
-            bottom: "calc(env(safe-area-inset-bottom, 0px) + 88px)",
-            left: 0,
-            right: 0,
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            zIndex: 99999,
-            pointerEvents: "none",
+            display: "inline-block",
+            width: 8,
+            height: 8,
+            borderRadius: "50%",
+            background: "#E8B84B",
+            flexShrink: 0,
+            boxShadow: "0 0 6px #E8B84B88",
           }}
-        >
-          <motion.div
-            key="exit-toast"
-            initial={{ opacity: 0, y: 20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.95 }}
-            transition={{ type: "spring", stiffness: 420, damping: 32 }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-              padding: "11px 22px",
-              borderRadius: "999px",
-              background: "rgba(14,14,16,0.93)",
-              border: "1px solid rgba(255,255,255,0.12)",
-              boxShadow: "0 8px 32px rgba(0,0,0,0.6), 0 0 0 1px rgba(232,184,75,0.08)",
-              backdropFilter: "blur(16px)",
-              WebkitBackdropFilter: "blur(16px)",
-              fontSize: "13px",
-              fontWeight: 600,
-              color: "rgba(255,255,255,0.88)",
-              fontFamily: "'Inter', sans-serif",
-              letterSpacing: "0.01em",
-              whiteSpace: "nowrap",
-            }}
-          >
-            <span
-              style={{
-                display: "inline-block",
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                background: "#E8B84B",
-                flexShrink: 0,
-                boxShadow: "0 0 6px #E8B84B88",
-              }}
-            />
-            Tap again to exit
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
+        />
+        Tap again to exit
+      </div>
+    </div>
   );
 }
 
@@ -1240,13 +1242,59 @@ function UrlNotificationMarkReadHandler() {
 
 function ScrollToTop() {
   const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+}
+
+function PageViewsTracker() {
+  const { pathname } = useLocation();
+  const { user } = useAuthStore();
+  const WORKER = import.meta.env.VITE_WORKER_STATS_URL || "https://unizuya-stats.harshtayal710.workers.dev";
 
   useEffect(() => {
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth"
-    });
-  }, [pathname]);
+    const reportPage = async () => {
+      // 1. Worker batch tracking
+      try {
+        const payload = [
+          {
+            type: "activity",
+            count: 1,
+            userId: user?.$id || null
+          }
+        ];
+        await fetch(`${WORKER}/track/batch`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(payload)
+        });
+      } catch (err) {
+        // Silent catch
+      }
+
+      // 2. Global path tracking in Appwrite configuration
+      try {
+        const doc = await databases.getDocument("nakli_bkp_db", "homepage_config", "settings");
+        let config = {};
+        if (doc?.config) {
+          config = JSON.parse(doc.config);
+        }
+        if (!config.pageRequests) {
+          config.pageRequests = {};
+        }
+        config.pageRequests[pathname] = (config.pageRequests[pathname] || 0) + 1;
+        await databases.updateDocument("nakli_bkp_db", "homepage_config", "settings", {
+          config: JSON.stringify(config)
+        });
+      } catch (err) {
+        // Silent catch
+      }
+    };
+    reportPage();
+  }, [pathname, WORKER, user?.$id]);
 
   return null;
 }
@@ -1289,24 +1337,56 @@ function ChatroomPresenceSync() {
   return null;
 }
 
-export function AppRoutes() {
-  const { checkSession } = useAuthStore();
-
+function DeferredMountWrapper({ children }) {
+  const [mounted, setMounted] = useState(false);
   useEffect(() => {
-    checkSession();
-  }, [checkSession]);
+    // Mount deferred children after first idle moment
+    const id = window.requestIdleCallback
+      ? window.requestIdleCallback(() => setMounted(true))
+      : setTimeout(() => setMounted(true), 800);
+    return () => {
+      if (window.requestIdleCallback) window.cancelIdleCallback(id);
+      else clearTimeout(id);
+    };
+  }, []);
+  return mounted ? <>{children}</> : null;
+}
 
+function RoutePrefetcher() {
+  useEffect(() => {
+    const prefetch = () => {
+      import("@/pages/public/Forum");
+      import("@/pages/public/Quiz");
+      import("@/pages/public/Leaderboard");
+      import("@/pages/public/Chatroom");
+    };
+    if ("requestIdleCallback" in window) {
+      window.requestIdleCallback(prefetch, { timeout: 2000 });
+    } else {
+      setTimeout(prefetch, 1500);
+    }
+  }, []);
+  return null;
+}
+
+export function AppRoutes() {
   return (
     <BrowserRouter>
       <ScrollToTop />
+      <PageViewsTracker />
       <ChatroomPresenceSync />
+      {/* Critical on mount — needed for navigation */}
+      <CapacitorDeepLinkHandler />
+      <PushNotificationNavigationHandler />
       <Suspense fallback={<PageSpinner />}>
         <CapacitorBackButtonHandler />
-        <CapacitorDeepLinkHandler />
-        <PushNotificationNavigationHandler />
-        <UrlNotificationMarkReadHandler />
-        <StreakTracker />
-        <ShareModal />
+        {/* Deferred — safe to load after first paint */}
+        <DeferredMountWrapper>
+          <UrlNotificationMarkReadHandler />
+          <StreakTracker />
+          <ShareModal />
+        </DeferredMountWrapper>
+        <RoutePrefetcher />
         <Routes>
           {/* Public Pages Layout (No Sidebar, Top Navbar) */}
           <Route element={<GlobalLayout />}>
@@ -1340,9 +1420,9 @@ export function AppRoutes() {
             </Route>
           </Route>
 
-          {/* Admin Dashboard Layout (Dedicated Admin Sidebar, No Global Navbar) */}
           <Route path="/admin" element={<AdminRoute><AdminLayout /></AdminRoute>}>
             <Route index element={<AdminDashboardHome />} />
+            <Route path="stats" element={<AdminStats />} />
             <Route path="milestones" element={<Proofs />} />
             <Route path="artist" element={<ArtistHubEditor />} />
             <Route path="artworks" element={<AdminArtworks />} />

@@ -617,3 +617,10 @@ textarea,
 .safe-margin-bottom {
   margin-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+html.scroll-locked {
+  overflow: hidden;
+  /* Required for iOS Safari — prevents bounce scroll leaking */
+  position: fixed;
+  width: 100%;
+}

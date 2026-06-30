@@ -99,6 +99,8 @@ const MOCK_SHOWS = [
 const MOCK_MERCH = [
   { $id: "m1", name: "BKP Classic Black Hoodie", price: 1499, url: "https://bantai.in/collections/merchandise", image_url: "https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&q=80&w=800", in_stock: true },
   { $id: "m2", name: "Represent Cap", price: 599, url: "https://bantai.in/collections/drvn", image_url: "https://images.unsplash.com/photo-1588850561407-ed78c282e89b?auto=format&fit=crop&q=80&w=800", in_stock: true },
+  { $id: "m3", name: "DRVN Oversized Tee", price: 999, url: "https://bantai.in/collections/drvn", image_url: "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&q=80&w=800", in_stock: true },
+  { $id: "m4", name: "Bantai Records Signature Cap", price: 699, url: "https://bantai.in/collections/merchandise", image_url: "https://images.unsplash.com/photo-1534215754734-18e55d13e346?auto=format&fit=crop&q=80&w=800", in_stock: true },
 ];
 const MOCK_RELEASES = [
   { $id: "r1", title: "Hard Drive Vol. 1", type: "Album", release_date: "2024-05-10", cover_url: "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&q=80&w=800", listen_url: "https://spotify.com" },
@@ -140,11 +142,10 @@ export function ArtistHub() {
   const { data: hubData, loading } = useQuery(
     cacheKey("hub", "all"),
     async () => {
-      const [artistDoc, linksRes, showsRes, merchRes, releasesRes] = await Promise.allSettled([
+      const [artistDoc, linksRes, showsRes, releasesRes] = await Promise.allSettled([
         databases.getDocument(DATABASE_ID, ARTIST_COLL, DOC_ID),
         databases.listDocuments(DATABASE_ID, LINKS_COLL, [Query.orderAsc("order")]),
         databases.listDocuments(DATABASE_ID, "shows", [Query.limit(5)]),
-        databases.listDocuments(DATABASE_ID, "merch_items", [Query.limit(50)]),
         databases.listDocuments(DATABASE_ID, "releases", [Query.limit(15)]),
       ]);
 
@@ -154,7 +155,7 @@ export function ArtistHub() {
         artist: artistDoc.status === "fulfilled" ? artistDoc.value : null,
         links: linksRes.status === "fulfilled" ? linksRes.value.documents : [],
         shows: showsRes.status === "fulfilled" && showsRes.value.documents.length ? showsRes.value.documents : MOCK_SHOWS,
-        merch: merchRes.status === "fulfilled" && merchRes.value.documents.length ? merchRes.value.documents : MOCK_MERCH,
+        merch: MOCK_MERCH,
         releases: releasesRes.status === "fulfilled" && releasesRes.value.documents.length ? releasesRes.value.documents : MOCK_RELEASES,
       };
     },
@@ -513,10 +514,10 @@ export function ArtistHub() {
         <ReleasesCarousel releases={releases} autoPlay={artist?.carousel_autoplay !== false} />
 
         {/* ── Merch carousels ── */}
-        {ebMerch.length > 0 && (
+        {artist?.show_merch !== false && ebMerch.length > 0 && (
           <MerchCarousel title="EB Merchandise" items={ebMerch} autoPlay={artist?.carousel_autoplay !== false} />
         )}
-        {drvnMerch.length > 0 && (
+        {artist?.show_merch !== false && drvnMerch.length > 0 && (
           <MerchCarousel title="DRVN" items={drvnMerch} accentColor="#E11D48" autoPlay={artist?.carousel_autoplay !== false} />
         )}
 

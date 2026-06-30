@@ -10,28 +10,44 @@ export function useChatReactions({
   triggerAuthModal,
   showError,
   loadingHistory,
+  messages = [],
 }) {
   const [reactionsMap, setReactionsMap] = useState({}); // msgId → reactions list
   const reactionsEnabled = useRef(true); // default true
+  const fetchedMessageIdsRef = useRef(new Set());
 
-  /* ── Fetch reactions (graceful) ── */
+  /* ── Fetch reactions incrementally (graceful) ── */
   useEffect(() => {
-    if (loadingHistory) return;
+    if (loadingHistory || !messages || !messages.length) return;
+    
+    const unfetchedIds = messages.map(m => m.$id).filter(id => !fetchedMessageIdsRef.current.has(id));
+    if (unfetchedIds.length === 0) return;
+
     const run = async () => {
       const res = await tryAppwrite(() =>
-        databases.listDocuments(DB, "chatroom_reactions", [Query.limit(1000)])
+        databases.listDocuments(DB, "chatroom_reactions", [
+          Query.equal("message_id", unfetchedIds),
+          Query.limit(500)
+        ])
       );
       if (!res) return; // collection doesn't exist yet
       reactionsEnabled.current = true;
-      const map = {};
-      res.documents.forEach((doc) => {
-        if (!map[doc.message_id]) map[doc.message_id] = [];
-        map[doc.message_id].push(doc);
+      
+      unfetchedIds.forEach(id => fetchedMessageIdsRef.current.add(id));
+
+      setReactionsMap(prev => {
+        const next = { ...prev };
+        res.documents.forEach((doc) => {
+          if (!next[doc.message_id]) next[doc.message_id] = [];
+          if (!next[doc.message_id].some(r => r.$id === doc.$id)) {
+            next[doc.message_id].push(doc);
+          }
+        });
+        return next;
       });
-      setReactionsMap(map);
     };
     run();
-  }, [loadingHistory]);
+  }, [loadingHistory, messages]);
 
   /* ── Realtime subscriptions ── */
   useEffect(() => {

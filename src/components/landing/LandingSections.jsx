@@ -6,7 +6,6 @@ import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import BounceCards from "./BounceCards";
-import * as LucideIcons from "lucide-react";
 import {
     ArrowRight, Trophy, MessageSquare, Palette,
     CheckSquare, Flame, Users, Heart,
@@ -36,9 +35,7 @@ function getIconComponent(name) {
     if (lower === "smartphone") return Smartphone;
     if (lower === "trending" || lower === "trendingup") return TrendingUp;
 
-    // Case-insensitive fallback
-    const foundKey = Object.keys(LucideIcons).find(k => k.toLowerCase() === lower);
-    return foundKey ? LucideIcons[foundKey] : HelpCircle;
+    return HelpCircle;
 }
 
 function FadeUp({ children, delay = 0, className = "", animEnabled = true }) {

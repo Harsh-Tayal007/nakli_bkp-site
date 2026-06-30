@@ -10,16 +10,7 @@ export function useChatTyping({ user, profile }) {
   const typingDocIdRef = useRef(null);
   const typingEnabled = useRef(true); // default true
 
-  /* ── Check if typing collection exists ── */
-  useEffect(() => {
-    const run = async () => {
-      const res = await tryAppwrite(() =>
-        databases.listDocuments(DB, TYPING, [Query.limit(1)])
-      );
-      if (res !== null) typingEnabled.current = true;
-    };
-    run();
-  }, []);
+
 
   const setTypingStatus = useCallback(async (typing) => {
     if (!user || !typingEnabled.current) return;

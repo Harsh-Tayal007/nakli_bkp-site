@@ -22,8 +22,10 @@
     </style>
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
-        <item name="android:windowBackground">#09090b</item>
+        <item name="windowSplashScreenBackground">#09090b</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <!-- Keep these to prevent white flash on system bars -->
         <item name="android:navigationBarColor">#09090b</item>
         <item name="android:statusBarColor">#09090b</item>
     </style>

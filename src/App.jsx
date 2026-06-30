@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, m, LazyMotion, domAnimation } from "framer-motion";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ToastProvider } from "@/context/ToastContext";
 import { SidebarProvider } from "@/context/SidebarContext";
@@ -91,7 +91,8 @@ function App() {
   };
 
   return (
-    <ThemeProvider defaultTheme="dark" storageKey="hailbantai-theme">
+    <LazyMotion features={domAnimation}>
+      <ThemeProvider defaultTheme="dark" storageKey="hailbantai-theme">
       <ToastProvider>
         <SidebarProvider>
           <ErrorBoundary>
@@ -142,7 +143,7 @@ function App() {
           {/* Offline overlay — sits above everything including modals */}
           <AnimatePresence>
             {!isOnline && (
-              <motion.div
+              <m.div
                 key="offline-overlay"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -151,13 +152,14 @@ function App() {
                 style={{ position: "fixed", inset: 0, zIndex: 99999 }}
               >
                 <OfflineScreen onRetry={handleRetry} retrying={retrying} />
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </SidebarProvider>
       </ToastProvider>
     </ThemeProvider>
-  );
+  </LazyMotion>
+);
 }
 
 export default App;

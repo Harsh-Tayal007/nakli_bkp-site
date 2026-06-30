@@ -387,7 +387,9 @@ export function useChatInput({
             if (!data.secure_url) throw new Error("Missing secure_url in upload response");
             const pid = data.public_id || getPublicIdFromUrl(data.secure_url);
             if (pid) uploadedPublicIds.push(pid);
-            return data.secure_url;
+            const width = data.width || 0;
+            const height = data.height || 0;
+            return `${data.secure_url}?w=${width}&h=${height}`;
           })
         );
 

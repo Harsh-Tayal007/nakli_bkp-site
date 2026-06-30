@@ -1,0 +1,25 @@
+name = "hailbantai-stats"
+main = "index.js"
+compatibility_date = "2024-04-01"
+
+[vars]
+ALLOWED_ORIGIN = "*"
+APPWRITE_ENDPOINT = "https://sfo.cloud.appwrite.io/v1"
+APPWRITE_PROJECT_ID = "6a0d8efd00094beac929"
+APPWRITE_DB_ID = "nakli_bkp_db"
+APPWRITE_STATS_COLLECTION_ID = "operation_stats"
+FLUSH_SECRET = "fallback_flush_token_secret"
+
+# To enable live dashboard analytics, configure these variables in Cloudflare dashboard / wrangler secrets:
+# APPWRITE_API_KEY = "..."
+# RESEND_API_KEY = "..."
+# IMPROVMX_API_KEY = "..."
+# CF_ACCOUNT_ID = "..."
+# CF_API_TOKEN = "..."
+
+[[kv_namespaces]]
+binding = "STATS_KV"
+id = "6afd152746fa437999e8a6d37c2378d6"
+
+[triggers]
+crons = [ "0 1 * * *" ] # Run automatic sync/flush daily at 1:00 AM UTC

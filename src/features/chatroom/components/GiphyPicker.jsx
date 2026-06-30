@@ -107,7 +107,7 @@ export function GiphyPicker({
                 <button
                   key={gif.id}
                   type="button"
-                  onClick={() => onPostGif(gif.images.fixed_height.url)}
+                  onClick={() => onPostGif(`${gif.images.fixed_height.url}?w=${gif.images.fixed_height.width || ""}&h=${gif.images.fixed_height.height || ""}`)}
                   className="aspect-video rounded-lg overflow-hidden bg-white/5 border border-white/[0.05] hover:border-primary/40 transition-all active:scale-95 cursor-pointer"
                 >
                   <img
@@ -267,7 +267,7 @@ export function GiphyPicker({
                     <button
                       key={gif.id}
                       type="button"
-                      onClick={() => onPostGif(url)}
+                      onClick={() => onPostGif(`${url}?w=${gif.images?.fixed_height?.width || ""}&h=${gif.images?.fixed_height?.height || ""}`)}
                       className="aspect-video rounded-xl overflow-hidden bg-white/5 border border-white/[0.05] hover:border-primary/40 transition-all active:scale-95 cursor-pointer"
                     >
                       <img

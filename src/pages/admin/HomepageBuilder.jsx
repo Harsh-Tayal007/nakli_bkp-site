@@ -29,8 +29,8 @@ const DEFAULT_CONFIG = {
     closingCta: true,
   },
   hero: {
-    badge: "Archiving Community Truth",
-    heading: "WELCOME TO",
+    badge: "THE BIGGEST INDIAN HIPHOP FAN COMMUNITY",
+    heading: "HAIL BANTAI",
     subheading: "Showcasing milestones, achievements, charity work, and verified facts. Built by the fans, for the culture.",
     ctaPrimary: { text: "Explore Archive", href: "/archive" },
     ctaSecondary: { text: "Take the Quiz", href: "/quiz" },

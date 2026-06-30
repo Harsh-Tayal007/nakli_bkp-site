@@ -19,8 +19,8 @@ const DATABASE_ID = "nakli_bkp_db";
 
 const DEFAULT_CONFIG = {
   hero: {
-    badge: "Archiving Community Truth",
-    heading: "WELCOME TO",
+    badge: "THE BIGGEST INDIAN HIPHOP FAN COMMUNITY",
+    heading: "HAIL BANTAI",
     subheading: "Showcasing milestones, achievements, charity work, and verified facts. Built by the fans, for the culture.",
     ctaPrimary: { text: "Explore Archive", href: "/archive" },
     ctaSecondary: { text: "Take the Quiz", href: "/quiz" },
@@ -77,6 +77,14 @@ function StepCard({ number, title, children, isExpanded, onToggle }) {
 }
 
 const DETAILED_CHANGELOGS = {
+  "1.8.0": [
+    "Merchandise Carousel visibility toggle in Artist Hub Editor",
+    "Admin Stats: real-time Appwrite DB reads & writes quota tracking",
+    "Admin Stats: page-wise daily request graph (Recharts)",
+    "Cloudflare KV-backed stats worker with page-view tracking",
+    "Chatroom status check fix — chatroom gating now loads correctly",
+    "Merch carousel show/hide persisted to Appwrite artist profile"
+  ],
   "1.7.0": [
     "In-App APK Installer",
     "Real-Time Download Progress Indicator",

@@ -5,7 +5,7 @@ import {
   ShieldAlert, Database, Users, ImageIcon,
   Menu, X, Pin, PinOff, LogOut, Link2, CheckSquare, Trophy,
   Palette, MessageSquare, Award, ArrowLeft, Megaphone,
-  Shield, Settings, Layers, MessagesSquare
+  Shield, Settings, Layers, MessagesSquare, Activity
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useSidebar } from "@/context/SidebarContext";
@@ -115,6 +115,7 @@ function AdminSidebarContent() {
 
   const adminLinks = [
     { name: "Admin Home", path: "/admin", icon: ShieldAlert },
+    { name: "Quota Stats", path: "/admin/stats", icon: Activity },
     { name: "Verified Milestones", path: "/admin/milestones", icon: Database },
     { name: "Quizzes", path: "/admin/quizzes", icon: CheckSquare },
     { name: "Users", path: "/admin/users", icon: Users },

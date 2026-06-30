@@ -8,6 +8,7 @@ import { sortMessages } from "../helpers";
 export function useChatMessages({
   user,
   scrollContainerRef,
+  messagesEndRef,
   programmaticScrollRef,
   setNewMessagesCount,
   setLatestNewMessage,
@@ -110,33 +111,29 @@ export function useChatMessages({
             if (prev.some(m => m.$id === payload.$id)) return prev;
             return sortMessages([...prev, payload]);
           });
-          setTimeout(() => {
+          requestAnimationFrame(() => {
             if (!scrollContainerRef.current) return;
             const el = scrollContainerRef.current;
             const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-            const isNearBottom = distanceToBottom < 140;
+            const isNearBottom = distanceToBottom < 150;
             const isMyMessage = payload.user_id === user?.$id;
 
-            if (isMyMessage) {
-              // Always smooth scroll for own messages
+            if (isMyMessage || isNearBottom) {
               programmaticScrollRef.current = true;
-              el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-              setTimeout(() => {
+              if (messagesEndRef?.current) {
+                messagesEndRef.current.scrollIntoView({ behavior: "instant", block: "end" });
+              } else {
+                el.scrollTop = el.scrollHeight;
+              }
+              requestAnimationFrame(() => {
                 programmaticScrollRef.current = false;
-              }, 800);
-            } else if (isNearBottom) {
-              // Other people's messages when near bottom — smooth so it feels native
-              programmaticScrollRef.current = true;
-              el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-              setTimeout(() => {
-                programmaticScrollRef.current = false;
-              }, 800);
+              });
             } else {
               // Scrolled far up — just increment badge, don't scroll at all
               if (setNewMessagesCount) setNewMessagesCount(c => c + 1);
               if (setLatestNewMessage) setLatestNewMessage(payload);
             }
-          }, 60);
+          });
         } else if (events.some(e => e.endsWith(".delete"))) {
           setMessages(prev => prev.filter(m => m.$id !== payload.$id));
         } else if (events.some(e => e.endsWith(".update"))) {
@@ -148,7 +145,7 @@ export function useChatMessages({
     return () => {
       unsubMsg();
     };
-  }, [user, scrollContainerRef, programmaticScrollRef, setNewMessagesCount, setLatestNewMessage]);
+  }, [user, scrollContainerRef, messagesEndRef, programmaticScrollRef, setNewMessagesCount, setLatestNewMessage]);
 
   return {
     messages,

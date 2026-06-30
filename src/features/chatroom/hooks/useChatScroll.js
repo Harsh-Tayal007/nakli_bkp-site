@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 
 export function useChatScroll({
   scrollContainerRef,
+  messagesEndRef,
   loadOlderMessages,
   hasMore,
   loadingMore,
@@ -11,6 +12,7 @@ export function useChatScroll({
   dragLockRef,
   cancelGlobalHold,
   messagesRef,
+  pendingEmbeds,
 }) {
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [newMessagesCount, setNewMessagesCount] = useState(0);
@@ -54,34 +56,134 @@ export function useChatScroll({
   ]);
 
   const scrollToBottom = useCallback(() => {
-    if (scrollContainerRef.current) {
-      programmaticScrollRef.current = true;
-      scrollContainerRef.current.scrollTo({
-        top: scrollContainerRef.current.scrollHeight,
-        behavior: "smooth",
-      });
-      setShowScrollBottom(false);
-      setNewMessagesCount(0);
-      setLatestNewMessage(null);
-      setTimeout(() => {
-        programmaticScrollRef.current = false;
-      }, 600);
-    }
-  }, [scrollContainerRef]);
+    programmaticScrollRef.current = true;
+    requestAnimationFrame(() => {
+      if (messagesEndRef?.current) {
+        messagesEndRef.current.scrollIntoView({ behavior: "instant", block: "end" });
+      } else if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+      }
+      programmaticScrollRef.current = false;
+    });
+    setShowScrollBottom(false);
+    setNewMessagesCount(0);
+    setLatestNewMessage(null);
+  }, [scrollContainerRef, messagesEndRef]);
 
   /* ── Scroll to bottom after initial load ── */
-  useEffect(() => {
-    if (!loadingHistory && scrollContainerRef.current) {
-      setTimeout(() => {
-        if (scrollContainerRef.current) {
-          programmaticScrollRef.current = true;
-          scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
-          requestAnimationFrame(() => {
-            programmaticScrollRef.current = false;
-          });
-        }
-      }, 80);
+  const hasDoneInitialScrollRef = useRef(false);
+
+  // Synchronous immediate scroll on history load before browser paint
+  useLayoutEffect(() => {
+    if (loadingHistory || hasDoneInitialScrollRef.current) {
+      return;
     }
+
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    programmaticScrollRef.current = true;
+    el.scrollTop = el.scrollHeight;
+    requestAnimationFrame(() => {
+      programmaticScrollRef.current = false;
+    });
+  }, [loadingHistory, scrollContainerRef]);
+
+  // Observer to handle layout stabilization and preserve bottom-pinning on content expansion
+  useEffect(() => {
+    if (loadingHistory) {
+      return;
+    }
+
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    const innerEl = el.querySelector(".chat-messages-inner") || el;
+
+    const getLastMessageRect = () => {
+      const msgEls = el.querySelectorAll('[id^="msg-"]');
+      if (msgEls.length === 0) return null;
+      const lastEl = msgEls[msgEls.length - 1];
+      const rect = lastEl.getBoundingClientRect();
+      return {
+        top: rect.top,
+        bottom: rect.bottom,
+        left: rect.left,
+        right: rect.right,
+        width: rect.width,
+        height: rect.height
+      };
+    };
+
+    const getMetrics = () => {
+      return {
+        scrollTop: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        distanceFromBottom: el.scrollHeight - el.scrollTop - el.clientHeight,
+        viewportHeight: window.visualViewport ? window.visualViewport.height : window.innerHeight,
+        lastMessageRect: getLastMessageRect()
+      };
+    };
+
+    console.log(
+      "[INITIAL IMMEDIATE SCROLL]",
+      JSON.stringify(getMetrics())
+    );
+
+    let lastHeight = innerEl.scrollHeight;
+
+    const handleResize = () => {
+      const currentHeight = innerEl.scrollHeight;
+      if (currentHeight === lastHeight) return;
+
+      // Check relative to the previous height
+      const oldDistanceToBottom = lastHeight - el.scrollTop - el.clientHeight;
+      const wasNearBottom = oldDistanceToBottom < 150;
+      const isInitialStabilizing = !hasDoneInitialScrollRef.current;
+
+      if (wasNearBottom || isInitialStabilizing) {
+        programmaticScrollRef.current = true;
+        el.scrollTop = el.scrollHeight;
+        requestAnimationFrame(() => {
+          programmaticScrollRef.current = false;
+        });
+      }
+
+      lastHeight = currentHeight;
+    };
+
+    const observer = new ResizeObserver(() => {
+      handleResize();
+    });
+
+    observer.observe(innerEl);
+
+    // Initial check in case it changed between layout effect and effect mounting
+    handleResize();
+
+    let stableTimer = setTimeout(() => {
+      if (!hasDoneInitialScrollRef.current) {
+        hasDoneInitialScrollRef.current = true;
+        console.log(
+          "[STABILIZED SCROLL TO BOTTOM]",
+          JSON.stringify(getMetrics())
+        );
+
+        // Log 1s later to verify stability
+        setTimeout(() => {
+          console.log(
+            "[STABILIZED AFTER 1s]",
+            JSON.stringify(getMetrics())
+          );
+        }, 1000);
+      }
+    }, 350);
+
+    return () => {
+      observer.disconnect();
+      clearTimeout(stableTimer);
+    };
   }, [loadingHistory, scrollContainerRef]);
 
   /* ── Keyboard resizing & scroll synchronization (Instagram behavior) ── */

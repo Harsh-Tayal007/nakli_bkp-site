@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { stripHtml } from "../helpers";
+import { useEmbedLoading } from "../context/EmbedLoadingContext";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const ART_COLL = "artworks";
@@ -9,10 +10,27 @@ const THREADS_COLL = import.meta.env.VITE_APPWRITE_COLLECTION_FORUM_THREADS || "
 const REPLIES_COLL = import.meta.env.VITE_APPWRITE_COLLECTION_FORUM_REPLIES || "forum_replies";
 const USERS_COLL = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
 
-// Memory cache for metadata
-const metadataCache = {}; // { url: { data, fetchedAt } }
+const CACHE_KEY = "hb_link_meta_cache";
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours cache TTL
+
+const metadataCache = (() => {
+  try {
+    const stored = localStorage.getItem(CACHE_KEY);
+    return stored ? JSON.parse(stored) : {};
+  } catch {
+    return {};
+  }
+})();
+
+function saveCacheToStorage() {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(metadataCache));
+  } catch (e) {
+    console.warn("[useLinkMetadata] Failed to save cache to localStorage:", e);
+  }
+}
+
 const pendingRequests = {}; // { url: Promise }
-const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes cache TTL
 
 /**
  * Extracts the first URL from a text message.
@@ -244,6 +262,7 @@ async function fetchMetadata(url, type, value) {
   try {
     const data = await promise;
     metadataCache[url] = { data, fetchedAt: Date.now() };
+    saveCacheToStorage();
     return data;
   } finally {
     delete pendingRequests[url];
@@ -258,9 +277,14 @@ export function useLinkMetadata(messageText) {
   const { type, value } = detectUrlType(url);
   const serializedValue = value && typeof value === "object" ? JSON.stringify(value) : value;
 
+  const { registerEmbedStart, registerEmbedFinish } = useEmbedLoading();
+
+  const cached = url ? metadataCache[url] : null;
+  const isCachedValid = cached && (Date.now() - cached.fetchedAt < CACHE_TTL_MS);
+
   const [state, setState] = useState({
-    data: null,
-    loading: !!url,
+    data: isCachedValid ? cached.data : null,
+    loading: !!url && !isCachedValid,
     error: null,
     type,
     resolvedUrl: url
@@ -278,7 +302,20 @@ export function useLinkMetadata(messageText) {
       return;
     }
 
+    const cached = metadataCache[url];
+    if (cached && (Date.now() - cached.fetchedAt < CACHE_TTL_MS)) {
+      setState({
+        data: cached.data,
+        loading: false,
+        error: null,
+        type,
+        resolvedUrl: url
+      });
+      return;
+    }
+
     let isSubscribed = true;
+    let hasRegistered = false;
 
     // Immediately show loaders with type hints
     setState({
@@ -288,6 +325,9 @@ export function useLinkMetadata(messageText) {
       type,
       resolvedUrl: url
     });
+
+    registerEmbedStart();
+    hasRegistered = true;
 
     fetchMetadata(url, type, value)
       .then((data) => {
@@ -300,6 +340,10 @@ export function useLinkMetadata(messageText) {
             resolvedUrl: url
           });
         }
+        if (hasRegistered) {
+          registerEmbedFinish();
+          hasRegistered = false;
+        }
       })
       .catch((err) => {
         if (isSubscribed) {
@@ -311,13 +355,21 @@ export function useLinkMetadata(messageText) {
             resolvedUrl: url
           });
         }
+        if (hasRegistered) {
+          registerEmbedFinish();
+          hasRegistered = false;
+        }
       });
 
     return () => {
       isSubscribed = false;
+      if (hasRegistered) {
+        registerEmbedFinish();
+        hasRegistered = false;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, type, serializedValue]);
+  }, [url, type, serializedValue, registerEmbedStart, registerEmbedFinish]);
 
   return state;
 }

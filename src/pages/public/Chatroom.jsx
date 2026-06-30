@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { databases } from "@/lib/appwrite";
 import { useNavigate } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Loader2, Sparkles, MessageSquare, ChevronLeft
+  Loader2, Sparkles, MessageSquare, ChevronLeft, AlertTriangle
 } from "lucide-react";
 
 import { EMPTY_ARRAY } from "../../features/chatroom/constants";
@@ -23,8 +24,9 @@ import { ImageLightbox } from "../../features/chatroom/components/ImageLightbox"
 import { MessageBubbleMemo } from "../../features/chatroom/components/MessageBubble";
 import { ChatInputBar } from "../../features/chatroom/components/ChatInputBar";
 import { ReactionsModal } from "../../features/chatroom/components/ReactionsModal";
+import { EmbedLoadingProvider, useEmbedLoading } from "../../features/chatroom/context/EmbedLoadingContext";
 
-export function Chatroom() {
+function ChatroomInner() {
   const { user, profile } = useAuthStore();
   const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
@@ -53,6 +55,22 @@ export function Chatroom() {
   const [reactionsModalMsgId, setReactionsModalMsgId] = useState(null);
   const [activeReactionsTab, setActiveReactionsTab] = useState("All");
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
+  const [inputBarHeight, setInputBarHeight] = useState(90);
+
+  useEffect(() => {
+    const el = document.querySelector(".chat-input-bar");
+    if (!el) return;
+
+    const observer = new ResizeObserver((entries) => {
+      for (let entry of entries) {
+        setInputBarHeight(entry.target.offsetHeight);
+      }
+    });
+
+    observer.observe(el);
+
+    return () => observer.disconnect();
+  }, []);
 
   // Giphy search state coords
   const [showGiphy, setShowGiphy] = useState(false);
@@ -74,6 +92,25 @@ export function Chatroom() {
   useEffect(() => {
     lightboxSrcRef.current = lightboxSrc;
   }, [lightboxSrc]);
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    const observer = new ResizeObserver(() => {
+      console.log(
+        "[HEIGHT CHANGE]",
+        JSON.stringify({
+          scrollHeight: el.scrollHeight,
+          time: Date.now()
+        })
+      );
+    });
+
+    observer.observe(el);
+
+    return () => observer.disconnect();
+  }, []);
 
   const lockDragBriefly = useCallback(() => {
     dragLockRef.current = true;
@@ -107,6 +144,7 @@ export function Chatroom() {
   } = useChatMessages({
     user,
     scrollContainerRef,
+    messagesEndRef,
     programmaticScrollRef,
     setNewMessagesCount: (val) => setNewMessagesCountRef.current?.(val),
     setLatestNewMessage: (val) => setLatestNewMessageRef.current?.(val),
@@ -124,6 +162,7 @@ export function Chatroom() {
       triggerAuthModal,
       showError,
       loadingHistory,
+      messages,
     });
 
   const { seenMap, setSeenMap, seenEnabled } = useChatSeen({
@@ -133,8 +172,11 @@ export function Chatroom() {
     loadingHistory,
   });
 
+  const { pendingEmbeds } = useEmbedLoading();
+
   const scrollInfo = useChatScroll({
     scrollContainerRef,
+    messagesEndRef,
     loadOlderMessages,
     hasMore,
     loadingMore,
@@ -144,6 +186,7 @@ export function Chatroom() {
     dragLockRef,
     cancelGlobalHold,
     messagesRef,
+    pendingEmbeds,
   });
 
   // Keep references stable for real-time messages callbacks
@@ -574,10 +617,6 @@ export function Chatroom() {
           .chatroom-root .chat-messages {
             flex: 1 1 0%; min-height: 0;
             overflow-y: auto;
-            padding-bottom: 90px !important;
-          }
-          .chatroom-root .chat-messages.has-extra-bar {
-            padding-bottom: 138px !important;
           }
           .chatroom-root .chat-input-bar {
             position: absolute !important;
@@ -694,7 +733,7 @@ export function Chatroom() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/75 z-[49] cursor-pointer"
+              className="absolute inset-0 bg-black/45 z-[49] cursor-pointer"
               onPointerDown={() => setDraggedMsgId(null)}
               onTouchStart={() => setDraggedMsgId(null)}
             />
@@ -729,127 +768,135 @@ export function Chatroom() {
         <div
           ref={scrollContainerRef}
           onScroll={scrollInfo.handleScroll}
-          style={{ position: "relative", zIndex: isDragMode ? 48 : "auto" }}
+          style={{
+            position: "relative",
+            zIndex: "auto",
+            paddingBottom: `${inputBarHeight + 12}px`
+          }}
           className={`chat-messages no-scrollbar px-4 py-3 bg-[#0d0d0e] ${
             isDragMode ? "drag-active" : ""
-          } ${chatInput.replyingTo || chatInput.editingMessage ? "has-extra-bar" : ""}`}
+          }`}
         >
-          {hasMore && (
-            <div className="flex justify-center py-2 shrink-0">
-              {loadingMore ? (
-                <Loader2 className="h-4 w-4 animate-spin text-primary/60" />
-              ) : (
-                <span className="text-[10px] text-white/20 uppercase tracking-widest font-bold">
-                  Scroll up to load older messages
-                </span>
-              )}
-            </div>
-          )}
-          {loadingHistory ? (
-            <div className="flex flex-col items-center justify-center h-full py-16 gap-3">
-              <Loader2 className="h-6 w-6 animate-spin text-primary/60" />
-              <p className="text-xs text-white/25">Loading messages…</p>
-            </div>
-          ) : chatInput.displayMessages.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full py-16 gap-3 text-center">
-              <MessageSquare className="h-8 w-8 text-white/10" />
-              <p className="text-xs text-white/30 font-medium">
-                No messages here yet. Say hello to start the chat!
-              </p>
-            </div>
-          ) : (
-            chatInput.displayMessages.map((msg, index) => {
-              const prevMsg = chatInput.displayMessages[index - 1];
-              const nextMsg = chatInput.displayMessages[index + 1];
+          <div className="chat-messages-inner flex flex-col min-h-full">
+            {hasMore && (
+              <div className="flex justify-center py-2 shrink-0">
+                {loadingMore ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-primary/60" />
+                ) : (
+                  <span className="text-[10px] text-white/20 uppercase tracking-widest font-bold">
+                    Scroll up to load older messages
+                  </span>
+                )}
+              </div>
+            )}
+            {loadingHistory ? (
+              <div className="flex flex-col items-center justify-center h-full py-16 gap-3 flex-1">
+                <Loader2 className="h-6 w-6 animate-spin text-primary/60" />
+                <p className="text-xs text-white/25">Loading messages…</p>
+              </div>
+            ) : chatInput.displayMessages.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-full py-16 gap-3 text-center flex-1">
+                <MessageSquare className="h-8 w-8 text-white/10" />
+                <p className="text-xs text-white/30 font-medium">
+                  No messages here yet. Say hello to start the chat!
+                </p>
+              </div>
+            ) : (
+              chatInput.displayMessages.map((msg, index) => {
+                const prevMsg = chatInput.displayMessages[index - 1];
+                const nextMsg = chatInput.displayMessages[index + 1];
 
-              const showSeparator =
-                !prevMsg ||
-                (() => {
-                  const currentDate = new Date(msg.created_at).toDateString();
-                  const prevDate = new Date(prevMsg.created_at).toDateString();
-                  return currentDate !== prevDate;
-                })();
+                const showSeparator =
+                  !prevMsg ||
+                  (() => {
+                    const currentDate = new Date(msg.created_at).toDateString();
+                    const prevDate = new Date(prevMsg.created_at).toDateString();
+                    return currentDate !== prevDate;
+                  })();
 
-              const isGrouped = !!(
-                prevMsg &&
-                !showSeparator &&
-                prevMsg.user_id === msg.user_id &&
-                new Date(msg.created_at).getTime() - new Date(prevMsg.created_at).getTime() <
-                  5 * 60 * 1000
-              );
+                const isGrouped = !!(
+                  prevMsg &&
+                  !showSeparator &&
+                  prevMsg.user_id === msg.user_id &&
+                  new Date(msg.created_at).getTime() - new Date(prevMsg.created_at).getTime() <
+                    5 * 60 * 1000
+                );
 
-              const nextMsgHasSeparator =
-                nextMsg &&
-                (() => {
-                  const nextDate = new Date(nextMsg.created_at).toDateString();
-                  const currentDate = new Date(msg.created_at).toDateString();
-                  return nextDate !== currentDate;
-                })();
+                const nextMsgHasSeparator =
+                  nextMsg &&
+                  (() => {
+                    const nextDate = new Date(nextMsg.created_at).toDateString();
+                    const currentDate = new Date(msg.created_at).toDateString();
+                    return nextDate !== currentDate;
+                  })();
 
-              const isLastInGroup = !!(
-                !nextMsg ||
-                nextMsgHasSeparator ||
-                nextMsg.user_id !== msg.user_id ||
-                new Date(nextMsg.created_at).getTime() - new Date(msg.created_at).getTime() >=
-                  5 * 60 * 1000
-              );
+                const isLastInGroup = !!(
+                  !nextMsg ||
+                  nextMsgHasSeparator ||
+                  nextMsg.user_id !== msg.user_id ||
+                  new Date(nextMsg.created_at).getTime() - new Date(msg.created_at).getTime() >=
+                    5 * 60 * 1000
+                );
 
-              const msgReactions = reactionsMap[msg.$id] ?? EMPTY_ARRAY;
-              const msgSeenBy =
-                msg.$id === lastMyMsgId ? seenMap[msg.$id] ?? EMPTY_ARRAY : EMPTY_ARRAY;
-              const reactionsKey = msgReactions.map((r) => `${r.$id}_${r.emoji}`).join(",");
-              const seenByListKey = msgSeenBy.map((s) => s.user_id).join(",");
+                const msgReactions = reactionsMap[msg.$id] ?? EMPTY_ARRAY;
+                const msgSeenBy =
+                  msg.$id === lastMyMsgId ? seenMap[msg.$id] ?? EMPTY_ARRAY : EMPTY_ARRAY;
+                const reactionsKey = msgReactions.map((r) => `${r.$id}_${r.emoji}`).join(",");
+                const seenByListKey = msgSeenBy.map((s) => s.user_id).join(",");
 
-              return (
-                <div key={msg.$id} className={isGrouped ? "mt-1 space-y-1" : "mt-3.5 space-y-3"}>
-                  {showSeparator && (
-                    <div className="flex items-center justify-center my-6 relative select-none">
-                      <div className="absolute inset-x-0 h-px bg-white/[0.05]" />
-                      <span className="relative z-10 px-3 py-1 bg-[#0d0d0e] border border-white/[0.06] rounded-full text-[9px] font-bold text-white/35 uppercase tracking-widest shadow-md">
-                        {getDaySeparatorText(msg.created_at)}
-                      </span>
-                    </div>
-                  )}
-                  <MessageBubbleMemo
-                    msg={msg}
-                    isMe={msg.user_id === user?.$id}
-                    isAdmin={isAdmin}
-                    userId={user?.$id}
-                    isHighlighted={highlightedMsgId === msg.$id}
-                    isThisDragged={draggedMsgId === msg.$id}
-                    dragViewMode={draggedMsgId === msg.$id ? dragViewMode : "both"}
-                    onEnterDrag={handleEnterDrag}
-                    onExitDrag={handleExitDrag}
-                    onReply={handleReply}
-                    onEdit={handleEdit}
-                    onDeleteConfirm={handleDeleteConfirmOpen}
-                    onScrollToQuote={handleScrollToQuote}
-                    onImageClick={handleImageClick}
-                    seenByList={msgSeenBy}
-                    seenByListKey={seenByListKey}
-                    onStartHold={handleStartHold}
-                    onCancelHold={cancelGlobalHold}
-                    reactions={msgReactions}
-                    reactionsKey={reactionsKey}
-                    onToggleReaction={handleToggleReaction}
-                    onSeeReactions={handleOpenReactionsModal}
-                    isGrouped={isGrouped}
-                    isLastInGroup={isLastInGroup}
-                    onLockDrag={lockDragBriefly}
-                    dragLockRef={dragLockRef}
-                    programmaticScrollRef={scrollInfo.programmaticScrollRef}
-                  />
-                </div>
-              );
-            })
-          )}
+                return (
+                  <div key={msg.$id} className={isGrouped ? "mt-1 space-y-1" : "mt-3.5 space-y-3"}>
+                    {showSeparator && (
+                      <div className="flex items-center justify-center my-6 relative select-none">
+                        <div className="absolute inset-x-0 h-px bg-white/[0.05]" />
+                        <span className="relative z-10 px-3 py-1 bg-[#0d0d0e] border border-white/[0.06] rounded-full text-[9px] font-bold text-white/35 uppercase tracking-widest shadow-md">
+                          {getDaySeparatorText(msg.created_at)}
+                        </span>
+                      </div>
+                    )}
+                    <MessageBubbleMemo
+                      msg={msg}
+                      isMe={msg.user_id === user?.$id}
+                      isAdmin={isAdmin}
+                      userId={user?.$id}
+                      isHighlighted={highlightedMsgId === msg.$id}
+                      isThisDragged={draggedMsgId === msg.$id}
+                      dragViewMode={draggedMsgId === msg.$id ? dragViewMode : "both"}
+                      onEnterDrag={handleEnterDrag}
+                      onExitDrag={handleExitDrag}
+                      onReply={handleReply}
+                      onEdit={handleEdit}
+                      onDeleteConfirm={handleDeleteConfirmOpen}
+                      onScrollToQuote={handleScrollToQuote}
+                      onImageClick={handleImageClick}
+                      seenByList={msgSeenBy}
+                      seenByListKey={seenByListKey}
+                      onStartHold={handleStartHold}
+                      onCancelHold={cancelGlobalHold}
+                      reactions={msgReactions}
+                      reactionsKey={reactionsKey}
+                      onToggleReaction={handleToggleReaction}
+                      onSeeReactions={handleOpenReactionsModal}
+                      isGrouped={isGrouped}
+                      isLastInGroup={isLastInGroup}
+                      onLockDrag={lockDragBriefly}
+                      dragLockRef={dragLockRef}
+                      programmaticScrollRef={scrollInfo.programmaticScrollRef}
+                      messagesEndRef={messagesEndRef}
+                      scrollContainerRef={scrollContainerRef}
+                    />
+                  </div>
+                );
+              })
+            )}
 
-          {/* Typing indicator */}
-          <AnimatePresence>
-            {typers.length > 0 && <TypingIndicator typers={typers} />}
-          </AnimatePresence>
+            {/* Typing indicator */}
+            <AnimatePresence>
+              {typers.length > 0 && <TypingIndicator typers={typers} />}
+            </AnimatePresence>
 
-          <div ref={messagesEndRef} />
+            <div ref={messagesEndRef} />
+          </div>
         </div>
 
         {/* ── Input bar ── */}
@@ -911,5 +958,77 @@ export function Chatroom() {
         onClose={() => setReactionsModalMsgId(null)}
       />
     </>
+  );
+}
+
+export function Chatroom() {
+  const [chatDisabled, setChatDisabled] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(true);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const checkStatus = async () => {
+      try {
+        const local = localStorage.getItem("hb_homepage_config");
+        if (local) {
+          const parsed = JSON.parse(local);
+          setChatDisabled(!!parsed.chatroomDisabled);
+        }
+        // Fetch fresh config from database to ensure accuracy
+        const doc = await databases.getDocument("nakli_bkp_db", "homepage_config", "settings");
+        const parsed = JSON.parse(doc.config);
+        setChatDisabled(!!parsed.chatroomDisabled);
+        localStorage.setItem("hb_homepage_config", doc.config);
+      } catch (e) {
+        console.warn("Failed to check chatroom status:", e);
+      } finally {
+        setCheckingStatus(false);
+      }
+    };
+    checkStatus();
+  }, []);
+
+  if (checkingStatus) {
+    return (
+      <div className="min-h-[70vh] flex flex-col items-center justify-center bg-[#0d0d0e]">
+        <Loader2 className="h-6 w-6 animate-spin text-rose-500 mb-2" />
+        <p className="text-xs text-white/25">Checking chatroom status…</p>
+      </div>
+    );
+  }
+
+  if (chatDisabled) {
+    return (
+      <div className="min-h-[80vh] flex flex-col items-center justify-center px-6 py-12 text-center bg-[#0d0d0e] relative overflow-hidden">
+        {/* Glow backgrounds */}
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-rose-500/10 blur-[120px] pointer-events-none" />
+        
+        <div className="relative z-10 max-w-md w-full space-y-6">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-center shadow-lg shadow-rose-500/5 animate-pulse">
+            <AlertTriangle className="h-8 w-8 text-rose-500" />
+          </div>
+          
+          <div className="space-y-2">
+            <h1 className="font-display font-black text-2xl uppercase tracking-wider text-zinc-100">Chatroom Offline</h1>
+            <p className="text-sm text-zinc-400 leading-relaxed font-light">
+              The chatroom is temporarily offline by administrators for optimization and maintenance. We will be back shortly!
+            </p>
+          </div>
+          
+          <button
+            onClick={() => navigate(-1)}
+            className="inline-flex items-center justify-center gap-2 px-6 h-11 bg-zinc-900 border border-zinc-800 hover:border-zinc-700/80 hover:bg-zinc-800/60 rounded-xl text-zinc-300 text-xs font-semibold uppercase tracking-wider transition-all"
+          >
+            <ChevronLeft className="h-4 w-4" /> Go Back
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <EmbedLoadingProvider>
+      <ChatroomInner />
+    </EmbedLoadingProvider>
   );
 }
