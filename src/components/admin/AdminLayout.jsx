@@ -115,7 +115,7 @@ function AdminSidebarContent() {
 
   const adminLinks = [
     { name: "Admin Home", path: "/admin", icon: ShieldAlert },
-    { name: "Quota Stats", path: "/admin/stats", icon: Activity },
+    { name: "Stats & Analytics", path: "/admin/stats", icon: Activity },
     { name: "Verified Milestones", path: "/admin/milestones", icon: Database },
     { name: "Quizzes", path: "/admin/quizzes", icon: CheckSquare },
     { name: "Users", path: "/admin/users", icon: Users },

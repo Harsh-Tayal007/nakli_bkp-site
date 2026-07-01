@@ -22,6 +22,7 @@ import { getFollowers, getFollowing } from "@/services/user/followService";
 import { useBookmarks } from "@/hooks/forum/useBookmarks";
 import { useToast } from "@/context/ToastContext";
 import { saveImageToDevice } from "@/lib/saveMedia";
+import { preloadThreadVotes } from "@/hooks/forum/useThreadVotes";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const COLLECTION_ID = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "users";
@@ -680,6 +681,7 @@ export function UserProfile() {
 
   const [bookmarkAuthorsMap, setBookmarkAuthorsMap] = useState({});
   useEffect(() => {
+    if (activeTab !== "saved") return;
     if (!bookmarks.length) return;
     const ids = Array.from(new Set(bookmarks.map(t => t.authorId))).filter(id => !bookmarkAuthorsMap[id]);
     if (!ids.length) return;
@@ -696,7 +698,7 @@ export function UserProfile() {
         setBookmarkAuthorsMap(prev => ({ ...prev, ...map }));
       } catch (e) { console.error(e); }
     })();
-  }, [bookmarks]);
+  }, [bookmarks, activeTab]);
 
   const { data: pinnedThread, setData: setPinnedThread } = useQuery(
     cacheKey("pinned-thread", profile?.pinned_thread_id),
@@ -772,6 +774,12 @@ export function UserProfile() {
       ];
       const res = await databases.listDocuments(DATABASE_ID, "forum_threads", q);
       const docs = res.documents;
+      
+      const { user: loggedInUser } = useAuthStore.getState();
+      if (loggedInUser && docs.length > 0) {
+        preloadThreadVotes(loggedInUser.$id, docs.map(d => d.$id));
+      }
+
       if (reset) {
         setThreads(docs);
         setThreadsOff(docs.length);
@@ -820,16 +828,25 @@ export function UserProfile() {
     finally { loadingCRef.current = false; setLoadingC(false); }
   }, [profile?.user_id, commentsFilter]);
 
-  /* Re-fetch on filter change */
-  useEffect(() => { if (profile?.user_id) fetchThreads(true, 0); }, [postsFilter, profile?.user_id]);
-  useEffect(() => { if (profile?.user_id) fetchComments(true, 0); }, [commentsFilter, profile?.user_id]);
+  /* Re-fetch on filter change or initial load */
+  useEffect(() => {
+    if (profile?.user_id && activeTab === "posts") {
+      fetchThreads(true, 0);
+    }
+  }, [postsFilter, profile?.user_id, activeTab]);
 
-  /* Initial fetch on tab switch */
+  useEffect(() => {
+    if (profile?.user_id && activeTab === "comments") {
+      fetchComments(true, 0);
+    }
+  }, [commentsFilter, profile?.user_id, activeTab]);
+
+  /* Fallback initial fetch on tab switch if not loaded */
   useEffect(() => {
     if (!profile?.user_id) return;
     if (activeTab === "posts" && threads.length === 0) fetchThreads(true, 0);
     if (activeTab === "comments" && comments.length === 0) fetchComments(true, 0);
-  }, [activeTab, profile?.user_id]);
+  }, [activeTab, profile?.user_id, threads.length, comments.length]);
 
   /* ─── Infinite scroll sentinels ─── */
   const threadsOffRef = useRef(0);

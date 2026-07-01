@@ -14,7 +14,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { getCache, setCache } from "@/lib/queryCache";
+import { getCache, setCache, getOrFetch } from "@/lib/queryCache";
 
 /**
  * @template T
@@ -54,8 +54,9 @@ export function useQuery(key, asyncFn, options = {}) {
       setLoading(true);
       setError(null);
       try {
-        const result = await asyncFnRef.current();
-        setCache(key, result, ttl);
+        const result = force
+          ? await asyncFnRef.current().then(res => { setCache(key, res, ttl); return res; })
+          : await getOrFetch(key, asyncFnRef.current, ttl);
         setData(result);
       } catch (err) {
         console.error(`[useQuery] key="${key}"`, err);

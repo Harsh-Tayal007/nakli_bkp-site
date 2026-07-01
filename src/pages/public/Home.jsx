@@ -1,5 +1,5 @@
 // src/pages/public/Home.jsx
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@/hooks/useQuery";
 import { cacheKey } from "@/lib/queryCache";
@@ -79,9 +79,6 @@ function StepCard({ number, title, children, isExpanded, onToggle }) {
 const DETAILED_CHANGELOGS = {
   "1.8.0": [
     "Merchandise Carousel visibility toggle in Artist Hub Editor",
-    "Admin Stats: real-time Appwrite DB reads & writes quota tracking",
-    "Admin Stats: page-wise daily request graph (Recharts)",
-    "Cloudflare KV-backed stats worker with page-view tracking",
     "Chatroom status check fix — chatroom gating now loads correctly",
     "Merch carousel show/hide persisted to Appwrite artist profile"
   ],
@@ -230,10 +227,6 @@ export function Home() {
   const [cfg, setCfg] = useState(DEFAULT_CONFIG);
   const { user } = useAuthStore();
 
-  const [latestApk, setLatestApk] = useState(null);
-  const [pastReleases, setPastReleases] = useState([]);
-  const [mockupConfig, setMockupConfig] = useState(null);
-
   const [expandedStep, setExpandedStep] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [downloadingFileId, setDlId] = useState(null);
@@ -303,18 +296,33 @@ export function Home() {
       } catch (e) { console.warn("Config fetch failed", e); }
       return null;
     },
-    { ttl: 5 * 60 * 1000 }
+    { ttl: 2 * 60 * 60 * 1000 }
   );
 
   useEffect(() => { if (dbCfg) setCfg(dbCfg); }, [dbCfg]);
 
-  useEffect(() => {
-    (async () => {
-      try { setLatestApk(await apkService.getLatest()); } catch (e) { console.warn(e); }
-      try { setPastReleases((await apkService.list(15, 0)).documents); } catch (e) { console.warn(e); }
-      try { setMockupConfig(await mockupService.getConfig()); } catch (e) { console.warn(e); }
-    })();
-  }, []);
+  // ── APK releases list — cached for 15 min, re-runs when config resolves ──
+  const { data: pastReleasesData } = useQuery(
+    cacheKey("apk", "list"),
+    () => apkService.list(15, 0),
+    { ttl: 2 * 60 * 60 * 1000 }
+  );
+  const pastReleases = pastReleasesData?.documents ?? [];
+
+  // ── Derive latestApk from the list — eliminates a separate getLatest() call ──
+  const latestApk = useMemo(() => {
+    if (!pastReleases.length) return null;
+    const activeId = dbCfg?.activeReleaseId;
+    if (activeId) return pastReleases.find(r => r.$id === activeId) ?? pastReleases[0] ?? null;
+    return pastReleases[0] ?? null;
+  }, [pastReleases, dbCfg]);
+
+  // ── Mockup config — cached for 15 min ──
+  const { data: mockupConfig } = useQuery(
+    cacheKey("mockup", "config"),
+    () => mockupService.getConfig(),
+    { ttl: 2 * 60 * 60 * 1000 }
+  );
 
   useEffect(() => {
     const prev = document.title;

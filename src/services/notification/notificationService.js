@@ -174,66 +174,56 @@ export async function createNotification({
 
 /**
  * Fetch merged private & broadcast notifications for a recipient, sorted by $createdAt desc.
+ * Consolidated into exactly 1 network query using Appwrite OR-query.
  */
 export async function getNotifications(recipientId, { limit = 30, offset = 0, userRegistrationDate = null } = {}) {
   if (!recipientId) return [];
 
-  // Fetch private notifications
-  const privatePromise = databases.listDocuments(DATABASE_ID, NOTIF_COL, [
-    Query.equal("recipientId", recipientId),
-    Query.orderDesc("$createdAt"),
-    Query.limit(limit + offset),
-  ]);
-
-  // Fetch broadcast notifications
-  const broadcastQueries = [
-    Query.equal("recipientId", "broadcast"),
+  const queries = [
+    Query.equal("recipientId", [recipientId, "broadcast"]),
     Query.orderDesc("$createdAt"),
     Query.limit(limit + offset),
   ];
+
   if (userRegistrationDate) {
-    broadcastQueries.push(Query.greaterThanEqual("$createdAt", userRegistrationDate));
+    queries.push(Query.greaterThanEqual("$createdAt", userRegistrationDate));
   }
-  const broadcastPromise = databases.listDocuments(DATABASE_ID, NOTIF_COL, broadcastQueries);
 
-  const [privateRes, broadcastRes] = await Promise.all([privatePromise, broadcastPromise]);
+  const res = await databases.listDocuments(DATABASE_ID, NOTIF_COL, queries);
+  let docs = res.documents;
 
-  let broadcastDocs = broadcastRes.documents;
   // On web (non-native), filter out app OTA update notifications pointing to /updates
   if (!Capacitor.isNativePlatform()) {
-    broadcastDocs = broadcastDocs.filter(doc => doc.actionUrl !== "/updates");
+    docs = docs.filter(doc => doc.actionUrl !== "/updates");
   }
 
-  // Merge, sort, and slice for pagination
-  const merged = [...privateRes.documents, ...broadcastDocs]
-    .sort((a, b) => new Date(b.$createdAt).getTime() - new Date(a.$createdAt).getTime());
-
-  return merged.slice(offset, offset + limit);
+  return docs.slice(offset, offset + limit);
 }
 
 /**
  * Fetch total unread notifications count, accounting for read broadcasts tracking.
+ * Consolidated into exactly 1 network query using Appwrite OR-query.
  */
 export async function getUnreadCount(recipientId, userRegistrationDate = null) {
   if (!recipientId) return 0;
 
-  // 1. Unread private count
-  const privateRes = await databases.listDocuments(DATABASE_ID, NOTIF_COL, [
-    Query.equal("recipientId", recipientId),
-    Query.equal("read", false),
-    Query.limit(1),
-  ]);
-
-  // 2. Unread broadcast count
-  const broadcastQueries = [
-    Query.equal("recipientId", "broadcast"),
+  const queries = [
+    Query.equal("recipientId", [recipientId, "broadcast"]),
     Query.equal("read", false),
     Query.limit(100),
   ];
+
   if (userRegistrationDate) {
-    broadcastQueries.push(Query.greaterThanEqual("$createdAt", userRegistrationDate));
+    queries.push(Query.greaterThanEqual("$createdAt", userRegistrationDate));
   }
-  const broadcastRes = await databases.listDocuments(DATABASE_ID, NOTIF_COL, broadcastQueries);
+
+  const res = await databases.listDocuments(DATABASE_ID, NOTIF_COL, queries);
+  let docs = res.documents;
+
+  // On web (non-native), filter out app OTA update notifications pointing to /updates
+  if (!Capacitor.isNativePlatform()) {
+    docs = docs.filter(doc => doc.actionUrl !== "/updates");
+  }
 
   // Subtract read broadcasts from local storage tracker
   let readBroadcasts = [];
@@ -241,15 +231,14 @@ export async function getUnreadCount(recipientId, userRegistrationDate = null) {
     readBroadcasts = JSON.parse(localStorage.getItem(`hb_read_broadcasts_${recipientId}`) || "[]");
   } catch { /* ignore */ }
 
-  let broadcastDocs = broadcastRes.documents;
-  // On web (non-native), filter out app OTA update notifications pointing to /updates
-  if (!Capacitor.isNativePlatform()) {
-    broadcastDocs = broadcastDocs.filter(doc => doc.actionUrl !== "/updates");
-  }
+  const finalUnreads = docs.filter(doc => {
+    if (doc.recipientId === "broadcast") {
+      return !readBroadcasts.includes(doc.$id);
+    }
+    return true; // private unread
+  });
 
-  const unreadBroadcastsCount = broadcastDocs.filter(doc => !readBroadcasts.includes(doc.$id)).length;
-
-  return privateRes.total + unreadBroadcastsCount;
+  return finalUnreads.length;
 }
 
 /**

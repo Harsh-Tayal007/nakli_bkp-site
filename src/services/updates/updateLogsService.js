@@ -1,5 +1,6 @@
 import { databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
+import { clearCache } from "@/lib/queryCache";
 
 const DATABASE_ID = "nakli_bkp_db";
 const COLLECTION_ID = "update_logs";
@@ -72,24 +73,28 @@ export const updateLogsService = {
     };
 
     try {
-      return await databases.createDocument(
+      const doc = await databases.createDocument(
         DATABASE_ID,
         COLLECTION_ID,
         ID.unique(),
         defaultData
       );
+      clearCache("updates");
+      return doc;
     } catch (err) {
       if (err.message?.includes("Unknown attribute") || err.message?.includes("structure")) {
         console.warn("updateLogsService.create: type or shortSummary not found, falling back to legacy schema creation", err);
         const legacyData = { ...defaultData };
         delete legacyData.type;
         delete legacyData.shortSummary;
-        return await databases.createDocument(
+        const doc = await databases.createDocument(
           DATABASE_ID,
           COLLECTION_ID,
           ID.unique(),
           legacyData
         );
+        clearCache("updates");
+        return doc;
       }
       throw err;
     }
@@ -111,24 +116,28 @@ export const updateLogsService = {
     }
 
     try {
-      return await databases.updateDocument(
+      const doc = await databases.updateDocument(
         DATABASE_ID,
         COLLECTION_ID,
         id,
         updatedData
       );
+      clearCache("updates");
+      return doc;
     } catch (err) {
       if (err.message?.includes("Unknown attribute") || err.message?.includes("structure")) {
         console.warn("updateLogsService.update: type or shortSummary not found, falling back to legacy schema update", err);
         const legacyData = { ...updatedData };
         delete legacyData.type;
         delete legacyData.shortSummary;
-        return await databases.updateDocument(
+        const doc = await databases.updateDocument(
           DATABASE_ID,
           COLLECTION_ID,
           id,
           legacyData
         );
+        clearCache("updates");
+        return doc;
       }
       throw err;
     }
@@ -139,7 +148,9 @@ export const updateLogsService = {
    * @param {string} id - Appwrite document ID.
    */
   async delete(id) {
-    return await databases.deleteDocument(DATABASE_ID, COLLECTION_ID, id);
+    const result = await databases.deleteDocument(DATABASE_ID, COLLECTION_ID, id);
+    clearCache("updates");
+    return result;
   }
 };
 

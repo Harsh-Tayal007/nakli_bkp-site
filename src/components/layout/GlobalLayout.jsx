@@ -134,7 +134,7 @@ export function GlobalLayout() {
       return DEFAULT_FOOTER_CONFIG;
     },
     {
-      ttl: 10 * 60 * 1000,
+      ttl: 2 * 60 * 60 * 1000,
       initialData: DEFAULT_FOOTER_CONFIG,
     }
   );

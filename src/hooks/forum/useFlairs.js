@@ -1,41 +1,35 @@
 import { useState, useEffect, useCallback } from "react";
 import { fetchFlairs } from "@/services/forum/flairService";
-
-let flairsCache = null;
-let lastFetched = 0;
-const TTL = 60 * 1000; // 60 seconds
+import { getOrFetch, clearCache, cacheKey } from "@/lib/queryCache";
 
 /**
  * Shared in-memory cache clearing utility
  */
 export const invalidateFlairsCache = () => {
-  flairsCache = null;
-  lastFetched = 0;
+  clearCache("forum::flairs");
 };
 
 /**
- * Custom hook to fetch dynamic flairs with a 60-second in-memory TTL cache
- * Safe from duplicate database queries across multiple component renders
+ * Custom hook to fetch dynamic flairs with a 15-minute global TTL cache
+ * Safe from duplicate database queries across multiple component renders and iframes
  * @returns {object}
  */
 export function useFlairs() {
-  const [flairs, setFlairs] = useState(flairsCache || []);
-  const [loading, setLoading] = useState(!flairsCache);
+  const [flairs, setFlairs] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   const loadFlairs = useCallback(async (force = false) => {
-    const now = Date.now();
-    if (!force && flairsCache && (now - lastFetched < TTL)) {
-      setFlairs(flairsCache);
-      setLoading(false);
-      return;
-    }
-    
     setLoading(true);
     try {
-      const data = await fetchFlairs();
-      flairsCache = data;
-      lastFetched = Date.now();
-      setFlairs(data);
+      if (force) {
+        clearCache("forum::flairs");
+      }
+      const data = await getOrFetch(
+        cacheKey("forum", "flairs"),
+        fetchFlairs,
+        15 * 60 * 1000 // 15 minutes TTL
+      );
+      setFlairs(data || []);
     } catch (err) {
       console.error("[useFlairs] Failed to load flairs:", err);
     } finally {
@@ -48,7 +42,6 @@ export function useFlairs() {
   }, [loadFlairs]);
 
   const refetch = useCallback(() => {
-    invalidateFlairsCache();
     return loadFlairs(true);
   }, [loadFlairs]);
 

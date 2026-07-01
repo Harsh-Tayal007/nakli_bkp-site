@@ -25,7 +25,15 @@ function clearCache() {
 }
 
 /* ─── Background revalidation (no UI block) ─── */
+let _lastRevalidationTime = 0;
+const REVALIDATION_COOLDOWN = 5 * 60 * 1000; // 5 minutes
+
 async function revalidateInBackground(set, get) {
+  const now = Date.now();
+  if (now - _lastRevalidationTime < REVALIDATION_COOLDOWN) {
+    return; // session is fresh enough
+  }
+  _lastRevalidationTime = now;
   try {
     const user = await account.get();
     let profile = null;
@@ -44,7 +52,9 @@ async function revalidateInBackground(set, get) {
     set({ user, profile, isNewUser: false });
   } catch {
     // Session expired or network issue — clear state
-    clearCache();
+    if (get().user) {
+      clearCache();
+    }
     set({ user: null, profile: null, isNewUser: false, sessionChecked: true });
   }
 }
@@ -128,10 +138,13 @@ export const useAuthStore = create((set, get) => ({
         }
       }
       writeCache(user, profile);
+      _lastRevalidationTime = Date.now();
       // Single atomic set — no race condition possible
       set({ user, profile, isNewUser: isNew, isLoading: false, sessionChecked: true });
     } catch {
-      clearCache();
+      if (get().user) {
+        clearCache();
+      }
       set({ user: null, profile: null, isNewUser: false, isLoading: false, sessionChecked: true });
     }
   },

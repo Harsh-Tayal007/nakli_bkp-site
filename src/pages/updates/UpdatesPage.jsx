@@ -4,9 +4,11 @@
  * Theme: Dark streetwear / community platform
  */
 
-import { useState, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { Megaphone, Pin, Loader2, Calendar, ChevronDown, Zap } from "lucide-react";
 import { sortUpdateLogs, updateLogsService } from "@/services/updates/updateLogsService";
+import { useQuery } from "@/hooks/useQuery";
+import { cacheKey } from "@/lib/queryCache";
 import { motion, AnimatePresence } from "framer-motion";
 import { Capacitor } from "@capacitor/core";
 import DOMPurify from "dompurify";
@@ -41,28 +43,20 @@ function fmtDate(iso) {
 }
 
 export function UpdatesPage() {
-  const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [activeFilter, setActiveFilter] = useState("all");
   const [expandedLogId, setExpandedLogId] = useState(null);
 
-  useEffect(() => {
-    async function fetchLogs() {
-      try {
-        setLoading(true);
-        const logType = Capacitor.isNativePlatform() ? "app" : "site";
-        const data = await updateLogsService.list(true, logType);
-        setLogs(sortUpdateLogs(data));
-        setError(null);
-      } catch (err) {
-        setError("Unable to load latest updates. Please try again later.");
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchLogs();
-  }, []);
+  const logType = Capacitor.isNativePlatform() ? "app" : "site";
+
+  const { data: rawLogs, loading, error } = useQuery(
+    cacheKey("updates", "list", logType),
+    () => updateLogsService.list(true, logType),
+    { ttl: 10 * 60 * 1000 } // cache for 10 minutes
+  );
+
+  const logs = useMemo(() => {
+    return sortUpdateLogs(rawLogs ?? []);
+  }, [rawLogs]);
 
   const toggleExpand = (id) =>
     setExpandedLogId(prev => prev === id ? null : id);

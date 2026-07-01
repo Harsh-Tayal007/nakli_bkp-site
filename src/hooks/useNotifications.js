@@ -13,6 +13,7 @@ import {
 import { usePush } from "@/context/PushNotificationContext";
 import { drainNotificationQueue } from "@/utils/notificationQueue";
 import { isChatroomActive } from "@/utils/chatroomPresence";
+import { getOrFetch, clearCache, cacheKey } from "@/lib/queryCache";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const NOTIF_COL = import.meta.env.VITE_APPWRITE_COLLECTION_NOTIFICATIONS || "notifications";
@@ -25,6 +26,8 @@ const TYPE_VERB = {
   streak: "streak reminder",
   system: "system alert",
 };
+
+const FOCUS_SYNC_THROTTLE = 5 * 60 * 1000; // 5 minutes throttle
 
 export default function useNotifications() {
   const { user, profile } = useAuthStore();
@@ -41,8 +44,13 @@ export default function useNotifications() {
   const sendLocalRef = useRef(sendLocal);
   useEffect(() => { sendLocalRef.current = sendLocal; }, [sendLocal]);
 
-  // Deduplicate realtime events — guards against duplicate subscriptions
   const processedIdsRef = useRef(new Set());
+  const hasFetchedRef = useRef(false);
+  const prevUserIdRef = useRef(userId);
+  if (prevUserIdRef.current !== userId) {
+    prevUserIdRef.current = userId;
+    hasFetchedRef.current = false;
+  }
 
   // ── Fetch notifications & unread count ───────────────────────────────────
   const fetchAll = useCallback(async (showSpinner = false) => {
@@ -50,8 +58,16 @@ export default function useNotifications() {
     if (showSpinner) setIsLoading(true);
     try {
       // 1. Fetch from Appwrite
-      const docs = await getNotifications(userId, { limit: 40, userRegistrationDate: registrationDate });
-      const count = await getUnreadCount(userId, registrationDate);
+      const docs = await getOrFetch(
+        cacheKey("user", "notifications", userId),
+        () => getNotifications(userId, { limit: 40, userRegistrationDate: registrationDate }),
+        5 * 60 * 1000
+      );
+      const count = await getOrFetch(
+        cacheKey("user", "notification_count", userId),
+        () => getUnreadCount(userId, registrationDate),
+        5 * 60 * 1000
+      );
 
       // Trigger background delivery telemetry for undelivered notifications
       const undeliveredIds = docs.filter(d => !d.delivered).map(d => d.$id);
@@ -93,11 +109,19 @@ export default function useNotifications() {
   // ── Initial load & Visibility change listener ────────────────────────────
   useEffect(() => {
     if (!userId) return;
-    fetchAll(true);
+    if (!hasFetchedRef.current) {
+      hasFetchedRef.current = true;
+      fetchAll(true);
+    }
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        fetchAll(false); // quietly sync when tab gains focus
+        const now = Date.now();
+        const lastSync = window._hb_lastFocusSync || 0;
+        if (now - lastSync > FOCUS_SYNC_THROTTLE) {
+          window._hb_lastFocusSync = now;
+          fetchAll(false); // quietly sync when tab gains focus
+        }
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -105,6 +129,8 @@ export default function useNotifications() {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [userId, fetchAll]);
+
+
 
   // ── Realtime listener ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -124,6 +150,8 @@ export default function useNotifications() {
       const isDelete = events.some((e) => e.includes(".delete"));
 
       if (isCreate) {
+        clearCache(`user::notifications::${userId}`);
+        clearCache(`user::notification_count::${userId}`);
         // Deduplicate — multiple active subscriptions can fire for the same event
         if (processedIdsRef.current.has(payload.$id)) return;
         processedIdsRef.current.add(payload.$id);
@@ -201,6 +229,8 @@ export default function useNotifications() {
       }
 
       if (isUpdate) {
+        clearCache(`user::notifications::${userId}`);
+        clearCache(`user::notification_count::${userId}`);
         const key = `hb_read_broadcasts_${userId}`;
         const readBroadcasts = JSON.parse(localStorage.getItem(key) || "[]");
 
@@ -220,6 +250,8 @@ export default function useNotifications() {
       }
 
       if (isDelete) {
+        clearCache(`user::notifications::${userId}`);
+        clearCache(`user::notification_count::${userId}`);
         setNotifications((prev) => prev.filter((n) => n.$id !== payload.$id));
         const count = await getUnreadCount(userId);
         setUnreadCount(count);
@@ -238,11 +270,14 @@ export default function useNotifications() {
       prev.map((n) => (n.$id === notifId ? { ...n, read: true } : n))
     );
     setUnreadCount((c) => Math.max(0, c - 1));
-
+    clearCache(`user::notifications::${userId}`);
+    clearCache(`user::notification_count::${userId}`);
+ 
     try {
       await markAsRead(notifId, userId);
     } catch (err) {
-      // Rollback on failure
+      clearCache(`user::notifications::${userId}`);
+      clearCache(`user::notification_count::${userId}`);
       fetchAll(false);
     }
   }, [userId, fetchAll]);
@@ -252,10 +287,14 @@ export default function useNotifications() {
     // Optimistic UI update
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     setUnreadCount(0);
-
+    clearCache(`user::notifications::${userId}`);
+    clearCache(`user::notification_count::${userId}`);
+ 
     try {
       await markAllAsRead(userId);
     } catch (err) {
+      clearCache(`user::notifications::${userId}`);
+      clearCache(`user::notification_count::${userId}`);
       fetchAll(false);
     }
   }, [userId, fetchAll]);
@@ -269,10 +308,14 @@ export default function useNotifications() {
     if (deletedNotif && !deletedNotif.read) {
       setUnreadCount((c) => Math.max(0, c - 1));
     }
-
+    clearCache(`user::notifications::${userId}`);
+    clearCache(`user::notification_count::${userId}`);
+ 
     try {
       await deleteNotification(notifId);
     } catch (err) {
+      clearCache(`user::notifications::${userId}`);
+      clearCache(`user::notification_count::${userId}`);
       fetchAll(false);
     }
   }, [userId, notifications, fetchAll]);

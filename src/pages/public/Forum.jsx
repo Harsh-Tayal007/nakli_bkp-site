@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
+import { getCache, setCache, cacheKey } from "@/lib/queryCache";
 import { AnimatePresence, motion } from "framer-motion";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -797,12 +798,31 @@ export function Forum() {
     }
   };
 
-  /* Author profile lookup */
+  /* Author profile lookup — cached per user-id to survive filter changes and revisits */
   const [profilesMap, setProfilesMap] = useState({});
   useEffect(() => {
     if (threads.length === 0) return;
-    const authorIds = Array.from(new Set(threads.map(t => t.authorId))).filter(id => !profilesMap[id]);
+    // Only fetch authorIds not yet in profilesMap AND not in queryCache
+    const authorIds = Array.from(new Set(threads.map(t => t.authorId))).filter(id => {
+      if (!id) return false;
+      if (profilesMap[id]) return false;              // already in local state
+      const cached = getCache(cacheKey("profile", "user", id));
+      return cached === undefined;                    // not in global cache either
+    });
+
+    // Hydrate profilesMap from global cache for IDs we already have cached
+    const cachedProfiles = {};
+    Array.from(new Set(threads.map(t => t.authorId))).forEach(id => {
+      if (!id || profilesMap[id]) return;
+      const cached = getCache(cacheKey("profile", "user", id));
+      if (cached !== undefined) cachedProfiles[id] = cached;
+    });
+    if (Object.keys(cachedProfiles).length > 0) {
+      setProfilesMap(prev => ({ ...prev, ...cachedProfiles }));
+    }
+
     if (authorIds.length === 0) return;
+
     const fetchProfiles = async () => {
       try {
         const chunk = (arr, size) =>
@@ -813,14 +833,19 @@ export function Forum() {
           )
         );
         const newProfiles = {};
-        responses.flatMap(r => r.documents).forEach(u => { newProfiles[u.user_id] = u; });
+        responses.flatMap(r => r.documents).forEach(u => {
+          newProfiles[u.user_id] = u;
+          // Cache each profile for 10 minutes so revisits skip this query
+          setCache(cacheKey("profile", "user", u.user_id), u, 10 * 60 * 1000);
+        });
         setProfilesMap(prev => ({ ...prev, ...newProfiles }));
       } catch (e) {
         console.error("[Forum] Failed to fetch author profiles:", e);
       }
     };
     fetchProfiles();
-  }, [threads]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threads.length, flairId, search]);
 
   /* Infinite scroll */
   const observerRef = useRef(null);

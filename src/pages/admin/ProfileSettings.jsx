@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useAuthStore } from "@/store/useAuthStore";
 import { account, databases, ID } from "@/lib/appwrite";
+import { getOrFetch, clearCache, cacheKey } from "@/lib/queryCache";
 import {
   Loader2, Camera, Share2, Check, AlertTriangle,
   Upload, Award, Clock, X, User, FileText,
@@ -601,7 +602,7 @@ function MobileNav({ active, onChange }) {
    Main export
 ───────────────────────────────────────────────────────────────── */
 export function ProfileSettings() {
-  const { user, setProfile: setGlobalProfile } = useAuthStore();
+  const { user, profile: globalProfile, setProfile: setGlobalProfile } = useAuthStore();
   const push = usePush();
 
   /* ── Custom confirm modal state ── */
@@ -687,14 +688,29 @@ export function ProfileSettings() {
     return () => document.head.removeChild(el);
   }, []);
 
-  /* ── Fetch profile ── */
+  /* ── Populate form or initialize profile ── */
   useEffect(() => {
-    if (!user) return;
+    if (!user?.$id) return;
+    if (globalProfile) {
+      setProfile(globalProfile);
+      setUsername(globalProfile.username || "");
+      setBio(globalProfile.bio || "");
+      setAvatarUrl(globalProfile.avatar_url || "");
+      setCoverUrl(globalProfile.cover_url || "");
+      setInstagram(globalProfile.instagram_link || "");
+      setTwitter(globalProfile.twitter_link || "");
+      setDiscord(globalProfile.discord_link || "");
+      setReddit(globalProfile.reddit_link || "");
+      setLoading(false);
+      return;
+    }
+
     (async () => {
       try {
         setLoading(true);
         const doc = await databases.getDocument(DATABASE_ID, COLLECTION_ID, user.$id);
         setProfile(doc);
+        setGlobalProfile(doc);
         setUsername(doc.username || "");
         setBio(doc.bio || "");
         setAvatarUrl(doc.avatar_url || "");
@@ -703,23 +719,6 @@ export function ProfileSettings() {
         setTwitter(doc.twitter_link || "");
         setDiscord(doc.discord_link || "");
         setReddit(doc.reddit_link || "");
-
-        // Fetch preferences
-        try {
-          const prefs = await account.getPrefs();
-          setNotifyReply(prefs.notify_reply ?? true);
-          setNotifyMention(prefs.notify_mention ?? true);
-          setNotifyFollow(prefs.notify_follow ?? true);
-          setNotifyStreak(prefs.notify_streak ?? true);
-          setNotifySystem(prefs.notify_system ?? true);
-          setNotifyBroadcast(prefs.notify_broadcast ?? true);
-          setQuietHoursEnabled(prefs.quiet_hours_enabled ?? false);
-          setQuietHoursStart(prefs.quiet_hours_start ?? "22:00");
-          setQuietHoursEnd(prefs.quiet_hours_end ?? "08:00");
-          setQuietHoursTimezone(prefs.quiet_hours_timezone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"));
-        } catch (prefErr) {
-          console.warn("Failed to load notification preferences:", prefErr.message);
-        }
       } catch (error) {
         if (error.code === 404) {
           const defaultUsername = user.name.toLowerCase().replace(/[^a-z0-9]/g, "") + Math.floor(Math.random() * 1000);
@@ -745,20 +744,49 @@ export function ProfileSettings() {
         }
       } finally { setLoading(false); }
     })();
-  }, [user, setGlobalProfile]);
+  }, [user?.$id, globalProfile, setGlobalProfile]);
+
+  /* ── Fetch account preferences ── */
+  useEffect(() => {
+    if (!user?.$id) return;
+    (async () => {
+      try {
+        const prefs = await getOrFetch(
+          cacheKey("user", "prefs", user.$id),
+          () => account.getPrefs(),
+          1 * 60 * 1000
+        );
+        setNotifyReply(prefs.notify_reply ?? true);
+        setNotifyMention(prefs.notify_mention ?? true);
+        setNotifyFollow(prefs.notify_follow ?? true);
+        setNotifyStreak(prefs.notify_streak ?? true);
+        setNotifySystem(prefs.notify_system ?? true);
+        setNotifyBroadcast(prefs.notify_broadcast ?? true);
+        setQuietHoursEnabled(prefs.quiet_hours_enabled ?? false);
+        setQuietHoursStart(prefs.quiet_hours_start ?? "22:00");
+        setQuietHoursEnd(prefs.quiet_hours_end ?? "08:00");
+        setQuietHoursTimezone(prefs.quiet_hours_timezone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"));
+      } catch (prefErr) {
+        console.warn("Failed to load notification preferences:", prefErr.message);
+      }
+    })();
+  }, [user?.$id]);
 
   /* ── Fetch proofs ── */
   useEffect(() => {
-    if (!user) return;
-    databases
-      .listDocuments(DATABASE_ID, CONCERT_COLL, [
+    if (!user?.$id) return;
+    getOrFetch(
+      cacheKey("user", "proofs", user.$id),
+      () => databases.listDocuments(DATABASE_ID, CONCERT_COLL, [
         Query.equal("user_id", user.$id),
         Query.orderDesc("created_at"),
         Query.limit(20),
-      ])
-      .then(r => setProofsHistory(r.documents))
+      ]),
+      2 * 60 * 1000
+    )
+      .then(r => setProofsHistory(r.documents || []))
       .catch(console.error);
-  }, [user]);
+  }, [user?.$id]);
 
   /* ── Avatar crop handlers ── */
   const handleAvatarUpload = (e) => {
@@ -852,6 +880,7 @@ export function ProfileSettings() {
       if (!data.secure_url) throw new Error("Missing URL");
       const oldUrl = avatarUrl;
       await databases.updateDocument(DATABASE_ID, COLLECTION_ID, user.$id, { avatar_url: data.secure_url });
+      clearCache("profile");
       setAvatarUrl(data.secure_url);
       const updatedDoc = { ...profile, avatar_url: data.secure_url };
       setProfile(updatedDoc); setGlobalProfile(updatedDoc);
@@ -878,6 +907,7 @@ export function ProfileSettings() {
       setUploading(true);
       const oldUrl = coverUrl;
       await databases.updateDocument(DATABASE_ID, COLLECTION_ID, user.$id, { cover_url: secureUrl });
+      clearCache("profile");
       setCoverUrl(secureUrl);
       const updatedDoc = { ...profile, cover_url: secureUrl };
       setProfile(updatedDoc); setGlobalProfile(updatedDoc);
@@ -900,6 +930,7 @@ export function ProfileSettings() {
           setUploading(true);
           const oldUrl = coverUrl;
           await databases.updateDocument(DATABASE_ID, COLLECTION_ID, user.$id, { cover_url: "" });
+          clearCache("profile");
           setCoverUrl("");
           const updatedDoc = { ...profile, cover_url: "" };
           setProfile(updatedDoc); setGlobalProfile(updatedDoc);
@@ -979,6 +1010,8 @@ export function ProfileSettings() {
         instagram_link: updatedDoc.instagram_link, twitter_link: updatedDoc.twitter_link,
         discord_link: updatedDoc.discord_link, reddit_link: updatedDoc.reddit_link,
       });
+      clearCache("profile");
+      clearCache("user::prefs");
 
       // Save notification preferences in Account Preferences
       try {
@@ -1043,6 +1076,7 @@ export function ProfileSettings() {
         created_at: new Date().toISOString(),
       });
       setProofsHistory(p => [newDoc, ...p]);
+      clearCache("user::proofs");
       setShowName(""); setProofUrl(""); setProofPreview("");
       setMessage({ type: "success", text: "Concert memory submitted! Badge will appear once approved." });
     } catch {

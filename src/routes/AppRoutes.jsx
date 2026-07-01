@@ -23,6 +23,7 @@ import { isQuizActive, getHumanScheduleDescription } from "@/lib/scheduleUtils";
 import { getRank } from "@/lib/xp";
 import { useBookmarks } from "@/hooks/forum/useBookmarks";
 import { fetchPendingReports } from "@/services/forum/reportService";
+import { cacheKey, clearCache, getOrFetch } from "@/lib/queryCache";
 
 const DATABASE_ID = "nakli_bkp_db";
 const QUIZ_COLL = "quizzes";
@@ -621,14 +622,22 @@ export const UserDashboardHome = React.memo(function UserDashboardHome() {
     try {
       // Fire quiz + xp_history in parallel immediately
       const [quizzesRes, histRes] = await Promise.all([
-        databases.listDocuments(DATABASE_ID, QUIZ_COLL, [
-          Query.equal("is_active", true),
-        ]),
-        databases.listDocuments(DATABASE_ID, "xp_history", [
-          Query.equal("user_id", user.$id),
-          Query.orderDesc("timestamp"),
-          Query.limit(3),
-        ]),
+        getOrFetch(
+          cacheKey("dashboard", "quizzes"),
+          () => databases.listDocuments(DATABASE_ID, QUIZ_COLL, [
+            Query.equal("is_active", true),
+          ]),
+          15 * 60 * 1000
+        ),
+        getOrFetch(
+          cacheKey("dashboard", "xp_history", user.$id),
+          () => databases.listDocuments(DATABASE_ID, "xp_history", [
+            Query.equal("user_id", user.$id),
+            Query.orderDesc("timestamp"),
+            Query.limit(3),
+          ]),
+          5 * 60 * 1000
+        ),
       ]);
 
       let active = quizzesRes.documents.find(q => !q.archived_at && q.is_featured && isQuizActive(q));
@@ -636,9 +645,13 @@ export const UserDashboardHome = React.memo(function UserDashboardHome() {
       // Only fetch daily questions if no active quiz found
       if (!active) {
         try {
-          const dqRes = await databases.listDocuments(DATABASE_ID, DAILY_Q_COLL, [
-            Query.equal("is_active", true),
-          ]);
+          const dqRes = await getOrFetch(
+            cacheKey("dashboard", "daily_questions"),
+            () => databases.listDocuments(DATABASE_ID, DAILY_Q_COLL, [
+              Query.equal("is_active", true),
+            ]),
+            15 * 60 * 1000
+          );
           active = dqRes.documents.find(d => !d.archived_at && d.is_featured && isQuizActive(d));
         } catch { }
       }
@@ -648,10 +661,14 @@ export const UserDashboardHome = React.memo(function UserDashboardHome() {
 
       // Only fetch results if active quiz exists
       if (active) {
-        const r = await databases.listDocuments(DATABASE_ID, RESULTS_COLL, [
-          Query.equal("user_id", user.$id),
-          Query.equal("quiz_id", active.$id),
-        ]);
+        const r = await getOrFetch(
+          cacheKey("dashboard", "quiz_results", user.$id, active.$id),
+          () => databases.listDocuments(DATABASE_ID, RESULTS_COLL, [
+            Query.equal("user_id", user.$id),
+            Query.equal("quiz_id", active.$id),
+          ]),
+          1 * 60 * 1000
+        );
         setHasCompletedFeatured(r.documents.length > 0);
       } else {
         setHasCompletedFeatured(false);
@@ -674,10 +691,17 @@ export const UserDashboardHome = React.memo(function UserDashboardHome() {
       `databases.${DATABASE_ID}.collections.xp_history.documents`,
     ];
     const unsub = client.subscribe(channels, (event) => {
-      const isWrite = event.events?.some((e) =>
+      const { events, payload } = event;
+      const isWrite = events?.some((e) =>
         e.includes(".create") || e.includes(".update") || e.includes(".delete")
       );
-      if (isWrite) fetchDash(false);
+      if (!isWrite) return;
+
+      // Guard: Only invalidate and re-fetch if the write belongs to the current user (for user-specific collections)
+      if (payload?.user_id && payload.user_id !== user.$id) return;
+
+      clearCache("dashboard");
+      fetchDash(false);
     });
     return () => unsub();
   }, [user]);
@@ -1248,56 +1272,7 @@ function ScrollToTop() {
   return null;
 }
 
-function PageViewsTracker() {
-  const { pathname } = useLocation();
-  const { user } = useAuthStore();
-  const WORKER = import.meta.env.VITE_WORKER_STATS_URL || "https://unizuya-stats.harshtayal710.workers.dev";
 
-  useEffect(() => {
-    const reportPage = async () => {
-      // 1. Worker batch tracking
-      try {
-        const payload = [
-          {
-            type: "activity",
-            count: 1,
-            userId: user?.$id || null
-          }
-        ];
-        await fetch(`${WORKER}/track/batch`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(payload)
-        });
-      } catch (err) {
-        // Silent catch
-      }
-
-      // 2. Global path tracking in Appwrite configuration
-      try {
-        const doc = await databases.getDocument("nakli_bkp_db", "homepage_config", "settings");
-        let config = {};
-        if (doc?.config) {
-          config = JSON.parse(doc.config);
-        }
-        if (!config.pageRequests) {
-          config.pageRequests = {};
-        }
-        config.pageRequests[pathname] = (config.pageRequests[pathname] || 0) + 1;
-        await databases.updateDocument("nakli_bkp_db", "homepage_config", "settings", {
-          config: JSON.stringify(config)
-        });
-      } catch (err) {
-        // Silent catch
-      }
-    };
-    reportPage();
-  }, [pathname, WORKER, user?.$id]);
-
-  return null;
-}
 
 function ChatroomPresenceSync() {
   const { pathname } = useLocation();
@@ -1358,7 +1333,6 @@ function RoutePrefetcher() {
       import("@/pages/public/Forum");
       import("@/pages/public/Quiz");
       import("@/pages/public/Leaderboard");
-      import("@/pages/public/Chatroom");
     };
     if ("requestIdleCallback" in window) {
       window.requestIdleCallback(prefetch, { timeout: 2000 });
@@ -1373,7 +1347,6 @@ export function AppRoutes() {
   return (
     <BrowserRouter>
       <ScrollToTop />
-      <PageViewsTracker />
       <ChatroomPresenceSync />
       {/* Critical on mount — needed for navigation */}
       <CapacitorDeepLinkHandler />
@@ -1422,7 +1395,6 @@ export function AppRoutes() {
 
           <Route path="/admin" element={<AdminRoute><AdminLayout /></AdminRoute>}>
             <Route index element={<AdminDashboardHome />} />
-            <Route path="stats" element={<AdminStats />} />
             <Route path="milestones" element={<Proofs />} />
             <Route path="artist" element={<ArtistHubEditor />} />
             <Route path="artworks" element={<AdminArtworks />} />
@@ -1437,6 +1409,7 @@ export function AppRoutes() {
             <Route path="footer" element={<FooterEditor />} />
             <Route path="about" element={<AboutEditor />} />
             <Route path="forum" element={<AdminForum />} />
+            <Route path="stats" element={<AdminStats />} />
           </Route>
 
 

@@ -13,6 +13,7 @@ import { awardXP } from "@/lib/xp";
 import { isQuizActive, getScheduleLabel, getHumanScheduleDescription } from "@/lib/scheduleUtils";
 import { useToast } from "@/context/ToastContext";
 import { RatingInteraction } from "@/components/ui/RatingInteraction";
+import { cacheKey, clearCache, getOrFetch } from "@/lib/queryCache";
 
 const DATABASE_ID = "nakli_bkp_db";
 const QUIZ_COLL = "quizzes";
@@ -382,9 +383,13 @@ export function Quiz() {
     if (showLoading) setLoading(true);
     try {
       // Fetch active quizzes
-      const res = await databases.listDocuments(DATABASE_ID, QUIZ_COLL, [
-        Query.equal("is_active", true)
-      ]);
+      const res = await getOrFetch(
+        cacheKey("quizzes", "active"),
+        () => databases.listDocuments(DATABASE_ID, QUIZ_COLL, [
+          Query.equal("is_active", true)
+        ]),
+        15 * 60 * 1000
+      );
 
       // Dynamic schedule filtration
       const activeQuizzes = res.documents.filter(q => !q.archived_at && isQuizActive(q));
@@ -392,9 +397,13 @@ export function Quiz() {
 
       // Fetch active daily questions
       try {
-        const dqRes = await databases.listDocuments(DATABASE_ID, DAILY_Q_COLL, [
-          Query.equal("is_active", true)
-        ]);
+        const dqRes = await getOrFetch(
+          cacheKey("quizzes", "daily_questions"),
+          () => databases.listDocuments(DATABASE_ID, DAILY_Q_COLL, [
+            Query.equal("is_active", true)
+          ]),
+          15 * 60 * 1000
+        );
         const activeDQs = dqRes.documents.filter(dq => !dq.archived_at && isQuizActive(dq));
         setDailyQuestions(activeDQs);
       } catch (dqErr) {
@@ -403,9 +412,13 @@ export function Quiz() {
 
       // Load logged-in user results
       if (user) {
-        const resultsRes = await databases.listDocuments(DATABASE_ID, RESULTS_COLL, [
-          Query.equal("user_id", user.$id)
-        ]);
+        const resultsRes = await getOrFetch(
+          cacheKey("quizzes", "results", user.$id),
+          () => databases.listDocuments(DATABASE_ID, RESULTS_COLL, [
+            Query.equal("user_id", user.$id)
+          ]),
+          1 * 60 * 1000
+        );
         const completedIds = new Set(resultsRes.documents.map(d => d.quiz_id));
         setCompletedQuizIds(completedIds);
       }
@@ -426,17 +439,32 @@ export function Quiz() {
       `databases.${DATABASE_ID}.collections.${RESULTS_COLL}.documents`,
     ];
 
-    const unsubscribe = client.subscribe(channels, () => {
+    const unsubscribe = client.subscribe(channels, (event) => {
+      const { events, payload } = event;
+      const isWrite = events?.some((e) =>
+        e.includes(".create") || e.includes(".update") || e.includes(".delete")
+      );
+      if (!isWrite) return;
+
+      // Filter user results: Only update if the result is for the current user
+      const isResultsCollection = events.some(e => e.includes(`.${RESULTS_COLL}.`));
+      if (isResultsCollection && payload?.user_id && payload.user_id !== user?.$id) {
+        return;
+      }
+
       // Debounce: collapse rapid-fire events into a single refresh
       clearTimeout(realtimeDebounceRef.current);
-      realtimeDebounceRef.current = setTimeout(() => fetchQuizzesAndResults(false), 600);
+      realtimeDebounceRef.current = setTimeout(() => {
+        clearCache("quizzes");
+        fetchQuizzesAndResults(false);
+      }, 600);
     });
 
     return () => {
       unsubscribe();
       clearTimeout(realtimeDebounceRef.current);
     };
-  }, [fetchQuizzesAndResults]);
+  }, [fetchQuizzesAndResults, user]);
 
   // Timer tick effect
   useEffect(() => {

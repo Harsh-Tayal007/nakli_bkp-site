@@ -56,16 +56,6 @@ export function ForgotPassword() {
       }
 
       setSent(true);
-
-      // Track reset for stats, silent failure if blocked
-      try {
-        navigator.sendBeacon(
-          "https://unizuya-stats.harshtayal710.workers.dev/track/resend",
-          JSON.stringify({ type: "password-reset" })
-        );
-      } catch (err) {
-        console.warn("Stats beacon failed:", err);
-      }
     } catch (err) {
       setError(err?.message ?? "Something went wrong. Please try again.");
     } finally {

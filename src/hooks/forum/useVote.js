@@ -77,8 +77,16 @@ export function useVote(
       setLoading(true);
 
       try {
-        // 3. Fire Appwrite transaction
-        const res = await toggleVoteReply(replyId, currentUserId, voteType);
+        // 3. Fire Appwrite transaction — pass current client-side state so the
+        //    service can skip the two DB reads (listDocuments + getDocument).
+        const res = await toggleVoteReply(
+          replyId,
+          currentUserId,
+          voteType,
+          prevVote,          // currentVote  — already known
+          initialVoteDocId,  // currentVoteDocId — from votesMap
+          prevUpvotes,       // currentScore — already known
+        );
         
         setVote(res.voted);
         setUpvotes(res.score);

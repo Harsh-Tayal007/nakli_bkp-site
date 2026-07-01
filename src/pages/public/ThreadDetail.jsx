@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useSearchParams, Link, useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/store/useAuthStore";
 import { fetchThreadById, incrementViewCount, deleteThread } from "@/services/forum/threadService";
-import { useThreadVotes } from "@/hooks/forum/useThreadVotes";
+import { useThreadVotes, preloadThreadVotes } from "@/hooks/forum/useThreadVotes";
 import { useFlairs } from "@/hooks/forum/useFlairs";
 import { useBookmarks } from "@/hooks/forum/useBookmarks";
 import { getSiteUrl } from "@/utils/url";
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/context/ToastContext";
 import { databases } from "@/lib/appwrite";
+import { getOrFetch, cacheKey } from "@/lib/queryCache";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 
@@ -44,14 +45,26 @@ export function ThreadDetail() {
       setLoading(true);
       setError(null);
       try {
-        const doc = await fetchThreadById(threadId);
+        const doc = await fetchThreadById(threadId); // already cached in threadService
         setThread(doc);
 
+        // Cache author profile per user_id (10-min TTL) so back-navigation is instant
         try {
-          const userDoc = await databases.getDocument(DATABASE_ID, "users", doc.authorId);
+          const userDoc = await getOrFetch(
+            cacheKey("profile", "user", doc.authorId),
+            () => databases.getDocument(DATABASE_ID, "users", doc.authorId),
+            10 * 60 * 1000
+          );
           setAuthorProfile(userDoc);
         } catch (uErr) {
           console.warn("[ThreadDetail] Failed to load thread author profile:", uErr);
+        }
+
+        // Pre-warm the vote cache for this thread so useThreadVotes reads from
+        // cache immediately and fires zero additional DB requests.
+        const { user: currentUser } = useAuthStore.getState();
+        if (currentUser?.$id) {
+          preloadThreadVotes(currentUser.$id, [threadId]);
         }
 
         let viewerId = user?.$id;

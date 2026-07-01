@@ -9,15 +9,17 @@ const COLLECTION_USERS = import.meta.env.VITE_APPWRITE_COLLECTION_USERS || "user
 
 export function useStreak() {
   const { user, profile, setProfile } = useAuthStore();
-  const checkedRef = useRef(false);
   const { showStreakToast } = useStreakToastStore();
 
   useEffect(() => {
-    if (!user || !profile || checkedRef.current) return;
+    if (!user || !profile) return;
+
+    const sessionKey = `hb_streak_checked_${user.$id}`;
+    if (sessionStorage.getItem(sessionKey)) return;
 
     const checkStreak = async () => {
       try {
-        checkedRef.current = true;
+        sessionStorage.setItem(sessionKey, "1");
 
         const freshProfile = await databases.getDocument(DATABASE_ID, COLLECTION_USERS, user.$id);
 

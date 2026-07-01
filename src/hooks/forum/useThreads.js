@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { fetchThreadsPaginated } from "@/services/forum/threadService";
+import { useAuthStore } from "@/store/useAuthStore";
+import { preloadThreadVotes } from "@/hooks/forum/useThreadVotes";
 
 const LIMIT = 15;
 
@@ -38,6 +40,14 @@ export function useThreads() {
         limit: LIMIT,
         offset: currentOffset,
       });
+
+      const { user } = useAuthStore.getState();
+      if (user && res.documents.length > 0) {
+        // AWAIT the preload so all vote caches are populated before React renders
+        // any ThreadRow. Without await, ThreadRow hooks run before cache is warm
+        // and each falls through to its own individual DB query (N+1 problem).
+        await preloadThreadVotes(user.$id, res.documents.map(d => d.$id));
+      }
 
       setThreads(prev => {
         const combined = resetList ? res.documents : [...prev, ...res.documents];

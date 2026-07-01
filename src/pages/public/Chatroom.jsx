@@ -135,12 +135,14 @@ function ChatroomInner() {
   // Custom Hooks calls
   const {
     messages,
+    reactionsMap,
     loadingHistory,
     hasMore,
     loadingMore,
     loadOlderMessages,
     messagesRef,
     setMessages,
+    fetchReactionsFor,
   } = useChatMessages({
     user,
     scrollContainerRef,
@@ -155,15 +157,19 @@ function ChatroomInner() {
     profile,
   });
 
-  const { reactionsMap, setReactionsMap, handleToggleReaction, reactionsEnabled } =
+  const { handleToggleReaction } =
     useChatReactions({
       user,
       profile,
       triggerAuthModal,
       showError,
-      loadingHistory,
-      messages,
+      reactionsMap,
+      fetchReactionsFor,
     });
+
+  // reactionsEnabled / setReactionsMap stubs (store handles all mutation)
+  const reactionsEnabled = { current: true };
+  const setReactionsMap  = () => {};
 
   const { seenMap, setSeenMap, seenEnabled } = useChatSeen({
     user,

@@ -83,19 +83,24 @@ export const apkService = {
     }
   },
 
-  /* Get the latest active release */
-  getLatest: async () => {
+  /* Get the latest active release.
+   * @param {string|null} [knownActiveReleaseId] - Pass activeReleaseId from an already-fetched
+   *   homepage config to skip the redundant settings document read.
+   */
+  getLatest: async (knownActiveReleaseId) => {
     try {
-      // 1. Fetch active release ID from homepage config
-      let activeReleaseId = null;
-      try {
-        const configDoc = await databases.getDocument(DATABASE_ID, CONFIG_COLLECTION_ID, "settings");
-        if (configDoc?.config) {
-          const parsed = JSON.parse(configDoc.config);
-          activeReleaseId = parsed.activeReleaseId;
+      // 1. Use the provided activeReleaseId or fetch it from homepage config
+      let activeReleaseId = knownActiveReleaseId ?? null;
+      if (!activeReleaseId) {
+        try {
+          const configDoc = await databases.getDocument(DATABASE_ID, CONFIG_COLLECTION_ID, "settings");
+          if (configDoc?.config) {
+            const parsed = JSON.parse(configDoc.config);
+            activeReleaseId = parsed.activeReleaseId;
+          }
+        } catch (e) {
+          console.warn("Failed to fetch activeReleaseId from homepage config", e);
         }
-      } catch (e) {
-        console.warn("Failed to fetch activeReleaseId from homepage config", e);
       }
 
       if (!activeReleaseId) {

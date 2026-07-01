@@ -1,5 +1,6 @@
 import { databases, ID } from "@/lib/appwrite";
 import { Query, Permission, Role } from "appwrite";
+import { getOrFetch, setCache, clearCache, cacheKey } from "@/lib/queryCache";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const THREADS_COL = import.meta.env.VITE_APPWRITE_COLLECTION_FORUM_THREADS || "forum_threads";
@@ -107,12 +108,16 @@ export async function fetchThreadsPaginated({ flairId = null, search = "", limit
  */
 export async function fetchThreadById(threadId) {
   if (!threadId) throw new Error("Thread ID is required.");
-  
-  const thread = await databases.getDocument(DATABASE_ID, THREADS_COL, threadId);
-  if (thread.deleted) {
-    throw new Error("This discussion has been deleted.");
-  }
-  return thread;
+
+  return getOrFetch(
+    cacheKey("forum", "thread", threadId),
+    async () => {
+      const thread = await databases.getDocument(DATABASE_ID, THREADS_COL, threadId);
+      if (thread.deleted) throw new Error("This discussion has been deleted.");
+      return thread;
+    },
+    60 * 1000 // 1-minute TTL — short so edits/pins show promptly
+  );
 }
 
 export async function incrementViewCount(threadId, userId) {
@@ -208,7 +213,7 @@ export async function pinThread(threadId, isPinned) {
  * @param {string} voteType - "up" or "down"
  * @returns {Promise<{ voted: string|null, score: number }>}
  */
-export async function toggleVoteThread(threadId, userId, voteType) {
+export async function toggleVoteThread(threadId, userId, voteType, currentScore = null) {
   if (!threadId || !userId) throw new Error("Authentication required.");
   if (voteType !== "up" && voteType !== "down") throw new Error("Invalid vote type.");
   
@@ -221,8 +226,13 @@ export async function toggleVoteThread(threadId, userId, voteType) {
     Query.limit(1),
   ]);
   
-  const thread = await databases.getDocument(DATABASE_ID, THREADS_COL, threadId);
-  let newScore = thread.upvotes ?? 0;
+  let newScore = 0;
+  if (currentScore !== null) {
+    newScore = currentScore;
+  } else {
+    const thread = await databases.getDocument(DATABASE_ID, THREADS_COL, threadId);
+    newScore = thread.upvotes ?? 0;
+  }
   
   if (existing.documents.length > 0) {
     const existingDoc = existing.documents[0];

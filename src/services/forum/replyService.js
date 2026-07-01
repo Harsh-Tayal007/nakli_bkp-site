@@ -440,13 +440,70 @@ export async function deleteReply(replyId, modDeleted = false) {
  * @param {string} voteType - "up" or "down"
  * @returns {Promise<{ voted: string|null, score: number }>}
  */
-export async function toggleVoteReply(replyId, userId, voteType) {
+/**
+ * Toggle a vote on a reply.
+ *
+ * When the caller passes `currentVote`, `currentVoteDocId`, and `currentScore`
+ * (all available from the `votesMap` + reply document already in memory),
+ * the two read queries (listDocuments + getDocument) are skipped entirely,
+ * cutting the request count from 4 → 1 (clear/new) or 2 (vote switch).
+ *
+ * @param {string}      replyId
+ * @param {string}      userId
+ * @param {string}      voteType         - "up" | "down"
+ * @param {string|null} [currentVote]    - caller's known vote state ("up","down",null)
+ * @param {string|null} [currentVoteDocId] - Appwrite doc ID of the existing vote record
+ * @param {number}      [currentScore]   - caller's known score (upvotes field)
+ */
+export async function toggleVoteReply(
+  replyId,
+  userId,
+  voteType,
+  currentVote = undefined,
+  currentVoteDocId = undefined,
+  currentScore = undefined,
+) {
   if (!replyId || !userId) throw new Error("Authentication required.");
   if (voteType !== "up" && voteType !== "down") throw new Error("Invalid vote type.");
 
   const VOTES_COL = import.meta.env.VITE_APPWRITE_COLLECTION_FORUM_VOTES || "forum_votes";
 
-  // 1. Check if vote doc exists
+  // ── Fast path: caller supplied current state ───────────────────────────────
+  if (currentVote !== undefined && currentScore !== undefined) {
+    let newScore = currentScore;
+
+    if (currentVote === voteType) {
+      // Undo the existing same-type vote
+      if (currentVoteDocId) {
+        await databases.deleteDocument(DATABASE_ID, VOTES_COL, currentVoteDocId);
+      }
+      const delta = voteType === "up" ? -1 : 1;
+      newScore += delta;
+      await databases.updateDocument(DATABASE_ID, REPLIES_COL, replyId, { upvotes: newScore });
+      return { voted: null, score: newScore };
+
+    } else if (currentVote !== null && currentVoteDocId) {
+      // Switch vote direction (up→down or down→up) — 2 writes
+      await databases.updateDocument(DATABASE_ID, VOTES_COL, currentVoteDocId, { vote: voteType });
+      const delta = voteType === "up" ? 2 : -2;
+      newScore += delta;
+      await databases.updateDocument(DATABASE_ID, REPLIES_COL, replyId, { upvotes: newScore });
+      return { voted: voteType, score: newScore };
+
+    } else {
+      // No previous vote — create new
+      await databases.createDocument(
+        DATABASE_ID, VOTES_COL, ID.unique(),
+        { userId, replyId, vote: voteType },
+        [Permission.read(Role.any()), Permission.update(Role.user(userId)), Permission.delete(Role.user(userId))]
+      );
+      newScore += voteType === "up" ? 1 : -1;
+      await databases.updateDocument(DATABASE_ID, REPLIES_COL, replyId, { upvotes: newScore });
+      return { voted: voteType, score: newScore };
+    }
+  }
+
+  // ── Slow path: caller didn't supply state — fall back to DB reads ──────────
   const existing = await databases.listDocuments(DATABASE_ID, VOTES_COL, [
     Query.equal("userId", userId),
     Query.equal("replyId", replyId),
@@ -458,44 +515,26 @@ export async function toggleVoteReply(replyId, userId, voteType) {
 
   if (existing.documents.length > 0) {
     const existingDoc = existing.documents[0];
-    const prevVote = existingDoc.vote; // "up" or "down"
+    const prevVote = existingDoc.vote;
 
     if (prevVote === voteType) {
-      // User clicked the same vote button -> Undoing/clearing the vote
       await databases.deleteDocument(DATABASE_ID, VOTES_COL, existingDoc.$id);
-
-      const delta = voteType === "up" ? -1 : 1;
-      newScore = newScore + delta;
-
+      newScore += voteType === "up" ? -1 : 1;
       await databases.updateDocument(DATABASE_ID, REPLIES_COL, replyId, { upvotes: newScore });
       return { voted: null, score: newScore };
     } else {
-      // User switched their vote from "up" to "down" or "down" to "up"
       await databases.updateDocument(DATABASE_ID, VOTES_COL, existingDoc.$id, { vote: voteType });
-
-      const delta = voteType === "up" ? 2 : -2;
-      newScore = newScore + delta;
-
+      newScore += voteType === "up" ? 2 : -2;
       await databases.updateDocument(DATABASE_ID, REPLIES_COL, replyId, { upvotes: newScore });
       return { voted: voteType, score: newScore };
     }
   } else {
-    // No previous vote -> Create a new vote
     await databases.createDocument(
-      DATABASE_ID,
-      VOTES_COL,
-      ID.unique(),
+      DATABASE_ID, VOTES_COL, ID.unique(),
       { userId, replyId, vote: voteType },
-      [
-        Permission.read(Role.any()),
-        Permission.update(Role.user(userId)),
-        Permission.delete(Role.user(userId)),
-      ]
+      [Permission.read(Role.any()), Permission.update(Role.user(userId)), Permission.delete(Role.user(userId))]
     );
-
-    const delta = voteType === "up" ? 1 : -1;
-    newScore = newScore + delta;
-
+    newScore += voteType === "up" ? 1 : -1;
     await databases.updateDocument(DATABASE_ID, REPLIES_COL, replyId, { upvotes: newScore });
     return { voted: voteType, score: newScore };
   }

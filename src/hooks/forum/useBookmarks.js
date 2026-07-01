@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { fetchBookmarks, toggleBookmark, isThreadBookmarked } from "@/services/forum/bookmarkService";
 import { useToast } from "@/context/ToastContext";
+import { getOrFetch, clearCache, cacheKey } from "@/lib/queryCache";
 
 /**
  * Custom hook to manage bookmark ledger with optimistic updates and atomic rollbacks
@@ -20,7 +21,11 @@ export function useBookmarks(userId) {
     }
     setLoading(true);
     try {
-      const data = await fetchBookmarks(userId);
+      const data = await getOrFetch(
+        cacheKey("user", "bookmarks", userId),
+        () => fetchBookmarks(userId),
+        5 * 60 * 1000
+      );
       setBookmarks(data);
     } catch (err) {
       console.error("[useBookmarks] Error loading bookmarks:", err);
@@ -63,6 +68,7 @@ export function useBookmarks(userId) {
     try {
       // 3. Fire Appwrite transaction
       const bookmarked = await toggleBookmark(userId, threadId);
+      clearCache(`user::bookmarks::${userId}`);
       showSuccess(bookmarked ? "Discussion saved to bookmarks!" : "Bookmark removed.");
     } catch (err) {
       console.error("[useBookmarks] Toggle failed, rolling back:", err);
@@ -72,7 +78,12 @@ export function useBookmarks(userId) {
       setBookmarks(originalBookmarks);
       
       // 5. Force fresh query to guarantee consistency
-      const canonical = await fetchBookmarks(userId);
+      clearCache(`user::bookmarks::${userId}`);
+      const canonical = await getOrFetch(
+        cacheKey("user", "bookmarks", userId),
+        () => fetchBookmarks(userId),
+        5 * 60 * 1000
+      );
       setBookmarks(canonical);
     }
   }, [userId, bookmarks, showError, showSuccess]);

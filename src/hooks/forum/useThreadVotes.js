@@ -4,10 +4,59 @@ import { databases } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { useToast } from "@/context/ToastContext";
 import { computeKarmaDelta, updateKarmaForVote } from "@/services/user/karmaService";
+import { getCache, setCache, cacheKey } from "@/lib/queryCache";
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "nakli_bkp_db";
 const THREADS_COL = import.meta.env.VITE_APPWRITE_COLLECTION_FORUM_THREADS || "forum_threads";
 const THREAD_VOTES_COL = "forum_thread_votes";
+
+/**
+ * Tracks thread IDs whose votes are currently being batch-preloaded.
+ * Prevents individual hooks from firing duplicate DB queries while the
+ * batch is in flight. Keys are `"userId::threadId"` composite strings.
+ */
+const _preloadInFlight = new Set();
+
+/**
+ * Preload vote status for a list of thread IDs to avoid N+1 database queries.
+ * @param {string} userId
+ * @param {string[]} threadIds
+ */
+export async function preloadThreadVotes(userId, threadIds) {
+  if (!userId || !threadIds || threadIds.length === 0) return;
+
+  const uncachedIds = threadIds.filter(
+    (id) => getCache(cacheKey("vote", userId, id)) === undefined
+  );
+  if (uncachedIds.length === 0) return;
+
+  // Mark all uncached IDs as in-flight so individual hooks skip their fallback
+  const flightKeys = uncachedIds.map((id) => `${userId}::${id}`);
+  flightKeys.forEach((k) => _preloadInFlight.add(k));
+
+  try {
+    const res = await databases.listDocuments(DATABASE_ID, THREAD_VOTES_COL, [
+      Query.equal("userId", userId),
+      Query.equal("threadId", uncachedIds),
+      Query.limit(100),
+    ]);
+
+    const votedMap = new Map();
+    res.documents.forEach((doc) => {
+      votedMap.set(doc.threadId, doc.vote);
+    });
+
+    uncachedIds.forEach((id) => {
+      const voteVal = votedMap.get(id) || null;
+      setCache(cacheKey("vote", userId, id), voteVal, 5 * 60 * 1000);
+    });
+  } catch (err) {
+    console.error("[useThreadVotes] Failed to preload thread votes:", err);
+  } finally {
+    // Always clear in-flight markers so hooks can retry if preload failed
+    flightKeys.forEach((k) => _preloadInFlight.delete(k));
+  }
+}
 
 /**
  * Custom hook to manage thread upvoting with optimistic updates and atomic rollbacks
@@ -34,6 +83,40 @@ export function useThreadVotes(threadId, userId = null, initialScore = 0, author
       setLoading(false);
       return;
     }
+
+    // Fast path: cache already warm (preload completed before this hook ran)
+    const cached = getCache(cacheKey("vote", userId, threadId));
+    if (cached !== undefined) {
+      setVote(cached);
+      setLoading(false);
+      return;
+    }
+
+    // If a batch preload is in flight for this thread, wait for it to finish
+    // instead of firing a duplicate individual DB query.
+    const flightKey = `${userId}::${threadId}`;
+    if (_preloadInFlight.has(flightKey)) {
+      setLoading(true);
+      // Poll at 50ms intervals for up to 3 seconds
+      let waited = 0;
+      const interval = 50;
+      const maxWait = 3000;
+      await new Promise((resolve) => {
+        const check = setInterval(() => {
+          waited += interval;
+          if (!_preloadInFlight.has(flightKey) || waited >= maxWait) {
+            clearInterval(check);
+            resolve();
+          }
+        }, interval);
+      });
+      const afterWait = getCache(cacheKey("vote", userId, threadId));
+      setVote(afterWait ?? null);
+      setLoading(false);
+      return;
+    }
+
+    // Fallback: no preload was run (e.g. unauthenticated then signed in mid-session)
     setLoading(true);
     try {
       const res = await databases.listDocuments(DATABASE_ID, THREAD_VOTES_COL, [
@@ -41,11 +124,9 @@ export function useThreadVotes(threadId, userId = null, initialScore = 0, author
         Query.equal("threadId", threadId),
         Query.limit(1),
       ]);
-      if (res.documents.length > 0) {
-        setVote(res.documents[0].vote); // "up" or "down"
-      } else {
-        setVote(null);
-      }
+      const voteVal = res.documents.length > 0 ? res.documents[0].vote : null;
+      setCache(cacheKey("vote", userId, threadId), voteVal, 5 * 60 * 1000);
+      setVote(voteVal);
     } catch (err) {
       console.error("[useThreadVotes] Failed to check vote status:", err);
     } finally {
@@ -92,12 +173,14 @@ export function useThreadVotes(threadId, userId = null, initialScore = 0, author
 
     setVote(newVote);
     setScore(prev => prev + delta);
+    setCache(cacheKey("vote", userId, threadId), newVote, 5 * 60 * 1000);
 
     try {
-      // 3. Fire Appwrite transaction
-      const res = await toggleVoteThread(threadId, userId, voteType);
+      // 3. Fire Appwrite transaction, passing optional current score to save a DB get call
+      const res = await toggleVoteThread(threadId, userId, voteType, originalScore);
       setVote(res.voted);
       setScore(res.score);
+      setCache(cacheKey("vote", userId, threadId), res.voted, 5 * 60 * 1000);
 
       // Karma — fire-and-forget, never blocks the UI
       const karmaDelta = computeKarmaDelta(originalVote, res.voted);
@@ -111,6 +194,7 @@ export function useThreadVotes(threadId, userId = null, initialScore = 0, author
       // 4. Rollback local optimistic state
       setVote(originalVote);
       setScore(originalScore);
+      setCache(cacheKey("vote", userId, threadId), originalVote, 5 * 60 * 1000);
 
       // 5. Force query canonical count from DB to guarantee consistency
       try {

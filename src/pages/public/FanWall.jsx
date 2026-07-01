@@ -4,7 +4,7 @@ import { useNavigate, Link } from "react-router-dom";
 import { client, databases, ID } from "@/lib/appwrite";
 import { Query } from "appwrite";
 import { useQuery } from "@/hooks/useQuery";
-import { cacheKey, clearCache } from "@/lib/queryCache";
+import { cacheKey, clearCache, getOrFetch } from "@/lib/queryCache";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useToast } from "@/context/ToastContext";
 import { motion, AnimatePresence } from "framer-motion";
@@ -464,7 +464,11 @@ export function FanWall() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await databases.listDocuments(DB, "fan_wall_reactions", [Query.limit(1000)]);
+        const res = await getOrFetch(
+          cacheKey("fanwall", "reactions"),
+          () => databases.listDocuments(DB, "fan_wall_reactions", [Query.limit(1000)]),
+          2 * 60 * 1000
+        );
         const map = {};
         res.documents.forEach(doc => {
           if (!map[doc.post_id]) map[doc.post_id] = [];
@@ -481,6 +485,7 @@ export function FanWall() {
       `databases.${DB}.collections.fan_wall_reactions.documents`,
       ({ events, payload }) => {
         if (!events?.length) return;
+        clearCache("fanwall::reactions");
         if (events.some(e => e.endsWith(".create"))) {
           setReactionsMap(prev => {
             const existing = prev[payload.post_id] || [];
@@ -540,6 +545,7 @@ export function FanWall() {
 
   const handleToggleReaction = useCallback(async (postId, emoji) => {
     if (!user) { navigate("/login"); return; }
+    clearCache("fanwall::reactions");
     const postReactions = reactionsMap[postId] || [];
     const myReaction = postReactions.find(r => r.user_id === user.$id);
     try {
